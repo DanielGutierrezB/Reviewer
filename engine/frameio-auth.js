@@ -77,6 +77,29 @@ const PERMISOS_SERVICIO = 'openid, AdobeID, frame.s2s.all';
 const CABECERA_TOKEN_VIEJO = { 'x-frameio-legacy-token-auth': 'true' };
 
 /**
+ * Las cabeceras del modo `token`, con el *service client* si lo hay.
+ *
+ * Una cuenta administrada desde la Adobe Admin Console rechaza los tokens
+ * viejos, pero no del todo: `/v4/me` sigue contestando y lo que toca la cuenta
+ * —workspaces, proyectos, carpetas— devuelve 403. Para esos casos Frame.io
+ * provisiona, a pedido, un identificador de cliente de servicio; mandándolo en
+ * esta cabecera junto al token de siempre, los endpoints de cuenta se abren,
+ * sin necesidad de una credencial Server-to-Server ni de que la organización
+ * de Adobe tenga la licencia de la API.
+ *
+ * No está en la documentación de Frame.io: sale de estudios que chocaron con
+ * esta misma pared y de los hilos del foro donde soporte lo fue entregando
+ * caso por caso. Por eso es opcional y no se manda nunca de oficio — una
+ * cabecera de más en una cuenta que no la necesita es un riesgo que no hace
+ * falta correr para quienes ya andan bien.
+ */
+function cabecerasDeTokenViejo(serviceClient) {
+    return serviceClient
+        ? { ...CABECERA_TOKEN_VIEJO, 'x-frameio-service-client': serviceClient }
+        : { ...CABECERA_TOKEN_VIEJO };
+}
+
+/**
  * El puerto donde se escucha la vuelta del navegador.
  *
  * Uno fijo y no «el primero libre»: Adobe compara el `redirect_uri` del pedido
@@ -281,19 +304,26 @@ async function refrescar({ clientId, refresco, previos, ims = IMS }) {
  * tokens»—, pero `/v4/accounts`, que es la primera llamada del vinculado,
  * contesta un 403 con el cuerpo `{"detail":"Forbidden"}` y nada más. O sea que
  * el único momento en que el mensaje sirve es el único en que no llega, y quien
- * lo ve se pone a buscar un permiso que no es el problema: en esa cuenta no hay
- * token viejo que ande, por muchos permisos que se le den.
+ * lo ve se pone a buscar un permiso que no es el problema.
+ *
+ * El consejo cambia según si ya hay un service client, porque lo que hay que
+ * hacer es distinto: sin él, pedirlo; con él, es que ese no vale para esta
+ * cuenta y mandarlo a pedir otro sería hacerle perder el día.
  *
  * Dice «suele ser» y no «es» porque un 403 también puede ser un permiso de
  * verdad, y afirmarlo sería cambiar un mensaje inútil por uno que miente la
  * mitad de las veces.
  */
-function explicarFallo(err, modo) {
+function explicarFallo(err, modo, serviceClient) {
     if (err.estado !== 403 || modo !== 'token') return err.message;
+    if (serviceClient) {
+        return 'Frame.io rechazó el token aun con el service client. Suele ser que ese identificador'
+            + ' no es el de esta cuenta, o que todavía no quedó habilitado del lado de Frame.io.';
+    }
     return 'Frame.io rechazó el token. Suele ser porque la cuenta está administrada desde la Adobe'
-        + ' Admin Console, y esas cuentas no aceptan los tokens de la consola vieja: no es un permiso'
-        + ' que falte, no hay token que ande. Para esas hace falta una credencial Server-to-Server'
-        + ' (Ajustes → Frame.io → Clave de servicio).';
+        + ' Admin Console, y esas cuentas no aceptan los tokens de la consola vieja a secas: no es'
+        + ' un permiso que falte. Pedile a soporte de Frame.io un «service client» para la cuenta y'
+        + ' pegalo acá arriba, o usá una credencial Server-to-Server.';
 }
 
 /**
@@ -313,6 +343,7 @@ async function revocar({ clientId, acceso, refresco, ims = IMS }) {
 module.exports = {
     REDIRECT,
     CABECERA_TOKEN_VIEJO,
+    cabecerasDeTokenViejo,
     explicarFallo,
     servicio,
     pkce,

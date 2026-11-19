@@ -479,7 +479,7 @@ con su timecode, su tramo, su dibujo, su autor y sus respuestas. Lo que se
 resuelve acá, o lo que Claude marca como hecho, **queda completado allá**, que
 es lo que le contesta a quien lo pidió.
 
-Seis decisiones que explican el resto:
+Siete decisiones que explican el resto:
 
 - **El vínculo se guarda por nombre de archivo**, en `Reviewer/frameio.json`,
   con ids y nunca rutas absolutas. Archivar la v2 en `Pre versions/` le cambia
@@ -508,6 +508,15 @@ Seis decisiones que explican el resto:
   Hay otros dos modos para las cuentas que no lo tienen: un token de los de la
   consola vieja de Frame.io, que se pega una vez, y el de siempre, donde cada
   persona entra con su cuenta de Adobe en el navegador.
+- **El token viejo puede necesitar un acompañante.** Una cuenta que pasó a la
+  Adobe Admin Console lo acepta para `/v4/me` y lo rechaza para todo lo demás,
+  así que «conectado como Fulano» no prueba nada: por eso comprobar la
+  credencial pide también la lista de cuentas, que es lo primero que de verdad
+  se usa. Para esas cuentas, Frame.io provisiona a pedido un *service client*
+  que va en el campo Identificador y viaja como `x-frameio-service-client`
+  junto al token. No está documentado del lado de Frame.io; es lo que resuelve
+  el caso sin necesidad de que la organización de Adobe tenga la licencia de la
+  API.
 - **Solo la mitad pública va a `ajustes.json`**: el modo y el identificador. El
   secreto de la clave, el token viejo y el de la sesión van cifrados con el
   Llavero de macOS y tienen su propio canal de IPC, para que no exista el

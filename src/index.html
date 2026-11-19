@@ -636,20 +636,25 @@
                             <option value="adobe">Con mi cuenta de Adobe</option>
                         </select>
                     </div>
+                    <!-- type=password para que no quede a la vista de quien pase
+                         por detrás ni en una captura de pantalla. Y vacíos al
+                         abrir: lo guardado no vuelve nunca de este lado.
+
+                         El token va antes que el identificador porque en ese
+                         modo es lo principal y el identificador es opcional, y
+                         un campo que casi siempre queda vacío arriba del que
+                         siempre se llena invita a dejar los dos vacíos. -->
+                    <div class="campo" id="campo-fio-token">
+                        <label for="fio-token">Token de Frame.io</label>
+                        <input type="password" id="fio-token" spellcheck="false" autocomplete="off" placeholder="el developer token de Frame.io">
+                    </div>
                     <div class="campo" id="campo-fio-cliente">
                         <label for="fio-cliente">Identificador</label>
                         <input type="text" id="fio-cliente" spellcheck="false" placeholder="el Client ID de la credencial">
                     </div>
-                    <!-- type=password para que no quede a la vista de quien pase
-                         por detrás ni en una captura de pantalla. Y vacíos al
-                         abrir: lo guardado no vuelve nunca de este lado. -->
                     <div class="campo" id="campo-fio-secreto">
                         <label for="fio-secreto">Secreto</label>
                         <input type="password" id="fio-secreto" spellcheck="false" autocomplete="off" placeholder="el Client Secret de la credencial">
-                    </div>
-                    <div class="campo" id="campo-fio-token">
-                        <label for="fio-token">Token de Frame.io</label>
-                        <input type="password" id="fio-token" spellcheck="false" autocomplete="off" placeholder="el developer token de Frame.io">
                     </div>
                     <p class="bloque-nota" id="fio-ayuda"></p>
                     <div class="fila fila-accion">

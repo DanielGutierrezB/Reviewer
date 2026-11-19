@@ -349,23 +349,60 @@ module.exports = async function (t) {
         t.deep(r.huerfanos.map(x => x.id), ['OTRO', 'AJENO'], 'y lo que está allá y no acá también');
     });
 
-    t.test('un 403 con token viejo dice que el token no sirve, no que falte un permiso', () => {
+    const prohibido = () => Object.assign(
+        new Error('Tu cuenta de Frame.io no tiene permiso para eso. Forbidden'),
+        { estado: 403 }
+    );
+
+    t.test('un 403 con token viejo y sin service client manda a pedir uno', () => {
         // Es el 403 que contesta `/v4/accounts` en una cuenta migrada a la
         // Adobe Admin Console: trae «Forbidden» pelado, sin el motivo, y manda
         // a buscar un permiso cuando lo que pasa es que esa cuenta ya no acepta
-        // tokens de la consola vieja. Ningún permiso lo arregla.
-        const err = Object.assign(new Error('Tu cuenta de Frame.io no tiene permiso para eso. Forbidden'), { estado: 403 });
-        const dicho = auth.explicarFallo(err, 'token');
-        t.ok(/Server-to-Server/.test(dicho), 'tiene que decir qué credencial sí funciona');
-        t.ok(/no hay token que ande/.test(dicho), 'y que no es cosa de permisos');
+        // el token a secas. Ningún permiso lo arregla.
+        const dicho = auth.explicarFallo(prohibido(), 'token', null);
+        t.ok(/service client/.test(dicho), 'tiene que decir qué pedir');
+        t.ok(/no es\s+un permiso que falte/.test(dicho), 'y que no es cosa de permisos');
+    });
+
+    t.test('con service client puesto, el consejo cambia: el que hay no sirve', () => {
+        // Volver a decirle que pida uno sería mandarlo a repetir lo que ya hizo.
+        const dicho = auth.explicarFallo(prohibido(), 'token', 'sc-123');
+        t.ok(/aun con el service client/.test(dicho));
+        t.ok(!/Pedile a soporte/.test(dicho), 'no lo manda a pedir otro');
     });
 
     t.test('el mismo 403 con una clave de servicio se deja como vino', () => {
         // Ahí sí es un permiso de verdad, y reemplazarlo mandaría a cambiar de
         // credencial a quien ya tiene la buena.
-        const err = Object.assign(new Error('Tu cuenta de Frame.io no tiene permiso para eso.'), { estado: 403 });
-        t.eq(auth.explicarFallo(err, 'servicio'), err.message);
-        t.eq(auth.explicarFallo(Object.assign(new Error('x'), { estado: 404 }), 'token'), 'x', 'y un 404 tampoco se toca');
+        t.eq(auth.explicarFallo(prohibido(), 'servicio', null), prohibido().message);
+        t.eq(auth.explicarFallo(Object.assign(new Error('x'), { estado: 404 }), 'token', null), 'x', 'y un 404 tampoco se toca');
+    });
+
+    t.test('el service client viaja en su cabecera, y solo si lo hay', () => {
+        // Mandarla vacía en una cuenta que no la necesita es arriesgar un
+        // rechazo donde hoy todo anda.
+        t.deep(auth.cabecerasDeTokenViejo(null), { 'x-frameio-legacy-token-auth': 'true' });
+        t.deep(auth.cabecerasDeTokenViejo('sc-123'), {
+            'x-frameio-legacy-token-auth': 'true',
+            'x-frameio-service-client': 'sc-123'
+        });
+    });
+
+    t.test('la cabecera llega a la llamada de verdad', async () => {
+        const s = await servidor((req, res) => json(res, { data: { id: 'f1' } }));
+        try {
+            const api = frameio.cliente({
+                token: 'x',
+                cabeceras: () => auth.cabecerasDeTokenViejo('sc-123'),
+                cuenta: 'c',
+                _base: s.base
+            });
+            await api.archivo('f1');
+            t.eq(s.pedidos[0].cabeceras['x-frameio-service-client'], 'sc-123');
+            t.eq(s.pedidos[0].cabeceras['x-frameio-legacy-token-auth'], 'true');
+        } finally {
+            await s.cerrar();
+        }
     });
 
     t.grupo('Frame.io: el link de revisión');

@@ -143,19 +143,25 @@ const MODOS = {
     servicio: {
         campos: ['cliente', 'secreto'],
         boton: 'Comprobar la clave',
+        cliente: { etiqueta: 'Identificador', hueco: 'el Client ID de la credencial' },
         ayuda: 'En la Adobe Developer Console: proyecto nuevo → Frame.io API → Server-to-Server.'
             + ' Copiá el Client ID y el Client Secret. No vencen, y Frame.io la muestra como'
             + ' un usuario de servicio que no ocupa una licencia.'
     },
     token: {
-        campos: ['token'],
+        campos: ['token', 'cliente'],
         boton: 'Comprobar el token',
-        ayuda: 'El developer token de la consola de Frame.io. Sirve para las cuentas que todavía'
-            + ' no pasaron a la Adobe Admin Console; Adobe lo da por transitorio.'
+        // Mismo campo, otro identificador: acá no es de Adobe sino de Frame.io,
+        // y la etiqueta lo dice para que nadie pegue el que no es.
+        cliente: { etiqueta: 'Service client (si te dieron uno)', hueco: 'déjalo vacío si no tenés' },
+        ayuda: 'El developer token de la consola de Frame.io. Si la cuenta pasó a la Adobe Admin'
+            + ' Console, el token solo no alcanza —anda para saber quién sos y nada más—: hay que'
+            + ' pedirle a soporte de Frame.io un «service client» para la cuenta y pegarlo arriba.'
     },
     adobe: {
         campos: ['cliente'],
         boton: 'Conectar con Frame.io',
+        cliente: { etiqueta: 'Identificador', hueco: 'el Client ID de la credencial' },
         ayuda: 'Cada persona entra con su cuenta en el navegador. En la Adobe Developer Console:'
             + ' proyecto nuevo → Frame.io API → OAuth Native App, con el permiso offline_access.'
     }
@@ -171,6 +177,8 @@ function pintarAjustes() {
     for (const campo of ['cliente', 'secreto', 'token']) {
         $(`#campo-fio-${campo}`).hidden = !cual.campos.includes(campo);
     }
+    $('#campo-fio-cliente').querySelector('label').textContent = cual.cliente.etiqueta;
+    $('#fio-cliente').placeholder = cual.cliente.hueco;
 
     // Lo guardado no se trae de vuelta —un secreto no vuelve a salir del
     // Llavero— así que el campo vacío con algo guardado detrás necesita

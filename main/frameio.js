@@ -244,9 +244,17 @@ function token() {
     }
 }
 
-/** Lo que hay que agregarle a cada llamada según cómo se entró. */
+/**
+ * Lo que hay que agregarle a cada llamada según cómo se entró.
+ *
+ * En modo `token`, el identificador que en los otros modos es el Client ID de
+ * Adobe acá es el *service client* de Frame.io: distinto origen, mismo campo,
+ * porque para quien lo pega es lo mismo —un identificador que le dieron y que
+ * va al lado de la credencial— y dos campos que nunca se usan juntos son dos
+ * oportunidades de llenar el que no es.
+ */
 function cabeceras() {
-    return modo() === 'token' ? auth.CABECERA_TOKEN_VIEJO : {};
+    return modo() === 'token' ? auth.cabecerasDeTokenViejo(clientId()) : {};
 }
 
 /**
@@ -316,6 +324,24 @@ async function comprobar() {
         caja.sesion = { ...(caja.sesion || {}), quien: yo.name || yo.email || null };
         guardar();
         avisar();
+
+        // Y después lo que de verdad importa. `/v4/me` dice quién sos y nada
+        // más: una cuenta que rechaza la credencial para todo lo demás igual
+        // contesta ahí que sí. Comprobar solo eso es decirle «conectado como
+        // Fulano» a alguien que no va a poder ni listar un proyecto, y mandarlo
+        // a descubrirlo tres pantallas después, cuando ya no está mirando los
+        // ajustes y no relaciona una cosa con la otra.
+        try {
+            await api().cuentas();
+        } catch (err) {
+            puente.anotar('frameio.comprobar', { ok: false, alcance: 'cuentas', error: err.message });
+            return {
+                ok: true,
+                quien: caja.sesion.quien,
+                aviso: `Frame.io te reconoce como ${caja.sesion.quien || 'ese usuario'}, pero no te deja`
+                    + ` ver las cuentas: ${auth.explicarFallo(err, modo(), clientId())}`
+            };
+        }
         return { ok: true, quien: caja.sesion.quien };
     } catch (err) {
         puente.anotar('frameio.comprobar', { ok: false, error: err.message });
@@ -845,7 +871,7 @@ async function explorar({ cuenta, workspace, proyecto, carpeta } = {}) {
             items: hijos.filter(h => h.type === 'folder').map(h => ({ id: h.id, nombre: h.name }))
         };
     } catch (err) {
-        return { ok: false, error: auth.explicarFallo(err, modo()) };
+        return { ok: false, error: auth.explicarFallo(err, modo(), clientId()) };
     }
 }
 
