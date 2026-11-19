@@ -845,7 +845,7 @@ async function explorar({ cuenta, workspace, proyecto, carpeta } = {}) {
             items: hijos.filter(h => h.type === 'folder').map(h => ({ id: h.id, nombre: h.name }))
         };
     } catch (err) {
-        return { ok: false, error: err.message };
+        return { ok: false, error: auth.explicarFallo(err, modo()) };
     }
 }
 

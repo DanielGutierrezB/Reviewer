@@ -349,6 +349,25 @@ module.exports = async function (t) {
         t.deep(r.huerfanos.map(x => x.id), ['OTRO', 'AJENO'], 'y lo que está allá y no acá también');
     });
 
+    t.test('un 403 con token viejo dice que el token no sirve, no que falte un permiso', () => {
+        // Es el 403 que contesta `/v4/accounts` en una cuenta migrada a la
+        // Adobe Admin Console: trae «Forbidden» pelado, sin el motivo, y manda
+        // a buscar un permiso cuando lo que pasa es que esa cuenta ya no acepta
+        // tokens de la consola vieja. Ningún permiso lo arregla.
+        const err = Object.assign(new Error('Tu cuenta de Frame.io no tiene permiso para eso. Forbidden'), { estado: 403 });
+        const dicho = auth.explicarFallo(err, 'token');
+        t.ok(/Server-to-Server/.test(dicho), 'tiene que decir qué credencial sí funciona');
+        t.ok(/no hay token que ande/.test(dicho), 'y que no es cosa de permisos');
+    });
+
+    t.test('el mismo 403 con una clave de servicio se deja como vino', () => {
+        // Ahí sí es un permiso de verdad, y reemplazarlo mandaría a cambiar de
+        // credencial a quien ya tiene la buena.
+        const err = Object.assign(new Error('Tu cuenta de Frame.io no tiene permiso para eso.'), { estado: 403 });
+        t.eq(auth.explicarFallo(err, 'servicio'), err.message);
+        t.eq(auth.explicarFallo(Object.assign(new Error('x'), { estado: 404 }), 'token'), 'x', 'y un 404 tampoco se toca');
+    });
+
     t.grupo('Frame.io: el link de revisión');
 
     t.test('el cuerpo es el que la API acepta, no el que parecería', async () => {

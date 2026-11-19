@@ -273,6 +273,30 @@ async function refrescar({ clientId, refresco, previos, ims = IMS }) {
 }
 
 /**
+ * Le agrega al error el motivo que Frame.io no manda donde haría falta.
+ *
+ * Caso concreto y comprobado: una cuenta migrada a la Adobe Admin Console
+ * rechaza los tokens de la consola vieja. Si se le pregunta por un workspace lo
+ * dice con todas las letras —«This account does not allow legacy developer
+ * tokens»—, pero `/v4/accounts`, que es la primera llamada del vinculado,
+ * contesta un 403 con el cuerpo `{"detail":"Forbidden"}` y nada más. O sea que
+ * el único momento en que el mensaje sirve es el único en que no llega, y quien
+ * lo ve se pone a buscar un permiso que no es el problema: en esa cuenta no hay
+ * token viejo que ande, por muchos permisos que se le den.
+ *
+ * Dice «suele ser» y no «es» porque un 403 también puede ser un permiso de
+ * verdad, y afirmarlo sería cambiar un mensaje inútil por uno que miente la
+ * mitad de las veces.
+ */
+function explicarFallo(err, modo) {
+    if (err.estado !== 403 || modo !== 'token') return err.message;
+    return 'Frame.io rechazó el token. Suele ser porque la cuenta está administrada desde la Adobe'
+        + ' Admin Console, y esas cuentas no aceptan los tokens de la consola vieja: no es un permiso'
+        + ' que falte, no hay token que ande. Para esas hace falta una credencial Server-to-Server'
+        + ' (Ajustes → Frame.io → Clave de servicio).';
+}
+
+/**
  * Invalida los tokens del lado de Adobe.
  *
  * Los dos a la vez y sin que importe si falla: lo que no puede quedar es el
@@ -289,6 +313,7 @@ async function revocar({ clientId, acceso, refresco, ims = IMS }) {
 module.exports = {
     REDIRECT,
     CABECERA_TOKEN_VIEJO,
+    explicarFallo,
     servicio,
     pkce,
     urlDeAutorizacion,
