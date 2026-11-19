@@ -4,7 +4,7 @@
  * allá es cada render de acá.
  *
  * Vive en `Reviewer/frameio.json`, al lado del comentario general, porque es
- * del curso entero y no de una versión. Guarda dos cosas:
+ * del curso entero y no de una versión. Guarda tres cosas:
  *
  * 1. **La ruta vinculada**: cuenta, workspace, proyecto y carpeta de Frame.io
  *    donde van los renders de este curso. Se elige una vez.
@@ -12,6 +12,8 @@
  *    `pilaId`. Es lo que hace que los comentarios lleguen a la versión exacta
  *    en vez de adivinarse por el nombre, y lo que evita subir dos veces lo
  *    mismo.
+ * 3. **Los links de revisión**, por asset de Frame.io: la URL pública que se
+ *    le manda a alguien de afuera para que comente sin tener cuenta.
  *
  * **Se guarda por nombre de archivo, no por ruta.** Archivar la v2 en
  * `Pre versions/` le cambia la ruta y no el nombre, y su vínculo con Frame.io
@@ -93,6 +95,24 @@ function sanearRender(crudo) {
     };
 }
 
+/**
+ * Los links de revisión, por el asset de Frame.io al que apuntan.
+ *
+ * La clave es el asset y no el nombre del render, y eso es lo que hace que el
+ * link siga sirviendo cuando llega una versión nueva: mientras la clase es un
+ * archivo suelto, el link apunta a ese archivo; cuando se arma la pila, el
+ * link se muda a la pila —`moverCompartido`— y el que lo recibió sigue abriendo
+ * la misma URL y ahora ve la última versión. Guardado por nombre de render
+ * habría un link por versión, que es exactamente lo contrario de lo que se
+ * quiere al mandárselo a alguien de afuera.
+ */
+function sanearCompartido(crudo) {
+    const c = crudo || {};
+    const id = textoCorto(c.id);
+    const url = textoCorto(c.url);
+    return id && url ? { id, url, creado: textoCorto(c.creado) } : null;
+}
+
 function sanear(crudo) {
     const c = crudo && typeof crudo === 'object' ? crudo : {};
     const renders = {};
@@ -103,6 +123,12 @@ function sanear(crudo) {
         // no llegó a nada, y guardarlo haría que no se vuelva a subir.
         if (limpio.fileId) renders[nombre] = limpio;
     }
+    const compartidos = {};
+    for (const [asset, valor] of Object.entries(c.compartidos || {})) {
+        if (!textoCorto(asset)) continue;
+        const limpio = sanearCompartido(valor);
+        if (limpio) compartidos[asset] = limpio;
+    }
     return {
         version: VERSION_ARCHIVO,
         ruta: sanearRuta(c.ruta),
@@ -110,6 +136,7 @@ function sanear(crudo) {
         // Claude va acá». Se puede apagar por curso.
         subirSolo: c.subirSolo !== false,
         renders,
+        compartidos,
         actualizado: textoCorto(c.actualizado)
     };
 }
@@ -161,6 +188,49 @@ function anotarRender(raiz, archivo, cambios) {
         ...actual,
         renders: { ...actual.renders, [archivo]: { ...previo, ...cambios } }
     });
+}
+
+/**
+ * A qué asset de Frame.io apunta un render: a su pila si está apilado, y si no
+ * al archivo suelto.
+ *
+ * Es la clave de los links de revisión, y la pila gana a propósito: una clase
+ * apilada ES la pila, y lo que hay que compartir es la clase entera y no la
+ * versión que tocó subir primero.
+ */
+function assetDe(enlace) {
+    if (!enlace) return null;
+    return textoCorto(enlace.pilaId) || textoCorto(enlace.fileId);
+}
+
+/** El link de revisión que apunta a este asset, o `null`. */
+function compartidoDe(estado, assetId) {
+    return assetId ? ((estado.compartidos || {})[assetId] || null) : null;
+}
+
+function anotarCompartido(raiz, assetId, datos) {
+    const actual = leer(raiz);
+    return guardar(raiz, {
+        ...actual,
+        compartidos: { ...actual.compartidos, [assetId]: datos }
+    });
+}
+
+/**
+ * Muda un link de revisión del archivo suelto a la pila que lo acaba de
+ * envolver.
+ *
+ * Lo llama el apilado, y es lo que evita el peor final de esta función: que
+ * alguien de afuera tenga un link que se quedó mirando la v1 para siempre
+ * mientras el equipo sigue entregando versiones.
+ */
+function moverCompartido(raiz, deAsset, aAsset) {
+    const actual = leer(raiz);
+    const link = compartidoDe(actual, deAsset);
+    if (!link || deAsset === aAsset) return actual;
+    const compartidos = { ...actual.compartidos, [aAsset]: link };
+    delete compartidos[deAsset];
+    return guardar(raiz, { ...actual, compartidos });
 }
 
 /** De qué archivo de Frame.io es esta versión, o `null`. */
@@ -325,6 +395,10 @@ module.exports = {
     desvincular,
     subirSolo,
     anotarRender,
+    assetDe,
+    compartidoDe,
+    anotarCompartido,
+    moverCompartido,
     deVersion,
     plan,
     faltan,

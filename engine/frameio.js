@@ -307,6 +307,49 @@ function cliente(opciones = {}) {
             { metodo: 'PATCH', datos: { completed: Boolean(hecho) } }
         ),
 
+        // ── Compartir con gente de afuera ─────────────────────────────
+        /**
+         * Un link de revisión: se abre sin cuenta de Frame.io y deja comentar.
+         *
+         * Tres cosas del cuerpo que no se adivinan y salieron del OpenAPI que
+         * Frame.io publica en `/v4/openapi.json`:
+         *
+         * 1. `type` es `'asset'` y no `'review'`. Es el discriminador del
+         *    esquema, y con cualquier otro valor la llamada vuelve 422.
+         * 2. `access: 'public'` es lo que hace que no pida cuenta. Con
+         *    `'secure'` el de afuera tiene que verificarse, que es justo lo que
+         *    este botón existe para evitar.
+         * 3. Los assets van en la MISMA llamada, en `asset_ids`. El endpoint de
+         *    agregar assets existe —y se usa más abajo para mudar el link a la
+         *    pila— pero para crearlo no hace falta una segunda vuelta.
+         *
+         * `commenting_enabled` se manda explícito porque es el punto entero: un
+         * link de revisión que no deja comentar es un link de mirar.
+         */
+        crearCompartido: (proyectoId, { nombre, assetIds }) => pedir(
+            enLaCuenta(`/projects/${encodeURIComponent(proyectoId)}/shares`),
+            {
+                metodo: 'POST',
+                datos: {
+                    type: 'asset',
+                    name: nombre,
+                    access: 'public',
+                    commenting_enabled: true,
+                    asset_ids: assetIds
+                }
+            }
+        ),
+        /** Un link ya creado. Dice si sigue vivo y cuál es su `short_url`. */
+        compartido: shareId => pedir(enLaCuenta(`/shares/${encodeURIComponent(shareId)}`)),
+        agregarAlCompartido: (shareId, assetId) => pedir(
+            enLaCuenta(`/shares/${encodeURIComponent(shareId)}/assets`),
+            { metodo: 'POST', datos: { asset_id: assetId } }
+        ),
+        quitarDelCompartido: (shareId, assetId) => pedir(
+            enLaCuenta(`/shares/${encodeURIComponent(shareId)}/assets/${encodeURIComponent(assetId)}`),
+            { metodo: 'DELETE' }
+        ),
+
         // Para `frameio-subida.js`, que necesita pedir algo que no es JSON.
         _pedir: pedir,
         _todas: todas

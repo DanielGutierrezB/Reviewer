@@ -479,7 +479,7 @@ con su timecode, su tramo, su dibujo, su autor y sus respuestas. Lo que se
 resuelve acá, o lo que Claude marca como hecho, **queda completado allá**, que
 es lo que le contesta a quien lo pidió.
 
-Cuatro decisiones que explican el resto:
+Seis decisiones que explican el resto:
 
 - **El vínculo se guarda por nombre de archivo**, en `Reviewer/frameio.json`,
   con ids y nunca rutas absolutas. Archivar la v2 en `Pre versions/` le cambia
@@ -494,6 +494,12 @@ Cuatro decisiones que explican el resto:
   solo si el nombre coincide carácter por carácter; lo demás lo decide una
   persona con un selector. Emparejar por parecido es cómo un comentario de la
   v2 termina en la v3.
+- **El link de revisión se muda con la clase.** «Link de revisión…» crea una
+  URL pública para que alguien de afuera comente sin tener cuenta, y se guarda
+  apuntando al asset y no al nombre del render: cuando llega una versión nueva
+  y se arma la pila, el link se muda a la pila. El que lo recibió abre siempre
+  la misma dirección y ve la última versión, en vez de quedarse mirando la v1
+  para siempre. Apretar el botón otra vez copia el mismo link, no crea otro.
 - **Se entra con una clave y no con una persona.** De fábrica, Reviewer usa una
   credencial Server-to-Server de Adobe —identificador y secreto, que se sacan
   una vez en la Developer Console— y con eso pide el token solo. No hay

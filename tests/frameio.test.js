@@ -349,6 +349,56 @@ module.exports = async function (t) {
         t.deep(r.huerfanos.map(x => x.id), ['OTRO', 'AJENO'], 'y lo que está allá y no acá también');
     });
 
+    t.grupo('Frame.io: el link de revisión');
+
+    t.test('el cuerpo es el que la API acepta, no el que parecería', async () => {
+        // Los tres salieron del OpenAPI de Frame.io y ninguno se adivina:
+        // `type` es 'asset' y no 'review' —es el discriminador del esquema— y
+        // sin `access: public` el de afuera tiene que verificarse, que es lo
+        // que este link existe para evitar.
+        const s = await servidor((req, res) => json(res, { data: { id: 'sh1', short_url: 'https://f.io/abc' } }, 201));
+        try {
+            const api = frameio.cliente({ token: 'x', cuenta: 'cta', _base: s.base });
+            const r = await api.crearCompartido('proy1', { nombre: 'Clase 01', assetIds: ['pila9'] });
+            t.eq(r.short_url, 'https://f.io/abc');
+            t.eq(s.pedidos[0].metodo, 'POST');
+            t.eq(s.pedidos[0].url, '/v4/accounts/cta/projects/proy1/shares');
+            const enviado = JSON.parse(s.pedidos[0].cuerpo).data;
+            t.eq(enviado.type, 'asset');
+            t.eq(enviado.access, 'public');
+            t.eq(enviado.commenting_enabled, true, 'un link que no deja comentar no sirve para esto');
+            t.deep(enviado.asset_ids, ['pila9']);
+        } finally {
+            await s.cerrar();
+        }
+    });
+
+    t.test('el link apunta a la pila si la hay, y al archivo suelto si no', () => {
+        t.eq(vinculo.assetDe({ fileId: 'f1', pilaId: 'p1' }), 'p1', 'la clase es la pila');
+        t.eq(vinculo.assetDe({ fileId: 'f1', pilaId: null }), 'f1');
+        t.eq(vinculo.assetDe(null), null);
+    });
+
+    t.test('al armarse la pila, el link se muda y no queda mirando la v1', () => {
+        const dir = temporal.carpeta('fio-compartir-mudar');
+        vinculo.vincular(dir, { cuenta: 'c', proyecto: 'p', carpeta: 'car' });
+        vinculo.anotarRender(dir, 'clase_v1.mp4', { fileId: 'f1' });
+        vinculo.anotarCompartido(dir, 'f1', { id: 'sh1', url: 'https://f.io/abc' });
+
+        const movido = vinculo.moverCompartido(dir, 'f1', 'pila9');
+        t.eq(vinculo.compartidoDe(movido, 'pila9').url, 'https://f.io/abc', 'la misma URL, ahora en la pila');
+        t.eq(vinculo.compartidoDe(movido, 'f1'), null, 'y no queda duplicada en el archivo viejo');
+        // Y sobrevive a releerlo del disco: el `sanear` no se lo come.
+        t.eq(vinculo.compartidoDe(vinculo.leer(dir), 'pila9').id, 'sh1');
+    });
+
+    t.test('un compartido a medias no se guarda', () => {
+        const dir = temporal.carpeta('fio-compartir-roto');
+        vinculo.vincular(dir, { cuenta: 'c', proyecto: 'p', carpeta: 'car' });
+        vinculo.anotarCompartido(dir, 'f1', { id: 'sh1', url: null });
+        t.eq(vinculo.compartidoDe(vinculo.leer(dir), 'f1'), null, 'sin URL no es un link');
+    });
+
     t.grupo('Frame.io: un comentario de allá, dicho de acá');
 
     const crudo = (extra = {}) => ({

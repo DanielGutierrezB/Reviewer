@@ -447,6 +447,31 @@ function avisar() {
 // ─── Subir y apilar ───────────────────────────────────────────────────
 
 /**
+ * Muda a la pila recién creada el link de revisión de alguna de las versiones
+ * que quedaron adentro.
+ *
+ * Nunca falla hacia afuera. Lo que está en juego es que el link apunte a la
+ * clase entera en vez de a una versión vieja; si Frame.io no deja mudarlo, el
+ * link anterior sigue abriendo y mostrando esa versión, que es peor pero no es
+ * romper nada. Perder la subida —que ya terminó— por esto sí lo sería.
+ */
+async function mudarCompartido(raiz, cliente, fileIdsViejos, pilaId) {
+    const estado = vinculo.leer(raiz);
+    for (const viejo of fileIdsViejos) {
+        const link = vinculo.compartidoDe(estado, viejo);
+        if (!link) continue;
+        try {
+            await cliente.agregarAlCompartido(link.id, pilaId);
+            await cliente.quitarDelCompartido(link.id, viejo);
+            vinculo.moverCompartido(raiz, viejo, pilaId);
+            puente.anotar('frameio.comparte', { mudado: true });
+        } catch (err) {
+            puente.anotar('frameio.comparte', { mudado: false, error: err.message });
+        }
+    }
+}
+
+/**
  * Pone una versión en la fila para subir.
  *
  * No se encola dos veces lo mismo ni lo que ya está arriba: `plan` lo decide
@@ -522,6 +547,10 @@ async function atenderCola() {
             for (const archivo of [...plan.apilar.archivos, version.archivo]) {
                 vinculo.anotarRender(raiz, archivo, { pilaId: pila.id });
             }
+            // Y el link de revisión que apuntaba a una de esas hermanas sueltas
+            // se muda a la pila. Si no, el de afuera abre la URL que ya tiene y
+            // sigue viendo la versión de aquel día para siempre.
+            await mudarCompartido(raiz, cliente, plan.apilar.fileIds, pila.id);
         }
         puente.anotar('frameio.sube', { archivo: version.archivo, ok: true, apilado: plan.apilar && plan.apilar.tipo });
     } catch (err) {
@@ -967,6 +996,57 @@ function registrar(dependencias) {
         if (!enlace || !enlace.vista) return { ok: false };
         shell.openExternal(enlace.vista);
         return { ok: true };
+    });
+
+    /**
+     * El link de revisión de un render: lo devuelve si ya existe, y si no lo crea.
+     *
+     * Devolver el que ya está en vez de crear otro es la diferencia entre un
+     * link por clase y uno por clic: el de afuera recibe siempre la misma URL,
+     * y los comentarios de todos caen en el mismo lugar. Por eso el botón no
+     * pregunta nada y se puede apretar las veces que haga falta.
+     *
+     * La URL se guarda de este lado y se devuelve a la ventana solo para
+     * mostrarla y copiarla: no se abre con `shell.openExternal` desde acá
+     * porque no hace falta, y el que la quiera abrir la pega en su navegador.
+     */
+    ipcMain.handle('frameio-compartir', async (e, archivo) => {
+        if (!abierta) return { ok: false, error: 'No hay ninguna carpeta abierta.' };
+        const estado = vinculo.leer(abierta.raiz);
+        if (!estado.ruta) return { ok: false, error: 'Esta carpeta no está vinculada a Frame.io.' };
+        if (!estado.ruta.proyecto) {
+            return { ok: false, error: 'El vínculo no guarda el proyecto. Volvé a vincular la carpeta.' };
+        }
+
+        const enlace = estado.renders[archivo];
+        const asset = vinculo.assetDe(enlace);
+        if (!asset) return { ok: false, error: 'Este render todavía no está en Frame.io.' };
+
+        const yaEsta = vinculo.compartidoDe(estado, asset);
+        if (yaEsta) return { ok: true, url: yaEsta.url, nuevo: false };
+
+        try {
+            const cliente = api(estado.ruta.cuenta);
+            const share = await cliente.crearCompartido(estado.ruta.proyecto, {
+                // El nombre es lo que el de afuera ve como título de la página,
+                // así que es el del render y no «share 1».
+                nombre: path.basename(archivo, path.extname(archivo)),
+                assetIds: [asset]
+            });
+            // `short_url` y no `url`: así se llama el campo en la respuesta.
+            const url = share && (share.short_url || null);
+            if (!url) return { ok: false, error: 'Frame.io creó el link pero no devolvió su dirección.' };
+            vinculo.anotarCompartido(abierta.raiz, asset, {
+                id: share.id,
+                url,
+                creado: new Date().toISOString()
+            });
+            puente.anotar('frameio.comparte', { creado: true });
+            return { ok: true, url, nuevo: true };
+        } catch (err) {
+            puente.anotar('frameio.comparte', { creado: false, error: err.message });
+            return { ok: false, error: err.message };
+        }
     });
 
     /** Lo que hay en la carpeta vinculada, para el selector de emparejado. */

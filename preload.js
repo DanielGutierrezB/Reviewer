@@ -169,6 +169,7 @@ contextBridge.exposeInMainWorld('rv', {
     frameioVincularArchivo: (archivo, fileId) => ipcRenderer.invoke('frameio-vincular-archivo', { archivo, fileId }),
     // Va el nombre del render y no la url: la url la tiene el main.
     frameioAbrir: archivo => ipcRenderer.invoke('frameio-abrir', archivo),
+    frameioCompartir: archivo => ipcRenderer.invoke('frameio-compartir', archivo),
     alCambiarFrameio: escuchar('frameio-estado'),
     alAvanzarFrameio: escuchar('frameio-avanza'),
     alTraerFrameio: escuchar('frameio-trajo'),

@@ -90,6 +90,8 @@ function pintarColumna() {
             <button type="button" class="btn btn-ghost btn-chico" data-fio="traer">Traer de Frame.io</button>
             <span class="frameio-cuando">${escapar(hace(fio.ultimaTraida))}</span>
         </div>
+        <button type="button" class="btn btn-ghost btn-chico" data-fio="compartir"
+                title="Un link para que alguien de afuera comente la clase abierta sin tener cuenta de Frame.io">Link de revisión…</button>
         <label class="check frameio-check">
             <input type="checkbox" data-fio="subir-solo"${fio.vinculo.subirSolo ? ' checked' : ''}>
             Subir lo que entregue Claude
@@ -413,6 +415,21 @@ export function wire() {
             boton.disabled = false;
             if (!r.ok && r.error) avisar(r.error, 'mal');
             else if (!r.agregados && !r.actualizados && !r.borrados) avisar('Nada nuevo en Frame.io.');
+            return;
+        }
+        if (que === 'compartir') {
+            // La versión se resuelve al apretar y no al pintar: la cajita es
+            // del curso y se repinta cuando cambia la subida, no cuando se
+            // cambia de clase. Mirarla acá es mirar la que está abierta ahora.
+            if (!estado.version) { avisar('Abrí la clase que querés compartir.', 'mal'); return; }
+            boton.disabled = true;
+            const r = await window.rv.frameioCompartir(estado.version.archivo);
+            boton.disabled = false;
+            if (!r.ok) { avisar(r.error, 'mal'); return; }
+            await window.rv.copiar(r.url);
+            avisar(r.nuevo
+                ? `Link de revisión creado y copiado: ${r.url}`
+                : `Ya tenía link, copiado otra vez: ${r.url}`, 'bien');
             return;
         }
         if (que === 'subir') {
