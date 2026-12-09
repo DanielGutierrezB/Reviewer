@@ -242,7 +242,7 @@ kbd {
     padding: 32px;
 }
 .inicio-caja {
-    width: min(620px, 100%);
+    width: min(880px, 100%);
     text-align: center;
     border: 1.5px dashed var(--border);
     border-radius: 16px;
@@ -270,10 +270,23 @@ kbd {
     padding: 5px 8px;
     border-radius: var(--radius-sm);
     cursor: pointer;
+    display: flex;
+}
+/* La ruta se corta por la izquierda: lo que distingue un reciente de otro es
+   el final —el proyecto y la carpeta—, y el principio es el mismo en todas.
+   `rtl` mueve el recorte y los puntos suspensivos al comienzo; el `bdi` de
+   adentro vuelve a leer la ruta de izquierda a derecha, que sin él las barras
+   del principio saltarían al final. */
+.recientes .reciente-ruta {
+    flex: 1;
+    min-width: 0;
+    direction: rtl;
+    text-align: left;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+.recientes .reciente-padre { color: var(--text-mute); }
 .recientes button.reciente:hover { background: var(--surface-2); color: var(--text); }
 .recientes li.is-ida button.reciente { color: var(--text-mute); text-decoration: line-through; }
 .recientes .quitar { opacity: 0; }

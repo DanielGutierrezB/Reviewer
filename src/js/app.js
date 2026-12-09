@@ -42,8 +42,14 @@ async function pintarRecientes() {
     for (const { ruta, existe } of recientes) {
         const li = document.createElement('li');
         li.className = existe ? '' : 'is-ida';
+        // La ruta entera y no solo el nombre: cada proyecto tiene su carpeta
+        // «render», y cinco «render» iguales en la lista no dicen cuál es cuál.
+        // El home se abrevia a ~ porque es igual en todas y es justo lo que
+        // empuja fuera de la vista la parte que las distingue.
+        const nombre = nombreDe(ruta);
+        const padre = ruta.slice(0, ruta.length - nombre.length).replace(/^\/Users\/[^/]+\//, '~/');
         li.innerHTML = `
-            <button type="button" class="reciente" title="${escapar(ruta)}">${escapar(nombreDe(ruta))}</button>
+            <button type="button" class="reciente" title="${escapar(ruta)}"><span class="reciente-ruta"><bdi><span class="reciente-padre">${escapar(padre)}</span>${escapar(nombre)}</bdi></span></button>
             <button type="button" class="icono icono-chico quitar" title="Sacarla de la lista">✕</button>`;
         li.querySelector('.reciente').addEventListener('click', () => {
             if (existe) abrirCarpeta(ruta);
