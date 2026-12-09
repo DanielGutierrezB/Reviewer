@@ -150,30 +150,6 @@ contextBridge.exposeInMainWorld('rv', {
     skillDatos: () => ipcRenderer.invoke('skill-datos'),
     skillExportar: raiz => ipcRenderer.invoke('skill-exportar', { raiz }),
 
-    // Frame.io. Igual que con las actualizaciones, el que sale a la red es el
-    // proceso principal: la ventana tiene `connect-src 'self'` y no podría ni
-    // intentarlo. Los secretos viajan de acá para allá una sola vez, cuando
-    // alguien los pega; de vuelta nunca, `frameio-estado` solo dice si hay.
-    frameioEstado: () => ipcRenderer.invoke('frameio-estado'),
-    frameioCredencial: datos => ipcRenderer.invoke('frameio-credencial', datos),
-    frameioConectar: datos => ipcRenderer.invoke('frameio-conectar', datos),
-    frameioDesconectar: () => ipcRenderer.invoke('frameio-desconectar'),
-    frameioExplorar: donde => ipcRenderer.invoke('frameio-explorar', donde),
-    frameioVincular: ruta => ipcRenderer.invoke('frameio-vincular', ruta),
-    frameioDesvincular: () => ipcRenderer.invoke('frameio-desvincular'),
-    frameioSubirSolo: si => ipcRenderer.invoke('frameio-subir-solo', si),
-    frameioSubir: archivo => ipcRenderer.invoke('frameio-subir', { archivo }),
-    frameioTraer: () => ipcRenderer.invoke('frameio-traer'),
-    frameioEmparejar: () => ipcRenderer.invoke('frameio-emparejar'),
-    frameioListar: () => ipcRenderer.invoke('frameio-listar'),
-    frameioVincularArchivo: (archivo, fileId) => ipcRenderer.invoke('frameio-vincular-archivo', { archivo, fileId }),
-    // Va el nombre del render y no la url: la url la tiene el main.
-    frameioAbrir: archivo => ipcRenderer.invoke('frameio-abrir', archivo),
-    frameioCompartir: archivo => ipcRenderer.invoke('frameio-compartir', archivo),
-    alCambiarFrameio: escuchar('frameio-estado'),
-    alAvanzarFrameio: escuchar('frameio-avanza'),
-    alTraerFrameio: escuchar('frameio-trajo'),
-
     alAvanzarProxy: escuchar('proxy-avance'),
     alCambiarTaller: escuchar('taller-estado'),
     alCambiarCurso: escuchar('taller-curso'),

@@ -28,9 +28,6 @@ const workspace = require('./workspace');
  */
 const PROVEEDORES = ['ollama', 'openai', 'claude'];
 
-/** Las maneras de entrar a Frame.io. Ver `engine/frameio-auth.js`. */
-const MODOS_FRAMEIO = ['servicio', 'token', 'adobe'];
-
 /**
  * Cuántas carpetas de renders se recuerdan.
  *
@@ -143,32 +140,6 @@ const DEFAULTS = {
          */
         curso: null
     },
-    frameio: {
-        /**
-         * Cómo se entra: `servicio`, `token` o `adobe`.
-         *
-         * Por defecto el de servicio, que es una clave de la herramienta y no
-         * de una persona: nadie inicia sesión, nada vence y la app puede subir
-         * y traer comentarios sola. Ver `engine/frameio-auth.js` para qué pide
-         * cada uno.
-         */
-        modo: 'servicio',
-        /**
-         * El identificador de la credencial en la Adobe Developer Console.
-         *
-         * **No es un secreto y por eso vive acá.** Es la mitad pública del par:
-         * en el modo `adobe` viaja en una URL del navegador a la vista de
-         * cualquiera, y en el modo `servicio` no sirve de nada sin el secreto.
-         * Está en los ajustes y no escrito en el código para que cada equipo
-         * pegue el suyo una vez, sin recompilar.
-         *
-         * Lo que sí es secreto —el secreto de la clave de servicio, el token
-         * viejo, el token de la sesión— **no está acá y no puede estarlo**:
-         * esto es un `.json` legible que se respalda y se copia. Eso va cifrado
-         * con el Llavero de macOS, en `main/frameio.js`.
-         */
-        clientId: null
-    },
     pantalla: {
         /**
          * A qué pantalla se mandó el render la última vez, por NOMBRE.
@@ -246,7 +217,6 @@ function sanear(crudo) {
     const dictado = (crudo && crudo.dictado) || {};
     const updates = (crudo && crudo.actualizaciones) || {};
     const taller = (crudo && crudo.taller) || {};
-    const frameio = (crudo && crudo.frameio) || {};
     const pantalla = (crudo && crudo.pantalla) || {};
     const paneles = (crudo && crudo.paneles) || {};
     const recientes = (crudo && Array.isArray(crudo.carpetasRecientes) ? crudo.carpetasRecientes : [])
@@ -304,12 +274,6 @@ function sanear(crudo) {
             arranque: taller.arranque === 'a-mano' ? 'a-mano' : 'solo',
             ultimo: typeof taller.ultimo === 'string' && taller.ultimo ? taller.ultimo : null,
             curso: typeof taller.curso === 'string' && taller.curso ? taller.curso : null
-        },
-        frameio: {
-            // Cualquier cosa rara vuelve al de servicio, que es el que no
-            // depende de que haya alguien delante de la pantalla.
-            modo: MODOS_FRAMEIO.includes(frameio.modo) ? frameio.modo : 'servicio',
-            clientId: typeof frameio.clientId === 'string' && frameio.clientId.trim() ? frameio.clientId.trim() : null
         },
         pantalla: {
             // No se comprueba que esa pantalla exista, igual que no se comprueba

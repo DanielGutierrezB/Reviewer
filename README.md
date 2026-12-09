@@ -468,61 +468,6 @@ la lista ad hoc que el worker tenía antes decía otra cosa, y eso es exactament
 lo que una sola lista evita. Lo que impide abrir una carpeta —ffmpeg, ffprobe—
 va en rojo; lo que solo apaga una función, en ámbar.
 
-**Frame.io, con Reviewer de intermediario.** Claude no puede usar conectores,
-así que no habla con Frame.io: lo hace Reviewer, y Claude sigue leyendo la
-carpeta `Feedback/` de siempre. Cada curso se vincula una vez a una carpeta de
-Frame.io (Ajustes → Frame.io para la cuenta, y «Vincular» en la columna de
-clases para la carpeta). Desde ahí, **cada entrega de Claude se sube y se apila
-como versión nueva** de su clase —la v3 arriba de la v2, en la misma pila— y
-**los comentarios del equipo bajan** a la versión local que les corresponde,
-con su timecode, su tramo, su dibujo, su autor y sus respuestas. Lo que se
-resuelve acá, o lo que Claude marca como hecho, **queda completado allá**, que
-es lo que le contesta a quien lo pidió.
-
-Siete decisiones que explican el resto:
-
-- **El vínculo se guarda por nombre de archivo**, en `Reviewer/frameio.json`,
-  con ids y nunca rutas absolutas. Archivar la v2 en `Pre versions/` le cambia
-  la ruta y no el nombre, así que sus comentarios siguen llegando a la v2; y la
-  carpeta se puede copiar a otra Mac sin romper nada.
-- **La sincronización se arregla sola.** No hay libreta de qué se mandó: cada
-  vuelta compara el estado de acá con el que Frame.io acaba de contestar y
-  manda la diferencia. Si una llamada falla, la vuelta siguiente la encuentra.
-  Si allá no cambió nada, lo de acá se queda — es lo que hace que resolver un
-  comentario no se deshaga dos minutos después.
-- **Emparejar es por nombre exacto.** Lo que ya estaba subido a mano se vincula
-  solo si el nombre coincide carácter por carácter; lo demás lo decide una
-  persona con un selector. Emparejar por parecido es cómo un comentario de la
-  v2 termina en la v3.
-- **El link de revisión se muda con la clase.** «Link de revisión…» crea una
-  URL pública para que alguien de afuera comente sin tener cuenta, y se guarda
-  apuntando al asset y no al nombre del render: cuando llega una versión nueva
-  y se arma la pila, el link se muda a la pila. El que lo recibió abre siempre
-  la misma dirección y ve la última versión, en vez de quedarse mirando la v1
-  para siempre. Apretar el botón otra vez copia el mismo link, no crea otro.
-- **Se entra con una clave y no con una persona.** De fábrica, Reviewer usa una
-  credencial Server-to-Server de Adobe —identificador y secreto, que se sacan
-  una vez en la Developer Console— y con eso pide el token solo. No hay
-  navegador, no hay sesión que vencer y nadie inicia sesión con su Adobe ID;
-  del lado de Frame.io se ve como un usuario de servicio que no ocupa licencia.
-  Hay otros dos modos para las cuentas que no lo tienen: un token de los de la
-  consola vieja de Frame.io, que se pega una vez, y el de siempre, donde cada
-  persona entra con su cuenta de Adobe en el navegador.
-- **El token viejo puede necesitar un acompañante.** Una cuenta que pasó a la
-  Adobe Admin Console lo acepta para `/v4/me` y lo rechaza para todo lo demás,
-  así que «conectado como Fulano» no prueba nada: por eso comprobar la
-  credencial pide también la lista de cuentas, que es lo primero que de verdad
-  se usa. Para esas cuentas, Frame.io provisiona a pedido un *service client*
-  que va en el campo Identificador y viaja como `x-frameio-service-client`
-  junto al token. No está documentado del lado de Frame.io; es lo que resuelve
-  el caso sin necesidad de que la organización de Adobe tenga la licencia de la
-  API.
-- **Solo la mitad pública va a `ajustes.json`**: el modo y el identificador. El
-  secreto de la clave, el token viejo y el de la sesión van cifrados con el
-  Llavero de macOS y tienen su propio canal de IPC, para que no exista el
-  camino por el que terminen escritos en claro. Si el Llavero no está
-  disponible no se guardan: se pierden al cerrar y hay que pegarlos de nuevo.
-
 **Cualquier códec.** Chromium no abre ProRes, DNxHD ni nada de 10 bits en
 H.264: no da error, se queda en negro. Cuando el render es uno de esos, Reviewer
 arma una copia H.264 con ffmpeg y reproduce esa, con la barra de progreso a la
