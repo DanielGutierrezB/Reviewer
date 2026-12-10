@@ -92,11 +92,12 @@ module.exports = async function (t) {
     t.test('sin nada que bajar, el original es el mismo archivo y no corre ffmpeg', async () => {
         let corrio = false;
         const r = await entrada.nivelar('/x/original.wav', { ganancia: 0 }, async () => { corrio = true; });
-        t.eq(r, '/x/original.wav');
+        t.eq(r.ruta, '/x/original.wav');
         t.eq(corrio, false);
+        r.limpiar();
     });
 
-    if (!binPaths.verificar().ok) {
+    if (!(await binPaths.verificar()).ok) {
         t.saltear('la medida con ffmpeg', 'el ffmpeg de esta máquina no sirve para la cadena');
         return;
     }
@@ -129,10 +130,26 @@ module.exports = async function (t) {
         const j = entrada.juzgar(await medir(original));
         t.ok(j.ganancia < -10, `ganancia ${j.ganancia} dB`);
         const nivelado = await entrada.nivelar(original, j, runFfmpeg);
-        t.eq(path.basename(nivelado), 'original.wav', 'la cadena nombra el master con este nombre');
-        t.ok(nivelado !== original, 'y nunca escribe encima del original');
+        t.eq(path.basename(nivelado.ruta), 'original.wav', 'la cadena nombra el master con este nombre');
+        t.ok(nivelado.ruta !== original, 'y nunca escribe encima del original');
         t.ok(fs.existsSync(original));
-        const despues = await medir(nivelado);
+        const despues = await medir(nivelado.ruta);
         t.cerca(despues.lufs, entrada.NIVEL_DEL_MICROFONO, 0.5, 'queda al nivel del micrófono');
+    });
+
+    t.test('limpiar el nivelado se lleva la copia y nada más de la carpeta de trabajo', async () => {
+        // Al lado del original está `voz-original.m4a`, que con el render ya
+        // reemplazado es la única copia del audio de Claude.
+        const trabajo = temporal.carpeta('audio-nivelado');
+        const original = path.join(trabajo, 'original.wav');
+        fs.copyFileSync(path.join(dir, 'original.wav'), original);
+        const voz = temporal.archivo(trabajo, 'voz-original.m4a', 'la única copia');
+        const nivelado = await entrada.nivelar(original, { ganancia: -12 }, runFfmpeg);
+        t.ok(fs.existsSync(nivelado.ruta));
+        nivelado.limpiar();
+        t.eq(fs.existsSync(nivelado.ruta), false, 'la copia se fue');
+        t.eq(fs.existsSync(path.dirname(nivelado.ruta)), false, 'y su carpeta vacía también');
+        t.deep(fs.readdirSync(trabajo).sort(), ['original.wav', 'voz-original.m4a']);
+        t.eq(fs.readFileSync(voz, 'utf8'), 'la única copia');
     });
 };

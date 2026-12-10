@@ -26,6 +26,7 @@
 const fs = require('fs');
 
 const proceso = require('./audio-proceso');
+const probe = require('./media-probe');
 
 /**
  * Recorre una clase. Resuelve `{ok: true}` cuando el render quedó procesado,
@@ -38,13 +39,16 @@ const proceso = require('./audio-proceso');
  *   está esperando
  * @param {object} como
  * @param {Object<string, Function>} como.hacer una función por etapa; recibe
- *   `{rutas, estado, guardar}` y puede resolver `{ok: false, motivo}`.
- *   `entregar` es la que pone el resultado en el lugar del render
+ *   `{rutas, estado, guardar, inicial}` y puede resolver `{ok: false,
+ *   motivo}`. `entregar` es la que pone el resultado en el lugar del render,
+ *   y `inicial` es la ficha que tenía el render al empezar, para que no pise
+ *   uno que cambió en el medio
  * @param {Function} [como.alEtapa] avisa la etapa que arranca
  * @param {Function} [como.alCortar] avisa `(motivo, datos)` cuando se frena
  *   algo que no debería pasar nunca
+ * @param {Function} [como.medir] lo que dice del render `media-probe.medir`
  */
-async function recorrer(raiz, clase, lote, { hacer, alEtapa = () => {}, alCortar = () => {} }) {
+async function recorrer(raiz, clase, lote, { hacer, alEtapa = () => {}, alCortar = () => {}, medir = probe.medir }) {
     const rutas = proceso.rutas(raiz, clase.archivo);
     // Nadie más trabaja en esta carpeta mientras dura esto (`audio-lote` no
     // le da la misma clase a dos tareas): lo que haya de procesos muertos es
@@ -53,19 +57,23 @@ async function recorrer(raiz, clase, lote, { hacer, alEtapa = () => {}, alCortar
     proceso.limpiarTemporales(rutas.trabajo);
     try { fs.rmSync(rutas.armado, { force: true }); } catch (e) { /* queda para la próxima */ }
 
-    const actual = proceso.ficha(rutas.render);
-    if (!actual) throw new Error('el render ya no está en la carpeta');
+    const inicial = proceso.ficha(rutas.render);
+    if (!inicial) throw new Error('el render ya no está en la carpeta');
+    // La marca se mide acá y no se toma del escaneo: lo que se decida con
+    // ella escribe sobre la entrega, y sin poder leerla no se sabe si sacar
+    // el audio del render sería mandarle a Adobe su propia salida.
+    const media = await medir(rutas.render);
+    if (!media || !media.ok) throw new Error(`no se pudo leer el render: ${(media && media.error) || 'ffprobe no contestó'}`);
+    const procesada = proceso.esProcesada(media);
 
     let estado = proceso.leerEstado(rutas);
-    const donde = proceso.situacion(estado, actual);
-    if (donde === 'otro' && proceso.pareceProcesada(estado, actual)) {
-        alCortar('procesado con otra fecha', { archivo: clase.archivo });
-        throw new Error('este render parece el ya procesado con otra fecha: no se vuelve a procesar sin mirarlo');
-    }
-    if (donde === 'otro') estado = proceso.empezarDeCero(rutas, actual);
+    if (proceso.situacion(estado, inicial, procesada) === 'otro') estado = proceso.empezarDeCero(rutas, inicial);
 
-    const plan = proceso.planear(estado, rutas, actual);
-    if (plan.error) throw new Error(plan.error);
+    const plan = proceso.planear(estado, rutas, procesada);
+    if (plan.error) {
+        alCortar('procesado sin su audio original', { archivo: clase.archivo });
+        throw new Error(plan.error);
+    }
     // Lo que se va a rehacer deja de estar hecho ya, en el disco: si la app
     // se cierra a mitad, la próxima vez no da por bueno lo que se estaba
     // reescribiendo.
@@ -81,7 +89,7 @@ async function recorrer(raiz, clase, lote, { hacer, alEtapa = () => {}, alCortar
             return { ok: false, motivo: lote.esperando };
         }
         alEtapa(etapa);
-        const r = await hacer[etapa]({ rutas, estado, guardar });
+        const r = await hacer[etapa]({ rutas, estado, guardar, inicial });
         if (r && r.ok === false) return r;
         proceso.anotar(estado, etapa);
         guardar();

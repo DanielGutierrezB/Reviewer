@@ -564,7 +564,7 @@ Renders de Claude/
 └── .audiopro/                      ← oculto: el trabajo de Audio Pro
     └── clase-03-hooks-v4-mp4/
         ├── voz-original.m4a        ← el audio con el que lo entregó Claude
-        ├── estado.json             ← las etapas, el trabajo de Adobe y la ficha
+        ├── estado.json             ← las etapas, el trabajo de Adobe y la ficha del original
         └── …                       ← lo intermedio: WAV, master
 ```
 
@@ -590,26 +590,33 @@ Nueve decisiones que explican el resto:
   tal cual, sin recodificar —el mismo audio bit a bit, unos megas, un
   instante—. Si un render trae PCM, que no entra en un `.m4a` copiado, se
   guarda en ALAC, que es sin pérdida.
-- **La marca de «procesada» se cae sola.** `estado.json` guarda el tamaño y la
-  fecha del archivo que escribió Audio Pro, y la clase figura procesada solo
-  si el render que hay hoy en el disco es ESE. Si Claude entrega otro corte
-  con el mismo nombre, o lo pisa, ya no coincide y la clase vuelve a figurar
-  pendiente sin que nadie borre nada. Una marca que hubiera que borrar a mano
-  mentiría el día que alguien se olvida, y lo que dejaría pasar es justo lo
-  caro: una clase con la voz cruda dada por terminada. Y lo guardado de otro
-  corte se tira entero al volver a procesar: su audio original es de otra
-  imagen y su trabajo de Adobe, de otro audio.
+- **La marca de «procesada» va adentro del archivo, y se cae sola.** El
+  render procesado lleva un nombre en su pista de audio (`Reviewer Audio
+  Pro`), y la clase figura procesada solo si el render que hay hoy en el disco
+  lo lleva. Viaja con el archivo: sobrevive a copiarlo con el Finder, a una
+  nube que le cambia la fecha y a que se borre `.audiopro/`. Si Claude entrega
+  otro corte con el mismo nombre, el archivo nuevo no la lleva y la clase
+  vuelve a figurar pendiente sin que nadie borre nada; volver al original
+  copia la pista vieja y la marca se va con la procesada. Una marca que
+  hubiera que borrar a mano mentiría el día que alguien se olvida, y lo que
+  dejaría pasar es justo lo caro: una clase con la voz cruda dada por
+  terminada. La lista la lee en la misma pasada de ffprobe que mide todo lo
+  demás, y antes de escribir sobre un render se vuelve a medir. Un render con
+  la marca y sin su `voz-original.m4a` no se vuelve a procesar: sería
+  mandarle a Adobe su propia salida. Y lo guardado de otro corte se tira
+  entero al volver a procesar: su audio original es de otra imagen y su
+  trabajo de Adobe, de otro audio.
 - **El reemplazo es un `rename` y nada más.** El video nuevo se arma en
   `.audiopro/`, se revisa, y recién después ocupa el lugar del render. Nunca
   se escribe encima: un ffmpeg cortado a la mitad dejaría al editor sin la
   entrega aprobada. Como `.audiopro/` está al lado de los renders, el
-  `rename` es dentro del mismo volumen y pasa entero o no pasa. La ficha se
-  anota justo antes de mover —el `rename` no cambia tamaño ni fecha—, así que
-  un cierre en el medio deja las cosas como estaban; y si el render cambió
-  mientras la clase estaba en Adobe, no se pisa la entrega nueva. Después del
-  reemplazo se borran el proxy, la onda y el «antes» que salieron del render
-  viejo, y la ventana recarga el video si lo tenía abierto, en el mismo
-  momento.
+  `rename` es dentro del mismo volumen y pasa entero o no pasa; la marca va
+  adentro del archivo, así que no hay un momento en que el render sea el
+  procesado y no lo diga. Si el render cambió mientras la clase estaba en
+  Adobe, no se pisa la entrega nueva. Después del reemplazo se borran el
+  proxy, la onda y el «antes» que salieron del render viejo, el render se
+  vuelve a medir, y la ventana recarga el video si lo tenía abierto, en el
+  mismo momento.
 - **El motor no se reescribió: se copia.** `engine/audiopro/` es el mismo
   código del panel de Premiere, traído de un tag por `tools/sync-audiopro.sh`,
   con la huella de cada archivo en `MANIFIESTO.json` y un test que la compara.

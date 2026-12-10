@@ -16,7 +16,7 @@
  * veinte clases sin de-esser. Reviewer empaqueta el 9.0.1, que cumple.
  */
 
-const { execFileSync } = require('child_process');
+const { execFile } = require('child_process');
 
 const paths = require('../paths');
 
@@ -55,44 +55,40 @@ function rnnoiseModel() {
     return null;
 }
 
-/** Lo que de verdad hay, una sola vez por proceso. */
-let visto = null;
+function correr(bin, args, timeout) {
+    return new Promise((resolve, reject) => {
+        execFile(bin, args, { encoding: 'utf8', timeout, maxBuffer: 4 * 1024 * 1024 }, (err, stdout) => {
+            if (err) reject(err);
+            else resolve(stdout);
+        });
+    });
+}
 
-/**
- * Si el ffmpeg que hay sirve para la cadena.
- *
- * @returns {{ok: boolean, version: string|null, falta: string[], error: string|null}}
- */
-function verificar() {
-    if (visto) return visto;
-
+async function averiguar() {
     const bin = ffmpeg();
     let salida;
     try {
-        salida = execFileSync(bin, ['-hide_banner', '-version'], { encoding: 'utf8', timeout: 10_000 });
+        salida = await correr(bin, ['-hide_banner', '-version'], 10_000);
     } catch (e) {
-        visto = { ok: false, version: null, falta: [], error: `No se pudo correr ffmpeg: ${e.message}` };
-        return visto;
+        return { ok: false, version: null, falta: [], error: `No se pudo correr ffmpeg: ${e.message}` };
     }
 
     const m = /ffmpeg version (\d+)\.(\d+)/.exec(salida);
     const version = m ? `${m[1]}.${m[2]}` : null;
     if (!m || Number(m[1]) < MAYOR_MINIMO) {
-        visto = {
+        return {
             ok: false,
             version,
             falta: [],
             error: `El audio necesita ffmpeg ${MAYOR_MINIMO} o posterior y hay ${version || 'uno que no dice su versión'}.`
         };
-        return visto;
     }
 
     let filtros;
     try {
-        filtros = execFileSync(bin, ['-hide_banner', '-filters'], { encoding: 'utf8', timeout: 20_000 });
+        filtros = await correr(bin, ['-hide_banner', '-filters'], 20_000);
     } catch (e) {
-        visto = { ok: false, version, falta: [], error: `No se pudo leer la lista de filtros: ${e.message}` };
-        return visto;
+        return { ok: false, version, falta: [], error: `No se pudo leer la lista de filtros: ${e.message}` };
     }
 
     // Por nombre y no por `includes` suelto: `astats` aparecería adentro de
@@ -101,9 +97,27 @@ function verificar() {
         filtros.split('\n').map(l => (/^\s*\S+\s+(\S+)/.exec(l) || [])[1]).filter(Boolean)
     );
     const falta = FILTROS.filter(f => !presentes.has(f));
-    visto = falta.length
+    return falta.length
         ? { ok: false, version, falta, error: `A este ffmpeg le faltan filtros que el audio necesita: ${falta.join(', ')}.` }
         : { ok: true, version, falta: [], error: null };
+}
+
+/** Lo que de verdad hay, averiguado una sola vez por proceso. */
+let visto = null;
+
+/**
+ * Si el ffmpeg que hay sirve para la cadena.
+ *
+ * Asíncrono porque lo pregunta un canal de la ventana: la primera vez son dos
+ * pasadas de ffmpeg, y con un disco frío pueden tardar hasta el plazo de las
+ * dos, treinta segundos con el proceso principal congelado —sin repintar la
+ * ventana ni atender ningún otro canal—. La promesa se guarda y no el
+ * resultado, así dos pedidos que llegan juntos esperan la misma averiguación.
+ *
+ * @returns {Promise<{ok: boolean, version: string|null, falta: string[], error: string|null}>}
+ */
+function verificar() {
+    if (!visto) visto = averiguar();
     return visto;
 }
 

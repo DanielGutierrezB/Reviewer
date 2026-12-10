@@ -6,7 +6,7 @@
  * Son funciones puras sobre ids y clases, sin DOM: el rango del ⇧, la regla
  * del clic derecho y qué opción del menú queda habilitada para una selección
  * mezclada son las partes que se pueden equivocar en silencio, y tienen sus
- * pruebas. El renglón y el menú los pintan `app.js` y `menu-clases.js`.
+ * pruebas. El renglón y el menú los pintan `lista-clases.js` y `menu-clases.js`.
  *
  * **Elegir no es abrir.** El clic simple sigue haciendo lo de siempre —elige
  * esa sola y la abre en el visor— porque es lo que la mano ya sabe. ⌘ y ⇧ eligen

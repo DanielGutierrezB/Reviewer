@@ -62,6 +62,20 @@ function fpsDe(video) {
 }
 
 /**
+ * El nombre de la pista (`handler_name`), que es donde Audio Pro deja su marca
+ * (ver `audio-proceso.js`).
+ *
+ * La clave se busca sin mirar mayúsculas: MP4 y MOV la escriben en minúscula,
+ * pero otros contenedores escriben las etiquetas en mayúscula, y una marca que
+ * no se encuentra por eso dejaría un render procesado figurando como crudo.
+ */
+function nombreDePista(stream) {
+    const tags = (stream && stream.tags) || {};
+    const clave = Object.keys(tags).find(k => k.toLowerCase() === 'handler_name');
+    return clave ? String(tags[clave]).trim() : null;
+}
+
+/**
  * Un archivo → lo que Reviewer necesita saber de él.
  *
  * @returns {Promise<object>} siempre resuelve; mirá `ok`
@@ -127,7 +141,8 @@ async function medir(filePath) {
         contenedor: (data.format && data.format.format_name) || null,
         bytes: Number(data.format && data.format.size) || 0,
         conAudio: Boolean(audio),
-        audioCodec: audio ? audio.codec_name : null
+        audioCodec: audio ? audio.codec_name : null,
+        audioHandler: nombreDePista(audio)
     };
 }
 
@@ -148,4 +163,4 @@ async function medirVarios(rutas) {
     return rutas.map(r => resultados.get(r));
 }
 
-module.exports = { medir, medirVarios, parseRate, fpsDe, CONCURRENCIA };
+module.exports = { medir, medirVarios, parseRate, fpsDe, nombreDePista, CONCURRENCIA };

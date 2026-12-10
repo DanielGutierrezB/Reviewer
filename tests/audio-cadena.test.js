@@ -26,7 +26,9 @@ const alineador = require('../engine/audiopro/align-to-original');
 const binPaths = require('../engine/audiopro/bin-paths');
 const pipeline = require('../engine/audiopro/pipeline');
 const presets = require('../engine/audiopro/presets');
+const probe = require('../engine/media-probe');
 const proceso = require('../engine/audio-proceso');
+const versiones = require('../engine/versiones');
 const { runFfmpeg, runFfmpegCapture, runFfprobe } = require('../engine/audiopro/ffmpeg-run');
 const temporal = require('./lib/temporal');
 
@@ -75,7 +77,7 @@ async function claseFalsa(dir) {
 module.exports = async function (t) {
     t.grupo('La cadena de audio, con ffmpeg de verdad');
 
-    if (!binPaths.verificar().ok) {
+    if (!(await binPaths.verificar()).ok) {
         t.saltear('la cadena de audio', 'el ffmpeg de esta máquina no sirve para la cadena');
         return;
     }
@@ -83,7 +85,7 @@ module.exports = async function (t) {
     const dir = temporal.carpeta('audio-cadena');
     const video = await claseFalsa(dir);
     const rutas = proceso.rutas(dir, path.basename(video));
-    const estado = { hechas: 0, trackId: null, error: null, fuente: proceso.ficha(video) };
+    const estado = { hechas: 0, trackId: null, fuente: proceso.ficha(video) };
     proceso.guardarEstado(rutas, estado);
     // Donde lo arma `entregar`: el armado nunca lleva su nombre definitivo.
     const armado = proceso.temporal(rutas.armado);
@@ -199,23 +201,43 @@ module.exports = async function (t) {
 
     t.test('el procesado reemplaza al render: mismo nombre, otra voz, y marcado', async () => {
         proceso.anotar(estado, 'masterizar');
-        proceso.reemplazar(rutas, estado, armado, { procesada: true });
+        proceso.reemplazar(rutas, estado, armado, { procesada: true, inicial: proceso.ficha(video) });
         proceso.anotar(estado, 'entregar');
         proceso.guardarEstado(rutas, estado);
 
         procesado = await huella(video, 'a:0');
         t.ok(procesado !== original.audio, 'el render tiene el audio nuevo');
         t.eq(await huella(video, 'v:0'), original.video, 'y la imagen aprobada');
-        t.eq(proceso.tieneAudioProcesado(dir, video), true);
+        const media = await probe.medir(video);
+        t.eq(proceso.esProcesada(media), true, 'la pista de audio dice que es de Audio Pro');
         t.eq(proceso.leerEstado(rutas).hechas, proceso.ETAPAS.length, 'entregada');
         t.deep(fs.readdirSync(rutas.trabajo).filter(n => n.startsWith('armado')), [],
             'y el armado se fue entero al lugar del render: no queda nada de él en el trabajo');
-        t.deep(proceso.planear(proceso.leerEstado(rutas), rutas, proceso.ficha(video)),
+        t.eq(proceso.situacion(proceso.leerEstado(rutas), proceso.ficha(video), true), 'procesada');
+        t.deep(proceso.planear(proceso.leerEstado(rutas), rutas, true),
             { desde: proceso.ETAPAS.indexOf('masterizar') },
             'pedirla otra vez rehace el master con lo que quedó, sin Adobe');
-        t.eq(proceso.llevaMarca(await runFfprobe(proceso.comandos.leerMarca(video))), true,
-            'y la pista de audio dice que es de Audio Pro');
         t.deep(fs.readdirSync(dir).filter(n => !n.startsWith('.')), [path.basename(video)], 'sin carpetas ni copias al lado');
+    });
+
+    t.test('el escaneo de la carpeta ve la marca, en la misma pasada de ffprobe', async () => {
+        const leido = await versiones.escanear(dir);
+        t.eq(leido.clases[0].versiones[0].audioProcesado, true);
+    });
+
+    t.test('copiado a otra carpeta, con otra fecha y sin su trabajo, sigue figurando procesado', async () => {
+        // Es lo que la ficha no podía: un Finder, una nube o un exFAT le
+        // cambian la fecha, y `.audiopro/` no viaja con el render.
+        const otra = temporal.carpeta('audio-copiado');
+        const copia = path.join(otra, path.basename(video));
+        fs.copyFileSync(video, copia);
+        const st = fs.statSync(copia);
+        fs.utimesSync(copia, st.atime, new Date(st.mtimeMs + 90_000));
+        const leido = await versiones.escanear(otra);
+        t.eq(leido.clases[0].versiones[0].audioProcesado, true);
+        const planCopia = proceso.planear(proceso.leerEstado(proceso.rutas(otra, path.basename(copia))),
+            proceso.rutas(otra, path.basename(copia)), true);
+        t.tiene(planCopia.error || '', 'falta el audio original', 'y sin su audio original no se vuelve a procesar');
     });
 
     t.test('el «antes» es el mismo video con el audio original, sin recodificar', async () => {
@@ -237,14 +259,14 @@ module.exports = async function (t) {
     });
 
     t.test('volver al original devuelve el audio bit a bit y apaga la marca', async () => {
+        const inicial = proceso.ficha(video);
         await runFfmpeg(proceso.comandos.volver(video, rutas.vozOriginal, rutas.vuelta), { timeout: 120_000 });
-        proceso.reemplazar(rutas, estado, rutas.vuelta, { procesada: false });
+        proceso.reemplazar(rutas, estado, rutas.vuelta, { procesada: false, inicial });
         t.eq(await huella(video, 'a:0'), original.audio);
         t.eq(await huella(video, 'v:0'), original.video);
-        t.eq(proceso.tieneAudioProcesado(dir, video), false);
-        t.eq(proceso.situacion(proceso.leerEstado(rutas), proceso.ficha(video)), 'original',
+        t.eq(proceso.esProcesada(await probe.medir(video)), false, 'la marca se fue con la pista procesada');
+        t.eq(proceso.situacion(proceso.leerEstado(rutas), proceso.ficha(video), false), 'original',
             'y lo guardado sigue sirviendo para procesarla otra vez');
-        t.eq(proceso.llevaMarca(await runFfprobe(proceso.comandos.leerMarca(video))), false,
-            'la marca se fue con la pista procesada');
+        t.eq((await versiones.escanear(dir)).clases[0].versiones[0].audioProcesado, false, 'y el escaneo lo ve igual');
     });
 };

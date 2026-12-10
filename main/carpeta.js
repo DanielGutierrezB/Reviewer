@@ -6,8 +6,9 @@
  * la carpeta escaneada y medida— y un estado compartido necesita un dueño. Lo
  * que está acá es exactamente lo que lo toca: elegirla y escanearla, la lista
  * de recientes, dejar un video listo para reproducir, el comentario general
- * del curso y las referencias que lo acompañan, y mandar clases a la papelera
- * —que cambia `abierta` tanto como escanearla—.
+ * del curso y las referencias que lo acompañan, mandar clases a la papelera
+ * —que cambia `abierta` tanto como escanearla— y volver a medir el render que
+ * Audio Pro acaba de reemplazar, por lo mismo.
  *
  * Los comentarios de una versión NO están acá aunque también necesiten saber
  * en qué carpeta estamos: lo que necesitan es `contextoDe`, que se exporta, y
@@ -20,11 +21,14 @@ const fs = require('fs');
 const path = require('path');
 
 const ajustesLib = require('../engine/ajustes');
+const audioProceso = require('../engine/audio-proceso');
 const borrado = require('../engine/borrado');
+const copias = require('../engine/copias');
 const edicionLib = require('../engine/edicion');
 const entregaLib = require('../engine/entrega');
 const exportarLib = require('../engine/exportar');
 const generalLib = require('../engine/general');
+const probe = require('../engine/media-probe');
 const onda = require('../engine/onda');
 const proxy = require('../engine/proxy');
 const referenciasLib = require('../engine/referencias');
@@ -475,25 +479,18 @@ function registrar(dependencias) {
             return { ok: false, error: 'La carpeta cambió mientras confirmabas: no se tiró nada. Volvé a intentarlo y mirá la lista de nuevo.' };
         }
 
-        // Las copias de la caché llevan en la clave el tamaño y la fecha del
-        // render, así que se calculan antes de que el render se vaya. Se
-        // borran de verdad y no van a la papelera: son de la app, se rehacen
-        // solas, y en la papelera del editor solo ocuparían gigas sin
-        // devolverle nada.
+        // Las copias de la caché se piden antes de que el render se vaya
+        // (ver `engine/copias.js`), y se tiran solo las de lo que se fue.
         const caches = new Map();
         for (const c of p.clases) {
             for (const v of c.versiones) {
-                if (!v.edicion) caches.set(v.ruta, [proxy.rutaDeProxy(v.ruta), proxy.rutaDeAntes(v.ruta), onda.rutaDeCache(v.ruta)].filter(Boolean));
+                if (!v.edicion) caches.set(v.ruta, copias.de(v.ruta));
             }
         }
 
         const r = await borrado.ejecutar(p, ruta => shell.trashItem(ruta));
         const idas = new Set(r.versionesIdas);
-        for (const ruta of idas) {
-            for (const f of caches.get(ruta) || []) {
-                try { fs.rmSync(f, { force: true }); } catch (err) { /* ya no estaba */ }
-            }
-        }
+        for (const ruta of idas) copias.tirar(caches.get(ruta) || []);
         // La carpeta abierta deja de nombrar lo que se fue en el acto, sin
         // esperar a que la ventana recargue: el vigía la compara contra el
         // disco y, si no, avisaría de «renders que ya no están» que se fueron
@@ -530,4 +527,41 @@ function carpetaAbierta() {
     return abierta ? { raiz: abierta.raiz, clases: abierta.clases } : null;
 }
 
-module.exports = { registrar, contextoDe, carpetaAbierta };
+/**
+ * Audio Pro reemplazó un render: se lo vuelve a medir y la ventana se entera.
+ *
+ * Lo llama `main/audio.js` por el puente, después de cada `rename`, procesado
+ * o vuelto al original. Es lo que deja lo escaneado al día sin que nadie
+ * tenga que releer el disco para compensar: la marca de «procesada» sale de la
+ * misma medida que todo lo demás (`audio-proceso.esProcesada`), así que una
+ * sola pasada de ffprobe dice qué es el render nuevo. Lo mismo que hace
+ * borrar con la lista, pero con la versión que cambió en vez de una que se va.
+ *
+ * El aviso viaja aunque la versión ya no sea de la carpeta abierta —alguien
+ * abrió otra mientras el lote seguía—: la ventana es la que sabe si lo tiene
+ * puesto. Lleva la ficha del archivo nuevo, que es lo que le deja reconocer un
+ * aviso repetido y no recargar el video por un archivo que ya tiene.
+ *
+ * Si ffprobe no puede leerlo, la medida vieja se queda —con ella se sigue
+ * pudiendo reproducir— y la marca se apaga: decir «procesada» sin haberlo
+ * leído sería inventarlo, y lo que decide si se puede volver a procesar mide
+ * el render otra vez antes de tocarlo.
+ */
+async function versionReemplazada(ruta) {
+    const media = await probe.medir(ruta);
+    const procesado = audioProceso.esProcesada(media);
+    if (!media.ok) puente.anotar('carpeta.remedir-falla', { error: media.error });
+    const hallado = versionAbierta(ruta);
+    if (hallado) {
+        if (media.ok) hallado.version.media = media;
+        hallado.version.audioProcesado = procesado;
+    }
+    puente.mandar('audio-reemplazado', {
+        ruta,
+        procesado,
+        ficha: audioProceso.ficha(ruta),
+        version: hallado ? versionParaVentana(hallado.version) : null
+    });
+}
+
+module.exports = { registrar, contextoDe, carpetaAbierta, versionReemplazada };

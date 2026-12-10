@@ -167,7 +167,7 @@ export function ponerGuardados(comentario) {
         : [];
 }
 
-/** Qué cambió de los guardados, para que `app.js` lo mande al motor. */
+/** Qué cambió de los guardados, para que `guardar.js` lo mande al motor. */
 export function cambiosGuardados() {
     return {
         quitar: guardados.filter(a => a.quitado).map(a => a.archivo),
@@ -327,7 +327,7 @@ function base64(bytes) {
  *
  * Los rechazados van en UN solo cartel. `avisar` muestra de a uno y el último
  * tapa al anterior, así que un arrastre con tres archivos pesados diría nada
- * más que el nombre del tercero. Es la misma regla que ya sigue `app.js` al
+ * más que el nombre del tercero. Es la misma regla que ya sigue `guardar.js` al
  * juntar lo que falló al guardar un comentario.
  */
 function admitidos(entradas) {

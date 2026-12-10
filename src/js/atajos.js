@@ -35,7 +35,7 @@
  * tecla que ya hace otra cosa, y no que la app se niegue a arrancar.
  *
  * **Y se quedó vieja, que es la prueba de que es frágil.** Le faltaban `⌃Z` y
- * `⌃⇧Z` —el deshacer de `app.js` acepta `⌘` y `⌃`— y todo el menú que Electron
+ * `⌃⇧Z` —el deshacer de `teclado.js` acepta `⌘` y `⌃`— y todo el menú que Electron
  * le pone a la app por defecto, con el que Ajustes dejaba grabar «pantalla
  * completa = ⌘R» sin avisar que eso recarga la ventana. La salida de fondo no
  * es otra tabla sino que no haya tabla: un solo despachador donde cada módulo
@@ -99,7 +99,7 @@ const DEL_REPRODUCTOR = {
  * y Escape no entran porque `normalizar` no los acepta, así que no hay manera
  * de pedirlos.
  *
- * Deshacer y rehacer van con `⌘` y con `⌃` porque `app.js` los atiende con
+ * Deshacer y rehacer van con `⌘` y con `⌃` porque `teclado.js` los atiende con
  * cualquiera de los dos (`metaKey || ctrlKey`).
  */
 const TOMADOS = {

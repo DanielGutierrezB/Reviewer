@@ -68,9 +68,12 @@ module.exports = function (t) {
 
     t.test('cada versión dice si tiene el audio procesado, en su mismo renglón', async () => {
         // Procesar reemplaza el render en su lugar: la clase procesada es la
-        // misma v2 de siempre, no otra clase ni otra lista.
+        // misma v2 de siempre, no otra clase ni otra lista. Y lo dice el
+        // render, no lo guardado en `.audiopro/`: acá hay trabajo con la ficha
+        // de antes y el archivo no lleva la marca (con un render de verdad, en
+        // `audio-cadena.test.js`).
         const dir = temporal.carpeta('audio-procesado');
-        const procesada = temporal.archivo(dir, 'Clase 03 - Gmail v2.mp4', 'con la voz de Audio Pro');
+        const procesada = temporal.archivo(dir, 'Clase 03 - Gmail v2.mp4', 'sin marca adentro');
         temporal.archivo(dir, 'Clase 04 - Drive v1.mp4');
         const r = audioProceso.rutas(dir, 'Clase 03 - Gmail v2.mp4');
         audioProceso.guardarEstado(r, { hechas: audioProceso.ETAPAS.length, hecho: { cuando: 'hoy', ...audioProceso.ficha(procesada) } });
@@ -80,8 +83,7 @@ module.exports = function (t) {
         const leido = await versiones.escanear(dir);
         t.eq(leido.clases.length, 2, 'el trabajo oculto no es una clase');
         t.deep(leido.clases.map(c => c.versiones.length), [1, 1], 'ni una versión de más');
-        t.eq(leido.clases[0].versiones[0].audioProcesado, true);
-        t.eq(leido.clases[1].versiones[0].audioProcesado, false);
+        t.deep(leido.clases.map(c => c.versiones[0].audioProcesado), [false, false]);
         t.eq('procesadas' in leido, false, 'y ya no hay una lista aparte');
     });
 

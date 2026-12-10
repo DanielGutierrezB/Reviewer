@@ -98,7 +98,9 @@ function archivadasDe(raiz, deLaRaiz) {
  *
  * `audioProcesado` es una pregunta de la versión y no una lista aparte de
  * clases: procesar reemplaza el render en su lugar, así que la clase procesada
- * es la misma v4 de siempre, con otro sonido (ver `audio-proceso.js`).
+ * es la misma v4 de siempre, con otro sonido (ver `audio-proceso.js`). Sale
+ * de la marca que el render lleva adentro, y viene en la misma pasada de
+ * ffprobe que mide todo lo demás.
  */
 function fila(ruta, { n, explicita, archivo, media, archivada = false, edicion = false, audioProcesado = false }) {
     return {
@@ -237,7 +239,7 @@ async function escanear(raiz) {
             explicita,
             archivada: archivada.has(media.ruta),
             archivo: path.basename(media.ruta),
-            audioProcesado: audioProceso.tieneAudioProcesado(raiz, media.ruta),
+            audioProcesado: audioProceso.esProcesada(media),
             media
         }));
     }

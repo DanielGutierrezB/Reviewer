@@ -63,6 +63,11 @@ export function claseActual() {
     return estado.clases.find(c => c.id === estado.claseId) || null;
 }
 
+/** La versión que se abre al tocar la clase: la última. */
+export function ultimaDe(clase) {
+    return clase.versiones[clase.versiones.length - 1] || null;
+}
+
 export function fps() {
     return (estado.version && estado.version.media && estado.version.media.fps) || 25;
 }

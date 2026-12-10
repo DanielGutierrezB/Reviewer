@@ -8,26 +8,15 @@
  * alinea con el original, se masteriza con la cadena de Audio Pro y se vuelve
  * a juntar con el video copiado sin recodificar. El motor que hace el trabajo
  * es el del panel, copiado en `engine/audiopro/`; acá está lo que ese motor no
- * puede traer: la sesión, las ventanas y el orden.
+ * puede traer: el orden, y lo que necesita la app abierta.
  *
  * — La sesión de Adobe ——————————————————————————————————
  *
- * **El token es el MISMO archivo que usa el panel** (ver `engine/adobe.js`),
- * así que iniciar sesión en una herramienta sirve para la otra. Nada de ese
- * protocolo se inventa acá: se copia lo que el panel hizo andar.
- *
- * **Verificar no gasta créditos.** `phonos.checkToken` le pregunta al perfil
- * de Adobe IMS, que es una lectura, y no a Adobe Podcast. Por eso se puede
- * comprobar al abrir la pantalla y antes de cada lote sin que cueste nada.
- *
- * **La sesión de Adobe dura mucho más que el token.** Por eso, antes de pedir
- * un login, se intenta sacar un token nuevo de la sesión que ya hay: una
- * ventana oculta que carga la página de Adobe y lee su `adobeIMS`. Solo si eso
- * falla se le muestra algo a alguien.
- *
- * **Se pide el login UNA vez y el lote sigue solo.** Lo que el editor pidió
- * queda guardado; cuando el token llega, el proceso arranca sin que haya que
- * apretar nada de nuevo. Lo mismo a mitad de camino: las clases que quedan
+ * Es de `main/adobe.js`, y llega acá en el `registrar` como tres funciones:
+ * `alistar`, `pedirLogin` y `olvidar`. Lo que sí es de acá es qué hacer con
+ * ella: **se pide el login UNA vez y el lote sigue solo.** Lo que el editor
+ * pidió queda guardado; cuando el token llega, el proceso arranca sin que haya
+ * que apretar nada de nuevo. Lo mismo a mitad de camino: las clases que quedan
  * esperan, no fallan.
  *
  * — El proceso ————————————————————————————————————————
@@ -64,20 +53,29 @@
  * — El reemplazo ————————————————————————————————————————
  *
  * Lo que pasa el control ocupa el lugar del render, con un `rename`
- * (`proceso.reemplazar`). Eso deja viejas dos cosas que este módulo tiene que
- * arreglar, porque es el único que sabe que el archivo cambió:
+ * (`proceso.reemplazar`). Eso deja viejas dos cosas, y este módulo es el único
+ * que sabe que el archivo cambió:
  *
  * - **Las copias de la caché.** El proxy, la onda y el «antes» llevan en la
  *   clave el tamaño y la fecha del render, así que el render nuevo ya no los
- *   encuentra; pero quedarían ocupando disco para siempre. Se calculan sus
- *   rutas ANTES del `rename` —después la clave ya es otra— y se borran.
- * - **La ventana.** Puede estar reproduciendo justo ese archivo, o el «antes»
- *   que se armó de él. Se le avisa por `audio-reemplazado` y ella recarga.
+ *   encuentra; pero quedarían ocupando disco para siempre. Se piden ANTES del
+ *   `rename` (`engine/copias.js`) y se borran.
+ * - **Lo escaneado, y con eso la ventana.** Se le avisa a `main/carpeta.js`
+ *   (`alReemplazar`), que vuelve a medir el render —la marca de «procesada»
+ *   viene en esa medida— y le manda la versión nueva a la ventana por
+ *   `audio-reemplazado`. Ella recarga si lo tenía puesto.
+ *
+ * — Un render ocupado ———————————————————————————————————
+ *
+ * Mientras Audio Pro trabaja sobre un render, el render es suyo: no se procesa
+ * por otro lado, no vuelve al original y no se manda a la papelera. Lo dice un
+ * solo mapa, `ocupados`, que toman el lote, lo pedido que espera el login y la
+ * vuelta al original.
  */
 
 const fs = require('fs');
 const path = require('path');
-const { BrowserWindow, ipcMain } = require('electron');
+const { ipcMain } = require('electron');
 
 const adobe = require('../engine/adobe');
 const alineador = require('../engine/audiopro/align-to-original');
@@ -87,7 +85,8 @@ const pipeline = require('../engine/audiopro/pipeline');
 const presets = require('../engine/audiopro/presets');
 const entrada = require('../engine/audio-entrada');
 const lotes = require('../engine/audio-lote');
-const onda = require('../engine/onda');
+const copias = require('../engine/copias');
+const probe = require('../engine/media-probe');
 const proceso = require('../engine/audio-proceso');
 const recorrido = require('../engine/audio-clase');
 const proxy = require('../engine/proxy');
@@ -98,18 +97,20 @@ let puente = {
     mandar: () => {},
     anotar: () => {},
     permitir: ruta => ruta,
-    ventanaPrincipal: () => null,
-    carpetaAbierta: () => null
+    carpetaAbierta: () => null,
+    // Lo escaneado es de `main/carpeta.js`: después de cada reemplazo se le
+    // avisa, y ella vuelve a medir el render y se lo cuenta a la ventana.
+    alReemplazar: async () => {},
+    // La sesión de Adobe, de `main/adobe.js`.
+    sesion: {
+        alistar: async () => ({ ok: false, motivo: 'sin-sesion' }),
+        pedirLogin: async () => false,
+        olvidar: () => {}
+    }
 };
-
-/** Cuánto se espera a que la sesión de Adobe suelte un token nuevo, sin molestar. */
-const ESPERA_SILENCIOSA_MS = 20_000;
 
 /** El preset de entrega: el de Platzi, −16 LUFS con pico ≤ −2 dBTP. */
 const PRESET = presets.DELIVERY_PRESETS[presets.DEFAULT_PRESET];
-
-/** Lo que la ventana sabe de la sesión. Nunca lleva el token. */
-let sesion = { conectado: false, como: null, email: null, verificando: false };
 
 /** Lo que se pidió y quedó esperando un login, para arrancarlo solo después. */
 let pendiente = null;
@@ -130,210 +131,72 @@ let avisoPendiente = null;
 /** El reloj que retoma el lote cuando Adobe vuelve a dar créditos. */
 let relojCreditos = null;
 
+// ─── Los renders ocupados ─────────────────────────────────────────────
+
 /**
- * El pedido de sesión en curso, compartido.
+ * Los renders sobre los que Audio Pro está trabajando, por nombre de archivo,
+ * con el motivo.
  *
- * Tres clases pueden llegar a Adobe casi juntas con el token vencido; cada una
- * pidiendo el suyo abriría tres ventanas ocultas peleando por el mismo
- * archivo. La primera pregunta y las demás esperan esa respuesta.
+ * Uno solo para las tres cosas que toman un render y las tres que preguntan
+ * —procesar, volver al original y el borrado—. Cuando cada pregunta miraba
+ * su propio subconjunto, procesar una clase que estaba volviendo a su audio
+ * original dejaba al lote guardando su estado viejo encima de la ficha que la
+ * vuelta acababa de anotar: el render quedaba clasificado como «otro», y la
+ * próxima vez se tiraba la carpeta de trabajo y se volvía a PAGAR Adobe.
+ * Mandar a la papelera un render que el lote va a reemplazar con un `rename`
+ * deja al lote escribiendo en un lugar vacío, y la clase reaparece sola en la
+ * lista. Con un solo mapa, lo que toma un render lo toma para todos.
+ *
+ * Una clase del lote queda tomada hasta que el lote se cierra, también la que
+ * ya terminó o espera turno: el lote la tiene en su lista y la va a mostrar.
  */
-let alistando = null;
+const ocupados = new Map();
 
-let ventanaLogin = null;
+/** Cómo se dice cada motivo, para «Esa clase está …». */
+const OCUPADA_POR = {
+    lote: 'en un proceso de audio',
+    esperando: 'esperando la sesión de Adobe para procesarse',
+    volviendo: 'volviendo a su audio original'
+};
 
-// ─── La sesión ────────────────────────────────────────────────────────
-
-function estadoDeSesion() {
-    return { ...sesion, limite: adobe.estadoDelLimite() };
-}
-
-function avisarSesion() {
-    puente.mandar('adobe-cambia', estadoDeSesion());
-}
-
-function ponerToken(token, como) {
-    try {
-        adobe.guardarToken(token);
-    } catch (e) {
-        puente.anotar('adobe.guarda', { ok: false, error: e.message });
+/**
+ * Lo que ya estaba tomado no se pisa: soltarlo le toca a quien lo tomó. Pasa
+ * con lo pedido sin sesión cuando entretanto se arranca un lote con alguna
+ * de esas clases: al cerrarse el lote, lo pedido sigue esperando el login.
+ */
+function tomar(archivos, motivo) {
+    for (const a of archivos) {
+        if (!ocupados.has(a)) ocupados.set(a, motivo);
     }
-    sesion = { conectado: true, como, email: phonos.tokenInfo(token).email, verificando: false };
-    avisarSesion();
 }
 
-function olvidarSesion() {
-    adobe.borrarToken();
-    sesion = { conectado: false, como: null, email: null, verificando: false };
-    avisarSesion();
-}
-
-/** Lee el token que la página de Adobe tiene cuando hay alguien con sesión. */
-const LEER_TOKEN = 'window.adobeIMS && window.adobeIMS.getAccessToken && window.adobeIMS.getAccessToken()';
-
-async function tokenDeLaPagina(win) {
-    try {
-        const t = await win.webContents.executeJavaScript(LEER_TOKEN);
-        const tok = t && (t.token || t.tokenValue);
-        return adobe.pareceToken(tok) ? tok : null;
-    } catch (e) {
-        // La página todavía no arrancó su `adobeIMS`: «todavía no» es la
-        // respuesta normal de los primeros segundos.
-        return null;
+/** Suelta lo que tomó `motivo`, y nada que haya tomado otro. */
+function soltar(archivos, motivo) {
+    for (const a of archivos) {
+        if (ocupados.get(a) === motivo) ocupados.delete(a);
     }
 }
 
 /**
- * Un token nuevo a partir de la sesión del navegador, sin mostrar nada.
+ * Por qué no se puede empezar a procesar alguno de estos, o `null`.
  *
- * La ventana se crea con un tamaño real y escondida, no de 1×1: a un píxel, la
- * página de Adobe nunca termina de arrancar y el token no aparece nunca —el
- * panel se comió ese error y lo dejó escrito—.
+ * Lo que espera el login no cuenta: un pedido nuevo lo reemplaza, y el lote
+ * que arranca cuando entra el login es ese mismo pedido.
  */
-function renovarEnSilencio() {
-    return new Promise(resolve => {
-        const win = new BrowserWindow({
-            show: false,
-            width: 480,
-            height: 720,
-            webPreferences: { partition: 'persist:adobe', sandbox: true, contextIsolation: true }
-        });
-
-        let listo = false;
-        const terminar = token => {
-            if (listo) return;
-            listo = true;
-            clearInterval(reloj);
-            clearTimeout(plazo);
-            if (!win.isDestroyed()) win.destroy();
-            resolve(token || null);
-        };
-
-        const reloj = setInterval(async () => {
-            if (win.isDestroyed()) return terminar(null);
-            const tok = await tokenDeLaPagina(win);
-            if (tok) terminar(tok);
-        }, 1000);
-        const plazo = setTimeout(() => terminar(null), ESPERA_SILENCIOSA_MS);
-        win.loadURL(adobe.URL_ADOBE).catch(() => terminar(null));
-    });
+function porQueNoProcesar(archivos) {
+    const tomados = archivos.filter(a => ocupados.has(a) && ocupados.get(a) !== 'esperando');
+    if (!tomados.length) return null;
+    const por = OCUPADA_POR[ocupados.get(tomados[0])];
+    return tomados.length === 1
+        ? `Esa clase está ${por}: esperá a que termine.`
+        : `${tomados.length} de esas clases están ${por}: esperá a que terminen.`;
 }
 
-/**
- * Abre el login de Adobe y resuelve cuando hay token, o `null` si lo cerraron.
- *
- * Una sola ventana por vez: dos logins abiertos a la vez son dos sesiones
- * peleando por el mismo archivo. Cerrarla es cancelar, y no se vuelve a abrir
- * sola: insistir con una ventana que alguien acaba de cerrar es lo que hacía
- * el panel viejo y lo que este dejó de hacer.
- */
-function abrirLogin() {
-    if (ventanaLogin && !ventanaLogin.isDestroyed()) {
-        ventanaLogin.focus();
-        return Promise.resolve(null);
-    }
-
-    return new Promise(resolve => {
-        const win = new BrowserWindow({
-            width: 520,
-            height: 780,
-            title: 'Iniciar sesión en Adobe',
-            webPreferences: { partition: 'persist:adobe', sandbox: true, contextIsolation: true }
-        });
-        ventanaLogin = win;
-
-        let listo = false;
-        const terminar = token => {
-            if (listo) return;
-            listo = true;
-            clearInterval(reloj);
-            ventanaLogin = null;
-            if (!win.isDestroyed()) win.destroy();
-            resolve(token || null);
-        };
-
-        const reloj = setInterval(async () => {
-            if (win.isDestroyed()) return terminar(null);
-            const tok = await tokenDeLaPagina(win);
-            if (tok) terminar(tok);
-        }, 1000);
-
-        win.on('closed', () => terminar(null));
-        win.loadURL(adobe.URL_ADOBE);
-    });
-}
-
-/**
- * Comprueba la sesión guardada, sin abrir nada y sin gastar créditos.
- *
- * **Nunca abre el login solo.** Una ventana que aparece sola cada vez que se
- * abre una carpeta es peor que un botón; lo que no se pueda arreglar en
- * silencio espera a que alguien apriete «Conectar».
- */
-async function verificar() {
-    const token = adobe.leerToken();
-    if (!token) {
-        sesion = { conectado: false, como: null, email: null, verificando: false };
-        avisarSesion();
-        return estadoDeSesion();
-    }
-
-    sesion = { ...sesion, verificando: true };
-    avisarSesion();
-
-    const renovar = async porQue => {
-        puente.anotar('adobe.renueva', { porQue });
-        const nuevo = await renovarEnSilencio();
-        if (nuevo) ponerToken(nuevo, 'renovado');
-        else olvidarSesion();
-        return estadoDeSesion();
-    };
-
-    if (phonos.isTokenExpired(token)) return renovar('el token venció');
-
-    const ok = await phonos.checkToken(token);
-    if (ok === true) {
-        ponerToken(token, 'verificado');
-        return estadoDeSesion();
-    }
-    if (ok === false) return renovar('Adobe lo rechazó');
-
-    // `null` es «no se pudo saber» —sin red, o un 5xx de Adobe—. No es
-    // evidencia de nada, así que no se tira un token que probablemente sirva.
-    sesion = {
-        conectado: true,
-        como: sesion.como || 'guardado',
-        email: phonos.tokenInfo(token).email,
-        verificando: false
-    };
-    avisarSesion();
-    return estadoDeSesion();
-}
-
-/**
- * Todo lo que tiene que ser cierto antes de gastar un crédito: una sesión que
- * sirva y créditos para usarla.
- *
- * @returns {Promise<{ok: boolean, token?: string, motivo?: 'sin-sesion'|'sin-creditos'}>}
- */
-async function alistarSesion() {
-    let token = adobe.leerToken();
-
-    if (token && phonos.isTokenExpired(token)) {
-        token = await renovarEnSilencio();
-        if (token) ponerToken(token, 'renovado');
-    }
-
-    if (!token) {
-        olvidarSesion();
-        return { ok: false, motivo: 'sin-sesion' };
-    }
-    if (adobe.estadoDelLimite().limitado) return { ok: false, motivo: 'sin-creditos' };
-    return { ok: true, token };
-}
-
-function alistarUnaVez() {
-    if (!alistando) alistando = alistarSesion().finally(() => { alistando = null; });
-    return alistando;
+/** Lo pedido sin sesión, con sus renders tomados mientras espera. */
+function ponerPendiente(nuevo) {
+    if (pendiente) soltar(pendiente.archivos, 'esperando');
+    pendiente = nuevo;
+    if (pendiente) tomar(pendiente.archivos, 'esperando');
 }
 
 // ─── Las etapas ───────────────────────────────────────────────────────
@@ -380,34 +243,31 @@ async function aTemporal(destino, argumentos, opciones) {
     }
 }
 
-/** Las copias de la caché que salieron de este render, con la clave de ahora. */
-function cachesDe(ruta) {
-    return [proxy.rutaDeProxy(ruta), proxy.rutaDeAntes(ruta), onda.rutaDeCache(ruta)].filter(Boolean);
-}
-
-function tirar(archivos) {
-    for (const f of archivos) {
-        try { fs.rmSync(f, { force: true }); } catch (e) { /* ya no estaba */ }
-    }
-}
-
 /**
  * Pone `nuevo` en el lugar del render y avisa.
  *
- * Las rutas de la caché se piden antes del `rename` a propósito: salen del
- * tamaño y la fecha del render, y después del `rename` ya son las del nuevo.
+ * Las copias de la caché se piden antes del `rename` (`engine/copias.js`):
+ * después, sus rutas ya son las del archivo nuevo.
  *
- * El aviso lleva la ficha del archivo nuevo: es lo que deja a la ventana
- * reconocer un aviso repetido y no recargar el video por un archivo que ya
- * tiene puesto.
+ * El aviso se espera: la clase no figura terminada hasta que lo escaneado
+ * dice qué es el render nuevo. Si no, la ventana podría pedir las candidatas
+ * al cerrarse el lote y recibir la clase que acaba de procesar como pendiente.
+ *
+ * @param {{procesada: boolean, inicial: object}} como lo que va a parar a
+ *   `proceso.reemplazar`
  */
-function publicar(rutas, estado, nuevo, procesada) {
-    const viejas = cachesDe(rutas.render);
-    proceso.reemplazar(rutas, estado, nuevo, { procesada });
-    tirar(viejas);
-    const ficha = proceso.ficha(rutas.render);
+async function publicar(rutas, estado, nuevo, { procesada, inicial }) {
+    const viejas = copias.de(rutas.render);
+    proceso.reemplazar(rutas, estado, nuevo, { procesada, inicial });
+    copias.tirar(viejas);
     puente.anotar('audio.reemplaza', { archivo: path.basename(rutas.render), procesada });
-    puente.mandar('audio-reemplazado', { ruta: rutas.render, procesado: procesada, ficha });
+    try {
+        await puente.alReemplazar(rutas.render);
+    } catch (e) {
+        // El render ya está en su lugar: que el aviso falle no lo deshace, y
+        // no es un error de la clase.
+        puente.anotar('audio.aviso-falla', { error: e.message });
+    }
 }
 
 /** La cadena de Audio Pro sobre el par original + Adobe. */
@@ -526,14 +386,8 @@ async function procesarClase(esteLote, clase) {
     const hacer = {
         async extraer({ rutas, estado, guardar }) {
             if (!fs.existsSync(rutas.vozOriginal)) {
-                // La ficha ya dijo que el render es el original; la marca de
-                // adentro del archivo lo confirma aunque el `estado.json` se
-                // haya perdido o mienta.
-                const pista = await runFfprobe(proceso.comandos.leerMarca(rutas.render)).catch(() => '');
-                if (proceso.llevaMarca(pista)) {
-                    puente.anotar('audio.corta', { archivo: clase.archivo, motivo: 'el render ya tiene el audio de Audio Pro' });
-                    throw new Error('este render ya tiene el audio procesado y no está su original: no se vuelve a mandar a Adobe');
-                }
+                // Sin el audio original guardado, el render es el original: a
+                // uno con la marca, `proceso.planear` no lo deja llegar acá.
                 estado.voz = proceso.codecDeLaVoz(clase.audioCodec);
                 await aTemporal(rutas.vozOriginal, tmp => proceso.comandos.guardarOriginal(rutas.render, tmp, estado.voz),
                     { timeout: 10 * 60 * 1000 });
@@ -552,7 +406,7 @@ async function procesarClase(esteLote, clase) {
             }
         },
         async adobe({ rutas, estado, guardar }) {
-            const listo = await alistarUnaVez();
+            const listo = await puente.sesion.alistar();
             if (!listo.ok) return { ok: false, motivo: listo.motivo };
             let procesandoDesde = 0;
             try {
@@ -596,12 +450,12 @@ async function procesarClase(esteLote, clase) {
             // reprocesarlas empieza acá y no en la extracción.
             if (!estado.entrada) estado.entrada = await entrada.revisar(rutas.original, runFfmpeg);
             clase.avisos = entrada.avisos(estado.entrada);
-            const original = await entrada.nivelar(rutas.original, estado.entrada, runFfmpeg);
+            const nivelado = await entrada.nivelar(rutas.original, estado.entrada, runFfmpeg);
             let r;
             try {
-                r = await masterizar({ ...rutas, original }, pct => avanzar(pct / 100));
+                r = await masterizar({ ...rutas, original: nivelado.ruta }, pct => avanzar(pct / 100));
             } finally {
-                if (original !== rutas.original) fs.rmSync(path.dirname(original), { recursive: true, force: true });
+                nivelado.limpiar();
             }
             if (r.notas.length) clase.notas = [...(clase.notas || []), ...r.notas];
             estado.modo = r.mode;
@@ -612,7 +466,7 @@ async function procesarClase(esteLote, clase) {
                 avisos: clase.avisos,
                 notas: clase.notas || [],
                 preset: presets.DEFAULT_PRESET,
-                ffmpeg: binPaths.verificar().version,
+                ffmpeg: (await binPaths.verificar()).version,
                 cuando: new Date().toISOString()
             }, null, 1));
         },
@@ -620,7 +474,7 @@ async function procesarClase(esteLote, clase) {
         // pasa el control se tira en el `finally`, y lo que pasa se va al
         // lugar del render con el `rename`. Nada queda en la carpeta de
         // trabajo que una próxima pasada pueda dar por armado.
-        async entregar({ rutas, estado }) {
+        async entregar({ rutas, estado, inicial }) {
             const armado = proceso.temporal(rutas.armado);
             fs.mkdirSync(rutas.trabajo, { recursive: true });
             try {
@@ -638,7 +492,7 @@ async function procesarClase(esteLote, clase) {
                     picoMaximo: PRESET.tp
                 });
                 if (!r.ok) throw new Error(r.problemas.join('; '));
-                publicar(rutas, estado, armado, true);
+                await publicar(rutas, estado, armado, { procesada: true, inicial });
             } finally {
                 fs.rmSync(armado, { force: true });
             }
@@ -676,7 +530,7 @@ async function correrLote() {
         alFrenar: motivo => {
             puente.anotar('audio.frena', { motivo, enVuelo: esteLote.enVuelo.size });
             if (motivo === 'sin-sesion') {
-                olvidarSesion();
+                puente.sesion.olvidar();
                 pedirLoginYSeguir();
             } else {
                 esperarCreditos();
@@ -701,7 +555,10 @@ function terminarLote({ quedaron, fallaron }) {
     relojCreditos = null;
     clearTimeout(avisoPendiente);
     avisoPendiente = null;
-    if (lote) proceso.limpiarHuerfanos(lote.raiz);
+    if (lote) {
+        proceso.limpiarHuerfanos(lote.raiz);
+        soltar(lote.clases.map(c => c.archivo), 'lote');
+    }
     lote = null;
     puente.mandar('audio-avance', { corriendo: false, clases: [], termino: { quedaron, fallaron } });
     puente.anotar('audio.lote', { quedaron, fallaron });
@@ -735,14 +592,12 @@ function esperarCreditos() {
 
 /** Pide el login una vez y, si entra, sigue con lo que había quedado. */
 async function pedirLoginYSeguir() {
-    const token = await abrirLogin();
-    if (!token) return;
-    ponerToken(token, 'login');
+    if (!(await puente.sesion.pedirLogin())) return;
     if (!lote) {
         // El lote se pidió antes de que hubiera sesión: estaba guardado.
         if (pendiente) {
             const { raiz, archivos } = pendiente;
-            pendiente = null;
+            ponerPendiente(null);
             arrancarLote(raiz, archivos);
         }
         return;
@@ -751,6 +606,10 @@ async function pedirLoginYSeguir() {
 }
 
 function arrancarLote(raiz, archivos) {
+    // El pedido llega acá después de esperar a ffmpeg y a la sesión, y en esa
+    // espera pudo arrancar otro: hay un solo lote, y pisarlo dejaría al primero
+    // corriendo sin nadie que lo cierre.
+    if (lote) return { ok: false, error: 'Ya hay un proceso corriendo.' };
     const abierta = puente.carpetaAbierta();
     if (!abierta || abierta.raiz !== raiz) return { ok: false, error: 'Esa carpeta ya no está abierta.' };
 
@@ -775,9 +634,16 @@ function arrancarLote(raiz, archivos) {
     }).filter(Boolean);
 
     if (!clases.length) return { ok: false, error: 'No quedó ninguna clase para procesar.' };
+    // Acá, donde se toman, y no solo al pedir: entre el pedido y este momento
+    // está la espera de la sesión —renovarla en silencio puede tardar veinte
+    // segundos—, y en el medio una clase pudo empezar a volver a su audio
+    // original.
+    const ocupada = porQueNoProcesar(clases.map(c => c.archivo));
+    if (ocupada) return { ok: false, error: ocupada };
 
     lote = lotes.crear(clases);
     lote.raiz = raiz;
+    tomar(clases.map(c => c.archivo), 'lote');
     avisarLote();
     correrLote();
     return { ok: true, cuantas: clases.length };
@@ -792,21 +658,18 @@ const armandoAntes = new Map();
  * Una versión de la carpeta abierta con el audio procesado, o el motivo de
  * por qué no.
  *
- * Se mira el disco y no lo escaneado: el escaneo es de cuando se abrió la
- * carpeta, y en el medio un lote o un «volver al original» pudieron cambiar
- * la respuesta.
+ * Lo procesado sale de lo escaneado, que `main/carpeta.js` vuelve a medir
+ * después de cada reemplazo. El audio original se mira en el disco, porque es
+ * lo que se va a leer.
  */
 function procesadaAbierta(ruta) {
     const abierta = puente.carpetaAbierta();
     const hallado = abierta && versiones.buscarVersion(abierta.clases, ruta);
     if (!hallado) return { error: 'Ese video no es de la carpeta abierta.' };
+    if (!hallado.version.audioProcesado) return { error: 'Esta versión no tiene el audio procesado.' };
     const rutas = proceso.rutas(abierta.raiz, path.basename(ruta));
-    const estado = proceso.leerEstado(rutas);
-    if (proceso.situacion(estado, proceso.ficha(ruta)) !== 'procesada') {
-        return { error: 'Esta versión no tiene el audio procesado.' };
-    }
     if (!fs.existsSync(rutas.vozOriginal)) return { error: 'Falta el audio original de esta clase.' };
-    return { hallado, rutas, estado };
+    return { hallado, rutas, estado: proceso.leerEstado(rutas) };
 }
 
 /**
@@ -846,19 +709,24 @@ async function armarAntes(ruta) {
     return { ok: true, url: puente.permitir(destino) };
 }
 
-/** Los renders que están volviendo a su audio original ahora mismo, por nombre. */
-const volviendo = new Set();
-
 /**
  * Deshace el proceso de una clase: el render vuelve a tener su audio original.
  *
  * El mismo camino que procesar, al revés: un remux del render con el
  * `voz-original.m4a`, armado aparte y puesto en su lugar con un `rename`. La
- * ficha de procesado se borra, así que la clase vuelve a figurar sin procesar;
- * lo de Adobe se queda, y procesarla otra vez no vuelve a pagarlo.
+ * pista nueva no lleva la marca, así que la clase vuelve a figurar sin
+ * procesar; lo de Adobe se queda, y procesarla otra vez no vuelve a pagarlo.
+ *
+ * La marca se vuelve a medir antes de tocar nada, como al procesar: con un
+ * render pisado en su lugar por otro corte, el escaneo seguiría diciendo
+ * «procesada», y la vuelta le pondría a la imagen nueva el audio del corte
+ * viejo.
  */
 async function volverAlOriginal(ruta) {
-    if (lote) return { ok: false, error: 'Hay un proceso de audio corriendo: esperá a que termine.' };
+    const archivo = path.basename(ruta);
+    if (ocupados.has(archivo)) {
+        return { ok: false, error: `Esa clase está ${OCUPADA_POR[ocupados.get(archivo)]}: esperá a que termine.` };
+    }
     const hay = procesadaAbierta(ruta);
     if (hay.error) return { ok: false, error: hay.error };
     const { rutas, estado } = hay;
@@ -866,35 +734,28 @@ async function volverAlOriginal(ruta) {
         return { ok: false, error: 'Esa versión está guardada en Pre versions: no se toca.' };
     }
 
-    const archivo = path.basename(ruta);
-    volviendo.add(archivo);
+    tomar([archivo], 'volviendo');
     try {
+        const inicial = proceso.ficha(rutas.render);
+        if (!proceso.esProcesada(await probe.medir(rutas.render))) {
+            return { ok: false, error: 'Esta versión no tiene el audio procesado.' };
+        }
         await aTemporal(rutas.vuelta, tmp => proceso.comandos.volver(rutas.render, rutas.vozOriginal, tmp),
             { timeout: 30 * 60 * 1000 });
-        publicar(rutas, estado, rutas.vuelta, false);
+        await publicar(rutas, estado, rutas.vuelta, { procesada: false, inicial });
     } catch (e) {
         try { fs.rmSync(rutas.vuelta, { force: true }); } catch (err) { /* ya no estaba */ }
         puente.anotar('audio.vuelve-falla', { error: e.message });
         return { ok: false, error: `No se pudo volver al audio original: ${e.message}` };
     } finally {
-        volviendo.delete(archivo);
+        soltar([archivo], 'volviendo');
     }
     return { ok: true };
 }
 
-/**
- * Si Audio Pro está trabajando sobre este render: en el lote —andando,
- * esperando turno o ya listo, mientras el lote siga abierto—, pedido y
- * esperando el login, o volviendo a su audio original.
- *
- * Lo pregunta el borrado. Mandar a la papelera un render que el lote va a
- * reemplazar con un `rename` deja al lote escribiendo en un lugar vacío, y la
- * clase reaparece sola en la lista con el audio procesado.
- */
+/** Si Audio Pro está trabajando sobre este render. Lo pregunta el borrado. */
 function ocupada(archivo) {
-    return Boolean(lote && lote.clases.some(c => c.archivo === archivo))
-        || Boolean(pendiente && pendiente.archivos.includes(archivo))
-        || volviendo.has(archivo);
+    return ocupados.has(archivo);
 }
 
 // ─── Los canales ──────────────────────────────────────────────────────
@@ -902,54 +763,20 @@ function ocupada(archivo) {
 function registrar(dependencias) {
     puente = { ...puente, ...dependencias };
 
-    // El estado de la sesión se arma al arrancar leyendo el disco, sin red:
-    // la pantalla tiene que poder decir algo antes de que vuelva Adobe.
-    const token = adobe.leerToken();
-    if (token) sesion = { conectado: true, como: 'guardado', email: phonos.tokenInfo(token).email, verificando: false };
-
-    ipcMain.handle('adobe-estado', () => estadoDeSesion());
-    ipcMain.handle('adobe-verificar', () => verificar());
-
-    ipcMain.handle('adobe-entrar', async () => {
-        // Primero la sesión que ya está: si el navegador tiene cookies vivas,
-        // esto saca un token sin mostrarle una ventana a nadie.
-        const callado = await renovarEnSilencio();
-        if (callado) {
-            ponerToken(callado, 'renovado');
-            return estadoDeSesion();
-        }
-        const token_ = await abrirLogin();
-        if (token_) ponerToken(token_, 'login');
-        return estadoDeSesion();
-    });
-
-    ipcMain.handle('adobe-salir', () => {
-        olvidarSesion();
-        return estadoDeSesion();
-    });
-
-    /** El respaldo para cuando la ventana de login no abre: pegar el token. */
-    ipcMain.handle('adobe-usar-token', async (e, texto) => {
-        const t = String(texto || '').trim();
-        if (!adobe.pareceToken(t)) return { ok: false, error: 'Eso no parece un token de Adobe (empiezan con «eyJ»).' };
-        const ok = await phonos.checkToken(t);
-        if (ok === false) return { ok: false, error: 'Adobe no acepta ese token.' };
-        ponerToken(t, 'pegado');
-        return { ok: true, estado: estadoDeSesion() };
-    });
-
     /** Las clases que se pueden procesar, con cuáles vienen marcadas. */
-    ipcMain.handle('audio-candidatas', () => {
+    ipcMain.handle('audio-candidatas', async () => {
+        if (!puente.carpetaAbierta()) return { ok: false, error: 'No hay ninguna carpeta abierta.' };
+        const ffmpeg = await binPaths.verificar();
+        if (!ffmpeg.ok) return { ok: false, error: ffmpeg.error };
+        // Después de la espera, por si en el medio se abrió otra carpeta.
         const abierta = puente.carpetaAbierta();
         if (!abierta) return { ok: false, error: 'No hay ninguna carpeta abierta.' };
-        const ffmpeg = binPaths.verificar();
-        if (!ffmpeg.ok) return { ok: false, error: ffmpeg.error };
         // Lo que dejó una corrida que se cortó: un `armado.tmp-*` es un render
         // entero. Solo los de procesos muertos, así que da lo mismo si hay un
         // lote andando.
         const tirados = proceso.limpiarHuerfanos(abierta.raiz);
         if (tirados.length) puente.anotar('audio.limpia', { temporales: tirados.length });
-        return { ok: true, raiz: abierta.raiz, clases: proceso.candidatas(abierta.clases, abierta.raiz) };
+        return { ok: true, raiz: abierta.raiz, clases: proceso.candidatas(abierta.clases) };
     });
 
     ipcMain.handle('audio-procesar', async (e, { archivos } = {}) => {
@@ -958,33 +785,29 @@ function registrar(dependencias) {
         if (!abierta) return { ok: false, error: 'No hay ninguna carpeta abierta.' };
         if (!Array.isArray(archivos) || !archivos.length) return { ok: false, error: 'No marcaste ninguna clase.' };
 
-        // Volver al audio original es un remux que puede tardar, y mientras
-        // corre el render de esa clase va a cambiar. Procesarla en el medio
-        // deja al lote guardando su estado viejo encima de la ficha que la
-        // vuelta acaba de anotar: el render queda clasificado como «otro», y
-        // la próxima vez se tira la carpeta de trabajo y se vuelve a PAGAR
-        // Adobe. El proceso principal lo impide acá y no confía en que la
-        // ventana no lo ofrezca.
-        const ocupadas = archivos.filter(a => volviendo.has(a));
-        if (ocupadas.length) {
-            return { ok: false, error: ocupadas.length === 1
-                ? 'Esa clase está volviendo a su audio original: esperá a que termine.'
-                : `${ocupadas.length} de esas clases están volviendo a su audio original: esperá a que terminen.` };
-        }
+        // El proceso principal lo impide acá y no confía en que la ventana no
+        // lo ofrezca. Se vuelve a mirar al arrancar el lote (`arrancarLote`):
+        // esto es para no abrir un login por un pedido que se va a rechazar.
+        const ocupada = porQueNoProcesar(archivos);
+        if (ocupada) return { ok: false, error: ocupada };
 
-        const ffmpeg = binPaths.verificar();
+        const ffmpeg = await binPaths.verificar();
         if (!ffmpeg.ok) return { ok: false, error: ffmpeg.error };
 
         // La sesión ANTES de tocar nada: subir una clase y descubrir ahí que
         // no hay sesión gasta la subida.
-        const listo = await alistarSesion();
+        const listo = await puente.sesion.alistar();
         if (!listo.ok) {
             if (listo.motivo === 'sin-creditos') {
                 return { ok: false, error: 'Adobe no tiene créditos ahora.', limite: adobe.estadoDelLimite() };
             }
+            // Mientras se esperaba a Adobe, una clase pudo empezar a volver a
+            // su audio original, y lo pendiente no se puede tomar encima.
+            const ahora = porQueNoProcesar(archivos);
+            if (ahora) return { ok: false, error: ahora };
             // Se guarda lo pedido y se abre el login una vez: cuando entre,
             // el lote arranca solo.
-            pendiente = { raiz: abierta.raiz, archivos };
+            ponerPendiente({ raiz: abierta.raiz, archivos });
             pedirLoginYSeguir();
             return { ok: false, esperando: 'sin-sesion' };
         }
@@ -993,7 +816,7 @@ function registrar(dependencias) {
     });
 
     ipcMain.handle('audio-cancelar', () => {
-        pendiente = null;
+        ponerPendiente(null);
         if (lote) {
             // Las clases en vuelo paran al terminar la etapa que están
             // haciendo: cortarlas a mitad no ahorra nada que no esté ya

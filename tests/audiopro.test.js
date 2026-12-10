@@ -74,11 +74,11 @@ module.exports = function (t) {
 
     t.grupo('El ffmpeg que necesita la cadena');
 
-    t.test('el de la app sirve: versión y filtros', () => {
+    t.test('el de la app sirve: versión y filtros', async () => {
         // La cadena no anda con cualquiera: el 6.1 rechaza el `auto=4` del
         // `adynamicequalizer` y el de-esser se vuelve un error o un no-op que
         // nadie nota. Esto es el chequeo que lo dice antes de empezar.
-        const r = binPaths.verificar();
+        const r = await binPaths.verificar();
         t.eq(r.ok, true, r.error || '');
         t.ok(Number(String(r.version).split('.')[0]) >= binPaths.MAYOR_MINIMO, `ffmpeg ${r.version}`);
         t.deep(r.falta, []);

@@ -57,6 +57,7 @@ function media(cambios) {
         bytes: 1024,
         conAudio: true,
         audioCodec: 'aac',
+        audioHandler: 'SoundHandler',
         ...(cambios || {})
     };
 }

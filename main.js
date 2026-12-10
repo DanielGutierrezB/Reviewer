@@ -41,6 +41,7 @@ const mediaServer = require('./engine/media-server');
 const registro = require('./engine/registro');
 
 const actualizaciones = require('./main/actualizaciones');
+const adobe = require('./main/adobe');
 const ajustes = require('./main/ajustes');
 const audio = require('./main/audio');
 const carpeta = require('./main/carpeta');
@@ -234,10 +235,21 @@ app.whenReady().then(() => {
     });
     redaccion.registrar({ anotar, contextoDe: carpeta.contextoDe, estadoDe: comentarios.estadoDe });
     // El audio trabaja sobre los renders de la carpeta abierta, y se la
-    // pregunta a `carpeta` por el puente: ningún `main/` importa a otro.
-    // Recibe `permitir` por el «antes» de una clase procesada, que vive en la
-    // caché y no en la carpeta: sin eso el protocolo no lo serviría.
-    audio.registrar({ ventanaPrincipal, mandar, anotar, permitir, carpetaAbierta: carpeta.carpetaAbierta });
+    // pregunta a `carpeta` por el puente: ningún `main/` importa a otro. Por
+    // el mismo puente le avisa cuando reemplaza un render, para que lo vuelva
+    // a medir. Recibe `permitir` por el «antes» de una clase procesada, que
+    // vive en la caché y no en la carpeta: sin eso el protocolo no lo
+    // serviría. Y la sesión de Adobe, que es de `main/adobe.js`, le llega
+    // como las tres cosas que necesita hacer con ella.
+    adobe.registrar({ mandar, anotar });
+    audio.registrar({
+        mandar,
+        anotar,
+        permitir,
+        carpetaAbierta: carpeta.carpetaAbierta,
+        alReemplazar: carpeta.versionReemplazada,
+        sesion: { alistar: adobe.alistar, pedirLogin: adobe.pedirLogin, olvidar: adobe.olvidar }
+    });
 
     // El render arranca con la app, sobre el último curso, sin esperar a que
     // se abra una carpeta: la pestaña Render está desde la primera pantalla.

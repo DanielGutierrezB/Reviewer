@@ -6,8 +6,11 @@
  * Chromium carga el ProRes, dura lo que tiene que durar y no muestra un cuadro.
  */
 
+const fs = require('fs');
 const path = require('path');
 
+const copias = require('../engine/copias');
+const onda = require('../engine/onda');
 const proxy = require('../engine/proxy');
 const temporal = require('./lib/temporal');
 
@@ -99,6 +102,26 @@ module.exports = function (t) {
         t.ok(antes !== proxy.rutaDeProxy(ruta), 'no pisa al proxy del mismo render');
         temporal.archivo(dir, 'Clase 01 v4.mp4', 'de vuelta al original, con otro largo');
         t.ok(proxy.rutaDeAntes(ruta) !== antes);
+    });
+
+    t.test('las copias de un render son el proxy, el «antes» y la onda, y se piden antes de tocarlo', () => {
+        // Las piden los dos caminos que cambian o tiran un render —Audio Pro
+        // y la papelera—: una cuarta copia que se olvide en uno de los dos
+        // deja gigas huérfanos.
+        const dir = temporal.carpeta('copias');
+        const ruta = temporal.archivo(dir, 'Clase 01 v4.mp4', 'procesado');
+        const lista = copias.de(ruta);
+        t.deep(lista, [proxy.rutaDeProxy(ruta), proxy.rutaDeAntes(ruta), onda.rutaDeCache(ruta)]);
+        fs.rmSync(ruta);
+        t.deep(copias.de(ruta), [], 'con el render ido ya no se puede saber cuáles eran');
+    });
+
+    t.test('tirar las copias borra cada una y no se queja de las que no estaban', () => {
+        const dir = temporal.carpeta('copias-tirar');
+        const una = temporal.archivo(dir, 'a.mp4');
+        const otra = temporal.archivo(dir, 'a.onda');
+        copias.tirar([una, path.join(dir, 'no-esta.antes.mp4'), otra]);
+        t.deep(fs.readdirSync(dir), []);
     });
 
     t.test('un 4K se escala; un 1080 no', () => {

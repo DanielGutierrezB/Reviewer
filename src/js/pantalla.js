@@ -365,7 +365,7 @@ export function wire() {
                 dictar();
                 return;
             case 'deshacer':
-                // A propósito `dibujo.deshacer` y no el ⌘Z de `app.js`, que
+                // A propósito `dibujo.deshacer` y no el ⌘Z de `guardar.js`, que
                 // cuando la pizarra está limpia sigue desandando comentarios ya
                 // guardados. Desde el iPad el panel no se ve: un toque de más
                 // no puede borrar un comentario que no está a la vista.

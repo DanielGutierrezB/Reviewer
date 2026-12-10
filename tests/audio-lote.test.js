@@ -25,6 +25,25 @@ const tick = () => new Promise(r => setImmediate(r));
 const escribir = (ruta, contenido) => temporal.archivo(path.dirname(ruta), path.basename(ruta), contenido);
 
 /**
+ * Lo que `media-probe` diría de un render de mentira: lleva la marca si lo
+ * escribió el `entregar` de mentira, que empieza con «procesado».
+ */
+async function medirDeMentira(ruta) {
+    let contenido;
+    try {
+        contenido = fs.readFileSync(ruta, 'utf8');
+    } catch (e) {
+        return { ok: false, error: e.message };
+    }
+    return temporal.media({ audioHandler: contenido.startsWith('procesado') ? proceso.MARCA_DEL_AUDIO : 'SoundHandler' });
+}
+
+/** El recorrido de la app, con los renders medidos como los de mentira. */
+const recorrer = (dir, clase, lote, como) => recorrido.recorrer(dir, clase, lote, { medir: medirDeMentira, ...como });
+
+const marcada = async ruta => proceso.esProcesada(await medirDeMentira(ruta));
+
+/**
  * Las etapas de mentira, con archivos de verdad: cada una deja lo que dejaría
  * la de la app. `entregar` hace con el disco lo mismo que la de verdad —arma
  * a un temporal y lo pone en el lugar del render con `reemplazar`— y cuenta
@@ -47,14 +66,14 @@ function etapasDeMentira(cambios = {}) {
             escribir(rutas.master, 'master');
             estado.modo = 2;
         },
-        entregar: async ({ rutas, estado }) => {
+        entregar: async ({ rutas, estado, inicial }) => {
             const n = (publicados.get(rutas.render) || 0) + 1;
             if (n > 1) throw new Error('se entregó dos veces: el recorrido está dando vueltas');
             const armado = proceso.temporal(rutas.armado);
             try {
                 await tick();
                 escribir(armado, `procesado (${n}) de ${path.basename(rutas.render)}`);
-                proceso.reemplazar(rutas, estado, armado, { procesada: true });
+                proceso.reemplazar(rutas, estado, armado, { procesada: true, inicial });
                 publicados.set(rutas.render, n);
             } finally {
                 fs.rmSync(armado, { force: true });
@@ -199,7 +218,7 @@ module.exports = function (t) {
         const etapas = etapasPorClase();
         const cortes = [];
         const lote = lotes.crear(archivos.map(archivo => ({ archivo })), 2);
-        const r = await lotes.correr(lote, clase => recorrido.recorrer(dir, clase, lote, {
+        const r = await lotes.correr(lote, clase => recorrer(dir, clase, lote, {
             hacer,
             alEtapa: etapas.alEtapa(clase.archivo),
             alCortar: motivo => cortes.push(motivo)
@@ -216,7 +235,7 @@ module.exports = function (t) {
             const rutas = proceso.rutas(dir, a);
             t.eq(publicados.get(ruta), 1, `${a}: reemplazada una vez`);
             t.eq(fs.readFileSync(ruta, 'utf8'), `procesado (1) de ${a}`);
-            t.eq(proceso.tieneAudioProcesado(dir, ruta), true, `${a}: marcada`);
+            t.eq(await marcada(ruta), true, `${a}: marcada`);
             t.eq(proceso.leerEstado(rutas).hechas, proceso.ETAPAS.length, `${a}: entregada`);
             t.deep(fs.readdirSync(rutas.trabajo).filter(n => n.startsWith('armado')), [], `${a}: sin armado en el trabajo`);
         }
@@ -243,7 +262,7 @@ module.exports = function (t) {
             }
         };
         const primero = lotes.crear([{ archivo: 'Clase 01 v1.mp4' }]);
-        const r = await lotes.correr(primero, clase => recorrido.recorrer(dir, clase, primero, { hacer: noPasa }));
+        const r = await lotes.correr(primero, clase => recorrer(dir, clase, primero, { hacer: noPasa }));
         t.eq(r.fallaron, 1);
         t.eq(primero.clases[0].error, 'el audio quedó corrido 50 ms');
         t.eq(fs.readFileSync(render, 'utf8'), 'el render entregado', 'el render no se tocó');
@@ -252,7 +271,7 @@ module.exports = function (t) {
 
         const etapas = etapasPorClase();
         const segundo = lotes.crear([{ archivo: 'Clase 01 v1.mp4' }]);
-        await lotes.correr(segundo, clase => recorrido.recorrer(dir, clase, segundo, { hacer, alEtapa: etapas.alEtapa(clase.archivo) }));
+        await lotes.correr(segundo, clase => recorrer(dir, clase, segundo, { hacer, alEtapa: etapas.alEtapa(clase.archivo) }));
         t.deep(etapas.de('Clase 01 v1.mp4'), ['entregar']);
         t.eq(fs.readFileSync(render, 'utf8'), 'procesado (1) de Clase 01 v1.mp4');
     });
@@ -265,44 +284,106 @@ module.exports = function (t) {
         const { hacer } = etapasDeMentira();
         const como = { hacer };
         const primero = lotes.crear([{ archivo: 'Clase 01 v1.mp4' }]);
-        await recorrido.recorrer(dir, primero.clases[0], primero, como);
+        await recorrer(dir, primero.clases[0], primero, como);
 
         const rutas = proceso.rutas(dir, 'Clase 01 v1.mp4');
         fs.rmSync(rutas.vozOriginal);
         fs.rmSync(rutas.original);
         let extrajo = false;
-        const otra = { ...como, hacer: { ...hacer, extraer: async () => { extrajo = true; } } };
+        const cortes = [];
+        const otra = { ...como, hacer: { ...hacer, extraer: async () => { extrajo = true; } }, alCortar: m => cortes.push(m) };
         const segundo = lotes.crear([{ archivo: 'Clase 01 v1.mp4' }]);
         let error = null;
         try {
-            await recorrido.recorrer(dir, segundo.clases[0], segundo, otra);
+            await recorrer(dir, segundo.clases[0], segundo, otra);
         } catch (e) {
             error = e;
         }
         t.ok(error && /audio original/.test(error.message), error && error.message);
         t.eq(extrajo, false, 'no se llegó a sacar nada');
+        t.eq(cortes.length, 1, 'y queda anotado que se frenó');
         t.eq(fs.readFileSync(render, 'utf8'), 'procesado (1) de Clase 01 v1.mp4');
     });
 
-    t.test('el procesado con otra fecha no se empieza de cero: se frena', async () => {
-        const dir = temporal.carpeta('lote-otra-fecha');
-        const render = temporal.archivo(dir, 'Clase 01 v1.mp4', 'el render entregado');
-        const { hacer } = etapasDeMentira();
-        const como = { hacer };
-        const primero = lotes.crear([{ archivo: 'Clase 01 v1.mp4' }]);
-        await recorrido.recorrer(dir, primero.clases[0], primero, como);
-        const st = fs.statSync(render);
-        fs.utimesSync(render, st.atime, new Date(st.mtimeMs + 60_000));
-
-        const segundo = lotes.crear([{ archivo: 'Clase 01 v1.mp4' }]);
+    t.test('un procesado sin nada guardado tampoco: la marca alcanza para frenarlo', async () => {
+        // Copiado con el Finder a otra carpeta, sin su `.audiopro/`. Antes, sin
+        // estado, era «otro» y se empezaba de cero sacando el audio del render.
+        const dir = temporal.carpeta('lote-copiado');
+        const render = temporal.archivo(dir, 'Clase 01 v1.mp4', 'procesado (1) en otra carpeta');
+        let extrajo = false;
+        const { hacer } = etapasDeMentira({ extraer: async () => { extrajo = true; } });
+        const lote = lotes.crear([{ archivo: 'Clase 01 v1.mp4' }]);
         let error = null;
         try {
-            await recorrido.recorrer(dir, segundo.clases[0], segundo, como);
+            await recorrer(dir, lote.clases[0], lote, { hacer });
         } catch (e) {
             error = e;
         }
-        t.ok(error && /otra fecha/.test(error.message), error && error.message);
-        t.eq(fs.existsSync(proceso.rutas(dir, 'Clase 01 v1.mp4').vozOriginal), true, 'el audio original guardado sigue ahí');
+        t.ok(error && /audio original/.test(error.message), error && error.message);
+        t.eq(extrajo, false);
+        t.eq(fs.readFileSync(render, 'utf8'), 'procesado (1) en otra carpeta');
+    });
+
+    t.test('el procesado con otra fecha sigue siendo el procesado: se rehace desde su audio original, sin Adobe', async () => {
+        // Copiado con el Finder o pasado por una nube: la marca viaja con el
+        // archivo. Antes esto se frenaba, porque la ficha no lo reconocía y
+        // empezar de cero era sacarle el audio al procesado.
+        const dir = temporal.carpeta('lote-otra-fecha');
+        const render = temporal.archivo(dir, 'Clase 01 v1.mp4', 'el render entregado');
+        const primero = lotes.crear([{ archivo: 'Clase 01 v1.mp4' }]);
+        await recorrer(dir, primero.clases[0], primero, { hacer: etapasDeMentira().hacer });
+        const rutas = proceso.rutas(dir, 'Clase 01 v1.mp4');
+        const voz = fs.readFileSync(rutas.vozOriginal, 'utf8');
+        const st = fs.statSync(render);
+        fs.utimesSync(render, st.atime, new Date(st.mtimeMs + 60_000));
+
+        const etapas = etapasPorClase();
+        const segundo = lotes.crear([{ archivo: 'Clase 01 v1.mp4' }]);
+        const r = await recorrer(dir, segundo.clases[0], segundo, {
+            hacer: etapasDeMentira().hacer,
+            alEtapa: etapas.alEtapa('Clase 01 v1.mp4')
+        });
+        t.deep(r, { ok: true });
+        t.deep(etapas.de('Clase 01 v1.mp4'), ['masterizar', 'entregar'], 'ni Adobe ni extraer');
+        t.eq(fs.readFileSync(rutas.vozOriginal, 'utf8'), voz, 'el audio original guardado sigue siendo el de antes');
+        t.eq(await marcada(render), true);
+    });
+
+    t.test('un corte nuevo de Claude con el mismo nombre empieza de cero, Adobe incluido', async () => {
+        // El render nuevo no lleva la marca ni coincide con la ficha del
+        // original: lo guardado es de otra imagen.
+        const dir = temporal.carpeta('lote-corte-nuevo');
+        const render = temporal.archivo(dir, 'Clase 01 v1.mp4', 'el render entregado');
+        const primero = lotes.crear([{ archivo: 'Clase 01 v1.mp4' }]);
+        await recorrer(dir, primero.clases[0], primero, { hacer: etapasDeMentira().hacer });
+        fs.writeFileSync(render, 'el corte nuevo, que Claude pisó con el mismo nombre');
+
+        const etapas = etapasPorClase();
+        const segundo = lotes.crear([{ archivo: 'Clase 01 v1.mp4' }]);
+        await recorrer(dir, segundo.clases[0], segundo, {
+            hacer: etapasDeMentira().hacer,
+            alEtapa: etapas.alEtapa('Clase 01 v1.mp4')
+        });
+        t.deep(etapas.de('Clase 01 v1.mp4'), proceso.ETAPAS, 'de punta a punta');
+        t.eq(fs.readFileSync(render, 'utf8'), 'procesado (1) de Clase 01 v1.mp4');
+    });
+
+    t.test('un render que no se puede leer no se procesa', async () => {
+        // Sin leerlo no se sabe si lleva la marca, y adivinar «no» es
+        // arriesgarse a mandarle a Adobe su propia salida.
+        const dir = temporal.carpeta('lote-ilegible');
+        temporal.archivo(dir, 'Clase 01 v1.mp4', 'el render entregado');
+        let extrajo = false;
+        const { hacer } = etapasDeMentira({ extraer: async () => { extrajo = true; } });
+        const lote = lotes.crear([{ archivo: 'Clase 01 v1.mp4' }]);
+        let error = null;
+        try {
+            await recorrer(dir, lote.clases[0], lote, { hacer, medir: async () => ({ ok: false, error: 'moov atom not found' }) });
+        } catch (e) {
+            error = e;
+        }
+        t.ok(error && /no se pudo leer el render/.test(error.message), error && error.message);
+        t.eq(extrajo, false);
     });
 
     t.grupo('El lote de Audio Pro: sin créditos o sin sesión con varias en vuelo');

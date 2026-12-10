@@ -78,7 +78,7 @@ module.exports = async function (t) {
     });
 
     t.test('deshacer y rehacer están ocupados con ⌘ y con ⌃', () => {
-        // `app.js` los atiende con `metaKey || ctrlKey`: con solo la versión de
+        // `teclado.js` los atiende con `metaKey || ctrlKey`: con solo la versión de
         // ⌘ en la tabla, Ajustes dejaba grabar ⌃Z sin avisar.
         t.ok(atajos.quienUsa('meta+z'));
         t.ok(atajos.quienUsa('meta+shift+z'));

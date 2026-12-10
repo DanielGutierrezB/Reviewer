@@ -23,12 +23,13 @@
  *
  * **Procesar y volver al audio original también se piden desde el clic
  * derecho de la lista**, sobre una clase o varias, sin entrar a este modo: el
- * menú lo arma `app.js` y acá están las dos acciones. Volver pide
+ * menú lo arma `lista-clases.js` y acá están las dos acciones. Volver pide
  * confirmación: reemplaza el render. Lo que queda en el «···» de esta barra
  * es de la sesión de Adobe y nada más.
  */
 
 import { $, $$, avisar, escapar } from './chrome.js';
+import * as iconos from './iconos.js';
 
 /**
  * Quien escucha. Lo pone `app.js`.
@@ -37,7 +38,9 @@ import { $, $$, avisar, escapar } from './chrome.js';
  * renglones— y `recargar` relee la carpeta cuando el lote terminó: los
  * renders procesados cambiaron en el disco y la lista tiene que leerlos de
  * nuevo. `entra` avisa que se abrió el modo de las casillas, que es cuando la
- * lista deja de tener selección múltiple.
+ * lista deja de tener selección múltiple. Se avisa con las candidatas ya
+ * puestas: soltar la selección repinta la lista, y antes de eso cada casilla
+ * saldría apagada.
  */
 export const al = { cambio: () => {}, recargar: () => {}, entra: () => {} };
 
@@ -89,6 +92,56 @@ export function barraDe(clase) {
     const como = ANDANDO.includes(c.etapa) ? 'is-andando' : (c.etapa === 'listo' || c.etapa === 'error' ? `is-${c.etapa}` : 'is-esperando');
     return `<span class="clase-avance ${como}" data-archivo="${escapar(ultima.archivo)}">`
         + `<span style="width:${c.pct}%"></span></span>`;
+}
+
+/** Cómo se llama cada etapa en el renglón de la clase. */
+const ETAPAS = {
+    'en espera': 'en espera',
+    extraer: 'sacando el audio',
+    adobe: 'en Adobe',
+    alinear: 'alineando',
+    masterizar: 'masterizando',
+    entregar: 'armando y revisando',
+    listo: 'listo',
+    error: 'error',
+    'sin-sesion': 'esperando la sesión',
+    'sin-creditos': 'esperando créditos'
+};
+
+/** La casilla de «procesar el audio de esta», y su etapa mientras corre. */
+export function casillaDe(clase) {
+    const ultima = clase.versiones[clase.versiones.length - 1];
+    const archivo = ultima ? ultima.archivo : null;
+    const paso = archivo ? etapaDe(archivo) : null;
+
+    const caja = document.createElement('span');
+    caja.className = 'clase-audio';
+
+    if (paso) {
+        // Lo que se avisa de la entrada —voz masterizada, música— no frena
+        // la clase, pero tiene que verse sin ir a buscarlo: el renglón se
+        // pone ámbar y el aviso queda en el mismo cartel que un error.
+        const avisos = paso.etapa === 'error' ? [] : (paso.avisos || []);
+        const texto = paso.etapa === 'error' ? paso.error : [ETAPAS[paso.etapa] || paso.etapa, ...avisos].join('\n\n');
+        caja.innerHTML = `<span class="audio-paso es-${escapar(paso.etapa)}${avisos.length ? ' con-aviso' : ''}" title="${escapar(texto || '')}">`
+            + `${escapar(ETAPAS[paso.etapa] || paso.etapa)}</span>`;
+        return caja;
+    }
+
+    const marcada = archivo && estaMarcado(archivo);
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `clase-casilla${marcada ? ' is-si' : ''}`;
+    b.disabled = !(archivo && sePuede(archivo));
+    b.setAttribute('aria-pressed', String(Boolean(marcada)));
+    b.title = (archivo && motivoDe(archivo)) || (marcada ? 'No procesar esta' : 'Procesar el audio de esta');
+    b.innerHTML = marcada ? iconos.hecho : '';
+    b.addEventListener('click', e => {
+        e.stopPropagation();
+        alternar(archivo);
+    });
+    caja.appendChild(b);
+    return caja;
 }
 
 /**
@@ -204,9 +257,9 @@ async function entrar() {
         return;
     }
     sesion.eligiendo = true;
-    al.entra();
     sesion.candidatas = r.clases;
     sesion.marcados = new Set(r.clases.filter(c => c.marcada).map(c => c.archivo));
+    al.entra();
     sesion.adobe = await window.rv.adobeEstado();
     pintar();
     al.cambio();

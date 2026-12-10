@@ -68,8 +68,7 @@ function pintarReferencias() {
  * sin hacer nada.
  */
 function insertarMencion(token) {
-    const abierto = !$('#redactor').hidden;
-    const campo = abierto ? $('#redactor-texto') : document.activeElement;
+    const campo = estado.redactando ? $('#redactor-texto') : document.activeElement;
 
     // El del redactor no es un `<textarea>` pero contesta como uno —valor,
     // cursor y selección en el texto guardado, ver `campo-pastillas.js`—, y es

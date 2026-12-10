@@ -197,16 +197,34 @@ async function revisar(archivo, correr) {
  *
  * La copia se llama `original.wav` y va en su propia carpeta porque la cadena
  * nombra el master con el nombre de lo que entró, y el resto de las etapas
- * busca `master/original.wav`. Quien la pide la borra al terminar: es una
- * copia del original entero en 24 bits.
+ * busca `master/original.wav`. Quien la pide la borra al terminar con
+ * `limpiar`, porque es una copia del original entero en 24 bits.
+ *
+ * `limpiar` viene de acá, que es quien sabe dónde se escribió, y borra la
+ * copia y su carpeta si quedó vacía, nada más. La carpeta del original es la
+ * de trabajo de la clase, y adentro está `voz-original.m4a`, que con el render
+ * ya reemplazado es la única copia del audio de Claude: quien llama no tiene
+ * que deducir qué borrar a partir de la ruta que recibió.
+ *
+ * @returns {Promise<{ruta: string, limpiar: Function}>}
  */
 async function nivelar(original, juicio, correr) {
-    if (!juicio || !juicio.ganancia) return original;
-    const destino = path.join(path.dirname(original), 'nivelado', path.basename(original));
-    fs.mkdirSync(path.dirname(destino), { recursive: true });
-    await correr(['-y', '-i', original, '-af', `volume=${juicio.ganancia}dB`, '-c:a', 'pcm_s24le', destino],
-        { timeout: 20 * 60 * 1000 });
-    return destino;
+    if (!juicio || !juicio.ganancia) return { ruta: original, limpiar: () => {} };
+    const carpeta = path.join(path.dirname(original), 'nivelado');
+    const destino = path.join(carpeta, path.basename(original));
+    const limpiar = () => {
+        fs.rmSync(destino, { force: true });
+        try { fs.rmdirSync(carpeta); } catch (e) { /* no estaba, o alguien dejó algo adentro */ }
+    };
+    fs.mkdirSync(carpeta, { recursive: true });
+    try {
+        await correr(['-y', '-i', original, '-af', `volume=${juicio.ganancia}dB`, '-c:a', 'pcm_s24le', destino],
+            { timeout: 20 * 60 * 1000 });
+    } catch (e) {
+        limpiar();
+        throw e;
+    }
+    return { ruta: destino, limpiar };
 }
 
 module.exports = {
