@@ -53,6 +53,65 @@ const NOMBRES = {
 };
 
 /**
+ * Cuánto de la clase entera es cada etapa, para la barra de avance. Suman 100.
+ *
+ * Son lo que tarda cada una en una clase de diez a veinte minutos, a ojo y
+ * redondeado: Adobe es más de la mitad —subir, esperar la cola, bajar—, el
+ * masterizado son varias pasadas de ffmpeg, y sacar el audio, alinear y
+ * revisar son segundos. No tienen que ser exactos. Lo que la barra promete es
+ * decir en qué va y moverse siempre para adelante; con seis escalones iguales,
+ * una clase que pasó la extracción en dos segundos marcaría 17 % y después se
+ * quedaría quieta diez minutos en Adobe.
+ */
+const PESOS = { extraer: 4, adobe: 50, alinear: 6, masterizar: 25, armar: 10, verificar: 5 };
+
+/**
+ * Cuánto lleva una clase, de 0 a 100, estando en `etapa` y con `fraccion` de
+ * esa etapa hecha.
+ *
+ * Lo de antes cuenta entero aunque se haya hecho en otra corrida: una clase
+ * que se retoma en el masterizado ya tiene Adobe pagado, y la barra arranca
+ * desde ahí y no desde cero.
+ */
+function avance(etapa, fraccion = 0) {
+    const i = ETAPAS.indexOf(etapa);
+    if (i < 0) return 0;
+    const antes = ETAPAS.slice(0, i).reduce((suma, e) => suma + PESOS[e], 0);
+    const f = Math.min(1, Math.max(0, Number(fraccion) || 0));
+    return Math.round(antes + PESOS[etapa] * f);
+}
+
+/**
+ * Cuánto de la etapa de Adobe se puede dar por hecho, de 0 a 1.
+ *
+ * Adobe no dice cuánto le falta: contesta «todavía no» hasta que contesta
+ * «listo». Lo que sí se sabe es en qué paso está —subiendo, procesando,
+ * bajando— y cuánto hace que procesa. La espera se estima con una curva que
+ * se acerca al final sin llegar nunca: avanza rápido al principio y se va
+ * frenando, en vez de clavarse en un 95 % inventado cuando Adobe tarda más
+ * de lo previsto. `phonos` informa un porcentaje propio, pero contra su plazo
+ * máximo de 45 minutos, y con eso una clase que tarda cinco se ve en 11 %.
+ *
+ * El ritmo supuesto es un cuarto de la duración del audio, con un piso de un
+ * minuto: es el orden de lo que tarda Adobe con clases de este largo, y si se
+ * equivoca solo cambia qué tan rápido se acerca la barra al final, no que
+ * llegue.
+ *
+ * @param {string} paso el que informa `phonos`: 'subiendo', 'procesando', 'descargando', 'listo'
+ * @param {number} msProcesando cuánto hace que Adobe está procesando
+ * @param {number} duracionSeg lo que dura el audio de la clase
+ */
+function fraccionDeAdobe(paso, msProcesando = 0, duracionSeg = 0) {
+    if (paso === 'listo') return 1;
+    if (paso === 'descargando') return 0.92;
+    if (paso === 'procesando') {
+        const ritmoMs = Math.max(60_000, (Number(duracionSeg) || 0) * 1000 / 4);
+        return 0.15 + 0.75 * (1 - Math.exp(-Math.max(0, msProcesando) / ritmoMs));
+    }
+    return paso === 'subiendo' ? 0.05 : 0;
+}
+
+/**
  * Cuánto se tolera que el audio se corra del video, en segundos.
  *
  * Un cuadro a 30 fps son 33 ms. Medio cuadro es el límite de lo que no se nota
@@ -222,6 +281,9 @@ function verificar({ modo, desfaseSeg, duracionAudio, duracionVideo, lufs, pico,
 module.exports = {
     ETAPAS,
     NOMBRES,
+    PESOS,
+    avance,
+    fraccionDeAdobe,
     DESFASE_MAXIMO,
     TOLERANCIA_LUFS,
     candidatas,

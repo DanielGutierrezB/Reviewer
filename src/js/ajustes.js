@@ -18,6 +18,63 @@ import * as dictado from './dictado.js';
 import * as micro from './micro.js';
 import * as actualizar from './actualizar.js';
 import * as dependencias from './dependencias.js';
+import * as atajos from './atajos.js';
+
+const IDIOMA_CORTO = { es: 'Español', en: 'Inglés', auto: 'Auto' };
+const PROVEEDOR_CORTO = { ollama: 'Ollama', openai: 'Compatible OpenAI', claude: 'Cuenta Claude' };
+
+function recortar(texto, max = 24) {
+    if (!texto || texto.length <= max) return texto || '';
+    return `${texto.slice(0, max - 1)}…`;
+}
+
+/** Una línea por sección en el summary, para ver el estado sin desplegar. */
+function pintarResumenes() {
+    const micro = $('#dict-micro').selectedOptions[0]?.textContent?.trim() || 'Sistema';
+    const dict = `${recortar(micro)} · ${IDIOMA_CORTO[$('#dict-idioma').value] || '—'}`;
+    $('#aj-resumen-dictado').textContent = $('#dict-refinar').checked ? `${dict} · refina` : dict;
+
+    let red = PROVEEDOR_CORTO[$('#llm-proveedor').value] || '—';
+    const modelo = $('#llm-modelo').value;
+    if ($('#llm-proveedor').value !== 'claude' && modelo) red += ` · ${recortar(modelo, 18)}`;
+    const sesion = $('#claude-estado').textContent;
+    if ($('#llm-proveedor').value === 'claude' && sesion.includes('iniciada')) red += ' · sesión ok';
+    $('#aj-resumen-redaccion').textContent = red;
+
+    const aviso = $('#update-aviso').textContent;
+    const enVersion = $('#update-version').textContent.replace(/^Estás en la /, '').replace(/\.$/, '');
+    if (aviso && aviso !== 'Nadie preguntó todavía en esta sesión.') {
+        $('#aj-resumen-actualizaciones').textContent = recortar(aviso, 42);
+    } else {
+        $('#aj-resumen-actualizaciones').textContent = enVersion ? `v${enVersion}` : '';
+    }
+
+    $('#aj-resumen-render').textContent = $('#aj-taller-auto').checked
+        ? 'Arranca solo'
+        : 'A mano';
+
+    const skill = $('#skill-aviso').textContent;
+    const verSkill = skill.match(/versión ([\d.]+)/);
+    $('#aj-resumen-skill').textContent = verSkill ? `Exportar · v${verSkill[1]}` : '';
+
+    // Las dos teclas, en el renglón gris: es lo único que se quiere saber de
+    // esta sección sin abrirla, y es justo lo que se olvida.
+    $('#aj-resumen-atajos').textContent = atajos.ACCIONES
+        .map(a => (atajos.leer(a.clave) ? atajos.bonito(atajos.leer(a.clave)) : '—'))
+        .join(' · ');
+}
+
+function pintarResumenMac(doctor) {
+    const caja = $('#aj-resumen-mac');
+    if (!doctor) {
+        caja.textContent = '';
+        caja.classList.remove('es-alerta');
+        return;
+    }
+    const faltan = doctor.filas.filter(f => !f.esta && f.requerida).length;
+    caja.textContent = faltan ? `${faltan} requisito(s) pendiente(s)` : 'Todo listo';
+    caja.classList.toggle('es-alerta', faltan > 0);
+}
 
 function configDeLaPantalla() {
     const proveedor = $('#llm-proveedor').value;
@@ -91,6 +148,7 @@ async function guardar() {
     });
     // El de la barra tiene que seguir al de acá: son el mismo ajuste.
     micro.llenar($('#micro-elegido'));
+    pintarResumenes();
 }
 
 async function buscarModelos() {
@@ -163,6 +221,8 @@ async function pintarDoctor() {
     $('#cache-aviso').textContent = d.cache.archivos
         ? `${d.cache.archivos} video(s) preparado(s), ${fmt.pesa(d.cache.bytes)}. Se rehacen solos.`
         : 'Todavía no hubo que preparar ningún video.';
+    pintarResumenMac(d);
+    pintarResumenes();
 }
 
 export async function abrir() {
@@ -183,6 +243,7 @@ export async function abrir() {
     await pintarMicrofonos();
     await pintarDoctor();
     await actualizar.pintarEnAjustes();
+    pintarResumenes();
     $('#modal-ajustes').hidden = false;
 }
 
@@ -196,7 +257,13 @@ export function wire() {
     // —este ya lo importa a él— y porque el único que necesita saber de los dos
     // es justamente el que los junta.
     actualizar.al.verAjustes = abrir;
+    actualizar.al.resumir = pintarResumenes;
     actualizar.wire();
+
+    // Las dos filas de teclas se arman desde `atajos.js`, que es el que sabe
+    // cuáles son y con qué chocan. Acá solo se le dice dónde y que avise
+    // cuando cambie algo, para refrescar el renglón del summary.
+    atajos.montar(pintarResumenes);
 
     $('#btn-ajustes').addEventListener('click', abrir);
     $('#ajustes-cerrar').addEventListener('click', cerrar);
@@ -212,7 +279,10 @@ export function wire() {
         await pintarProveedor();
         await guardar();
     });
-    claude.wire(() => pintarProveedor());
+    claude.wire(async () => {
+        await pintarProveedor();
+        pintarResumenes();
+    });
     for (const sel of ['#llm-url', '#llm-apikey']) {
         $(sel).addEventListener('change', guardar);
     }
@@ -241,6 +311,7 @@ export function wire() {
     // encuentre, y el de ahora se maneja desde su propia pestaña.
     $('#aj-taller-auto').addEventListener('change', async e => {
         estado.ajustes = await window.rv.ajustesParchear({ taller: { arranque: e.target.checked ? 'solo' : 'a-mano' } });
+        pintarResumenes();
     });
 
     // La raíz abierta solo le dice al diálogo dónde proponer guardarlo; sin

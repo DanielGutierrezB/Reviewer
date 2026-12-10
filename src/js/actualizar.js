@@ -58,12 +58,13 @@ const update = {
  * falla dejando uno de los dos a medio inicializar, que se ve como un botón que
  * no hace nada.
  */
-export const al = { verAjustes: () => {} };
+export const al = { verAjustes: () => {}, resumir: () => {} };
 
 function decir(texto, tono) {
     const caja = $('#update-aviso');
     caja.textContent = texto;
     caja.className = `campo-aviso${tono ? ` is-${tono}` : ''}`;
+    al.resumir();
 }
 
 /**
@@ -107,6 +108,7 @@ function pintar() {
     // compiló esta app.
     notas.textContent = update.notas || '';
     notas.hidden = !(update.hay && update.notas);
+    al.resumir();
 }
 
 /**
@@ -171,7 +173,9 @@ async function verDeQueSeTrata() {
     // app es play/pausa.
     $('#chip-nueva').blur();
     await al.verAjustes();
-    $('#aj-update').scrollIntoView({ block: 'nearest' });
+    const bloque = $('#aj-update');
+    bloque.open = true;
+    bloque.scrollIntoView({ block: 'nearest' });
 }
 
 /**

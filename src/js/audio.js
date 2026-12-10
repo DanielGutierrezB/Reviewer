@@ -15,9 +15,14 @@
  * resuelto —si hay sesión, de quién, y si quedan créditos— y esta ventana lo
  * pinta. Lo único que viaja para allá es lo que se pide y, si hace falta, un
  * token pegado a mano.
+ *
+ * **Van varias a la vez, así que no hay «la clase actual».** Cada renglón
+ * dice lo suyo: su etapa en la pastilla y cuánto lleva en una barra debajo
+ * del nombre. Las que están andando se distinguen de un vistazo de las que
+ * esperan turno porque son las únicas con la barra en movimiento.
  */
 
-import { $, avisar } from './chrome.js';
+import { $, $$, avisar, escapar } from './chrome.js';
 
 /**
  * Quien escucha. Lo pone `app.js`.
@@ -50,6 +55,57 @@ export const corriendo = () => sesion.lote.corriendo;
 export function etapaDe(archivo) {
     const c = sesion.lote.clases.find(x => x.archivo === archivo);
     return c || null;
+}
+
+/** Las etapas en las que una clase está trabajando, y no esperando ni terminada. */
+const ANDANDO = ['extraer', 'adobe', 'alinear', 'masterizar', 'armar', 'verificar'];
+
+const llevaBarra = c => ANDANDO.includes(c.etapa) || c.pct > 0;
+
+/**
+ * La barra de avance de una clase, para ir adentro de su nombre, o '' si no
+ * lleva.
+ *
+ * La llevan las que están andando y las que ya avanzaron algo —una que espera
+ * créditos con Adobe a medias muestra lo que ya tiene—. Las que todavía no
+ * arrancaron no: veinte barras vacías son ruido, y lo que se busca de un
+ * vistazo es cuáles están en curso.
+ *
+ * Recibe la clase de la lista y no el archivo para que el renglón la pida en
+ * una sola expresión. Las de `Audio process` no llevan: tienen el mismo
+ * nombre de archivo que la que se está procesando y se pintarían dos barras.
+ */
+export function barraDe(clase) {
+    const ultima = clase && !clase.procesada && clase.versiones[clase.versiones.length - 1];
+    const c = ultima ? etapaDe(ultima.archivo) : null;
+    if (!c || !llevaBarra(c)) return '';
+    const como = ANDANDO.includes(c.etapa) ? 'is-andando' : (c.etapa === 'listo' || c.etapa === 'error' ? `is-${c.etapa}` : 'is-esperando');
+    return `<span class="clase-avance ${como}" data-archivo="${escapar(ultima.archivo)}">`
+        + `<span style="width:${c.pct}%"></span></span>`;
+}
+
+/**
+ * Lo que obliga a repintar la lista. Una clase que cambió de etapa, o a la que
+ * le apareció la barra, cambia su renglón; una que solo avanzó un poco no.
+ */
+const formaDe = lote => [
+    lote.corriendo,
+    lote.esperando || '',
+    ...lote.clases.map(c => `${c.archivo}\n${c.etapa}\n${llevaBarra(c)}`)
+].join('\t');
+
+/**
+ * Mueve las barras en su lugar, sin rehacer los renglones.
+ *
+ * El avance llega varias veces por segundo. Repintar la lista entera cada vez
+ * cambia el botón que está bajo el puntero entre el apretar y el soltar, y el
+ * clic para abrir una clase mientras el lote corre se pierde sin aviso.
+ */
+function moverBarras() {
+    for (const barra of $$('.clase-avance[data-archivo]')) {
+        const c = etapaDe(barra.dataset.archivo);
+        if (c && barra.firstElementChild) barra.firstElementChild.style.width = `${c.pct}%`;
+    }
 }
 
 export function estaMarcado(archivo) {
@@ -120,8 +176,11 @@ function pintar() {
     const corriendoAhora = sesion.lote.corriendo;
     const procesar = $('#audio-procesar');
     procesar.disabled = corriendoAhora || sesion.marcados.size === 0;
+    const listas = sesion.lote.clases.filter(c => c.etapa === 'listo').length;
     procesar.textContent = corriendoAhora
-        ? 'Procesando…'
+        // Cuántas van del total, que es lo que ningún renglón dice solo. Corto
+        // porque a 170 px de columna comparte la fila con «Parar».
+        ? `${listas}/${sesion.lote.clases.length} listas`
         : `Procesar${sesion.marcados.size ? ` (${sesion.marcados.size})` : ''}`;
     $('#audio-cancelar').textContent = corriendoAhora ? 'Parar' : 'Salir';
     // Mientras corre no se cambia de sesión: el lote está usando esa.
@@ -163,7 +222,7 @@ export function wire() {
     $('#audio-cancelar').addEventListener('click', async () => {
         if (sesion.lote.corriendo) {
             await window.rv.audioCancelar();
-            avisar('Paro al terminar la clase que está en curso.', 'bien');
+            avisar('Paro cuando las clases en curso terminen la etapa que están haciendo.', 'bien');
             return;
         }
         salir();
@@ -227,7 +286,13 @@ export function wire() {
     });
 
     window.rv.alAvanzarAudio(lote => {
+        const igual = !lote.termino && formaDe(lote) === formaDe(sesion.lote);
         sesion.lote = lote;
+        if (igual) {
+            moverBarras();
+            if (sesion.eligiendo) pintar();
+            return;
+        }
         if (lote.termino) {
             const { quedaron, fallaron } = lote.termino;
             avisar(fallaron

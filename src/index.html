@@ -12,6 +12,7 @@
     <link rel="stylesheet" href="css/reproductor.css">
     <link rel="stylesheet" href="css/comentarios.css">
     <link rel="stylesheet" href="css/render.css">
+    <link rel="stylesheet" href="css/cine.css">
 </head>
 <body>
 <div class="app">
@@ -213,6 +214,16 @@
                          J o L la cambian y se va solo. -->
                     <div class="velocidad-aviso" id="velocidad-aviso" aria-live="polite"></div>
                 </div>
+                <!-- Cuánto se acercó y cómo volver, en la esquina. Solo está
+                     cuando hay zoom: encajada no tiene nada que decir. Es un
+                     botón porque el número sin salida obliga a acordarse de
+                     ⌘F, que es justo lo que no se acuerda el que acaba de
+                     perderse adentro de la imagen. -->
+                <button type="button" class="zoom-pastilla" id="zoom-pastilla" hidden
+                        title="Volver a encajar la imagen (⌘F)">
+                    <span id="zoom-cuanto">100 %</span>
+                    <span class="zoom-icono" id="zoom-icono"></span>
+                </button>
                 <div class="escenario-aviso" id="escenario-aviso" hidden>
                     <p id="escenario-aviso-texto"></p>
                     <div class="barra"><div class="barra-llena" id="escenario-barra"></div></div>
@@ -550,15 +561,70 @@
 
     <!-- ── Ajustes ────────────────────────────────────────────────── -->
     <div class="modal" id="modal-ajustes" hidden>
-        <div class="modal-caja modal-ancha">
+        <div class="modal-caja modal-ancha es-ajustes">
             <header class="modal-cabecera">
                 <h3>Ajustes</h3>
                 <button class="icono icono-chico" id="ajustes-cerrar" title="Cerrar">✕</button>
             </header>
 
+            <!-- Cada bloque es un <details> con el mismo `name`: el navegador
+                 deja solo uno abierto a la vez y el panel no se alarga hasta tres
+                 pantallas. El renglón gris del summary dice cómo está sin abrirlo. -->
             <div class="ajustes-cuerpo">
-                <section class="ajustes-bloque">
-                    <h4>Mejorar la redacción</h4>
+                <details class="aj-seccion" name="ajustes-reviewer" id="aj-dictado" open>
+                    <summary>
+                        <span class="aj-titulo">Dictado</span>
+                        <span class="aj-resumen" id="aj-resumen-dictado"></span>
+                    </summary>
+                    <div class="aj-contenido">
+                    <div class="fila">
+                        <label for="dict-micro">Micrófono</label>
+                        <select id="dict-micro"><option value="">El del sistema</option></select>
+                        <button class="btn btn-ghost btn-chico" id="dict-micro-buscar">Volver a buscar</button>
+                    </div>
+                    <div class="fila">
+                        <label for="dict-idioma">Idioma</label>
+                        <select id="dict-idioma">
+                            <option value="es">Español</option>
+                            <option value="en">Inglés</option>
+                            <option value="auto">Que lo detecte</option>
+                        </select>
+                    </div>
+                    <label class="check">
+                        <input type="checkbox" id="dict-refinar">
+                        Mejorar la redacción apenas termino de dictar
+                    </label>
+                    <p class="campo-aviso" id="dict-aviso"></p>
+                    </div>
+                </details>
+
+                <!-- Las dos teclas que se eligen. El resto de los atajos de la
+                     app son fijos y no están acá a propósito: la lista entera
+                     en una pantalla de ajustes es una tabla que nadie lee y
+                     que se queda vieja. Estas dos se pueden cambiar porque
+                     ninguna tenía una tecla obvia libre; el porqué, en
+                     `src/js/atajos.js`. -->
+                <details class="aj-seccion" name="ajustes-reviewer" id="aj-atajos">
+                    <summary>
+                        <span class="aj-titulo">Mirar sin distracciones</span>
+                        <span class="aj-resumen" id="aj-resumen-atajos"></span>
+                    </summary>
+                    <div class="aj-contenido">
+                        <p class="bloque-nota">
+                            Dos maneras de sacar del medio todo lo que no es el cuadro. Tocá la
+                            tecla de la derecha y apretá la que quieras; Escape cancela y
+                            Borrar la deja sin tecla.
+                        </p>
+                        <div id="atajos-lista"></div>
+                    </div>
+                </details>
+
+                <details class="aj-seccion" name="ajustes-reviewer" id="aj-redaccion">
+                    <summary>
+                        <span class="aj-titulo">Mejorar la redacción</span>
+                        <span class="aj-resumen" id="aj-resumen-redaccion"></span>
+                    </summary>
+                    <div class="aj-contenido">
                     <p class="bloque-nota">
                         Con qué se mejora la redacción de los comentarios y se arma el resumen
                         para Claude. Los dos primeros corren en esta Mac y no sale nada a
@@ -598,29 +664,8 @@
                         <button class="btn btn-ghost btn-chico" id="llm-probar">Probar</button>
                         <span class="campo-aviso" id="llm-aviso"></span>
                     </div>
-                </section>
-
-                <section class="ajustes-bloque">
-                    <h4>Dictado</h4>
-                    <div class="fila">
-                        <label for="dict-micro">Micrófono</label>
-                        <select id="dict-micro"><option value="">El del sistema</option></select>
-                        <button class="btn btn-ghost btn-chico" id="dict-micro-buscar">Volver a buscar</button>
                     </div>
-                    <div class="fila">
-                        <label for="dict-idioma">Idioma</label>
-                        <select id="dict-idioma">
-                            <option value="es">Español</option>
-                            <option value="en">Inglés</option>
-                            <option value="auto">Que lo detecte</option>
-                        </select>
-                    </div>
-                    <label class="check">
-                        <input type="checkbox" id="dict-refinar">
-                        Mejorar la redacción apenas termino de dictar
-                    </label>
-                    <p class="campo-aviso" id="dict-aviso"></p>
-                </section>
+                </details>
 
                 <!-- Lo que dice acá tiene que ser verdad: sin un Developer ID de
                      Apple, Reviewer NO puede reemplazarse sola —el porqué está
@@ -628,8 +673,12 @@
                      abre la página del release en el navegador y lo dice con
                      esas palabras. Un «Actualizar» que falle al final es peor
                      que un «Bajar» que cumple. -->
-                <section class="ajustes-bloque" id="aj-update">
-                    <h4>Actualizaciones</h4>
+                <details class="aj-seccion" name="ajustes-reviewer" id="aj-update">
+                    <summary>
+                        <span class="aj-titulo">Actualizaciones</span>
+                        <span class="aj-resumen" id="aj-resumen-actualizaciones"></span>
+                    </summary>
+                    <div class="aj-contenido">
                     <p class="bloque-nota" id="update-version"></p>
                     <div class="fila fila-accion">
                         <button class="btn btn-ghost btn-chico" id="btn-update-buscar">Buscar actualizaciones</button>
@@ -643,10 +692,15 @@
                         <input type="checkbox" id="aj-update-auto">
                         Preguntar al abrir la app si hay una versión nueva
                     </label>
-                </section>
+                    </div>
+                </details>
 
-                <section class="ajustes-bloque">
-                    <h4>Render</h4>
+                <details class="aj-seccion" name="ajustes-reviewer" id="aj-render">
+                    <summary>
+                        <span class="aj-titulo">Render</span>
+                        <span class="aj-resumen" id="aj-resumen-render"></span>
+                    </summary>
+                    <div class="aj-contenido">
                     <p class="bloque-nota">
                         Claude deja el trabajo en la carpeta del curso y el Mac lo procesa.
                         Reviewer se encarga de eso, en vez de la ventana de Terminal, y te lo
@@ -658,14 +712,19 @@
                         Renderizar solo, en cuanto Reviewer encuentra el curso
                     </label>
                     <p class="campo-aviso" id="taller-aviso"></p>
-                </section>
+                    </div>
+                </details>
 
                 <!-- El skill sale de la app y no de un documento aparte porque
                      cada cosa que la app empieza a hacer cambia lo que Claude
                      tiene que saber. Lleva la versión adentro: si se actualiza
                      Reviewer, se exporta de nuevo. -->
-                <section class="ajustes-bloque">
-                    <h4>Skill para Claude</h4>
+                <details class="aj-seccion" name="ajustes-reviewer" id="aj-skill">
+                    <summary>
+                        <span class="aj-titulo">Skill para Claude</span>
+                        <span class="aj-resumen" id="aj-resumen-skill"></span>
+                    </summary>
+                    <div class="aj-contenido">
                     <p class="bloque-nota">
                         Lo que Claude tiene que saber para trabajar con Reviewer: cómo lee el
                         feedback, cómo marca lo hecho, cómo entrega una versión nueva y cómo
@@ -675,10 +734,15 @@
                         <button class="btn btn-ghost btn-chico" id="btn-skill">Exportar skill…</button>
                         <span class="campo-aviso" id="skill-aviso"></span>
                     </div>
-                </section>
+                    </div>
+                </details>
 
-                <section class="ajustes-bloque">
-                    <h4>Esta Mac</h4>
+                <details class="aj-seccion" name="ajustes-reviewer" id="aj-mac">
+                    <summary>
+                        <span class="aj-titulo">Esta Mac</span>
+                        <span class="aj-resumen" id="aj-resumen-mac"></span>
+                    </summary>
+                    <div class="aj-contenido">
                     <p class="bloque-nota">
                         Lo que la app necesita y qué se pierde si falta. Lo que falte se
                         instala desde acá; lo que pide contraseña se abre en la Terminal o en
@@ -689,12 +753,18 @@
                         <button class="btn btn-ghost btn-chico" id="btn-cache-vaciar">Vaciar los videos preparados</button>
                         <span class="campo-aviso" id="cache-aviso"></span>
                     </div>
-                </section>
+                    </div>
+                </details>
             </div>
         </div>
     </div>
 
     <div class="aviso" id="aviso" hidden></div>
+
+    <!-- El telón de «apagar las luces». Último de todo y fuera de cualquier
+         columna: tapa la ventana entera, y el agujero por donde se ve el video
+         lo hace el escenario subiéndose por arriba, no un recorte de acá. -->
+    <div class="foco-telon" id="foco-telon" aria-hidden="true"></div>
 </div>
 
 <script type="module" src="js/app.js"></script>

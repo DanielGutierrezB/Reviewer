@@ -22,6 +22,7 @@
 
 import { $, enCampoDeTexto } from './chrome.js';
 import * as reproductor from './reproductor.js';
+import * as iconos from './iconos.js';
 
 /** Quien escucha. Lo pone `app.js`: la pizarra se reajusta a la nueva escala. */
 export const al = { cambio: () => {} };
@@ -91,6 +92,7 @@ function aplicar() {
     l.style.setProperty('--encuadre', `translate(${sesion.x}px, ${sesion.y}px) scale(${sesion.escala})`);
     l.classList.toggle('con-zoom', acercado());
     pintarCursor();
+    pintarZoom();
     // La pizarra se rehace a la resolución nueva una vez por cuadro y no por
     // cada paso del gesto: reservar un canvas de miles de píxeles cuarenta
     // veces por segundo es lo que haría que el pellizco se sienta pesado.
@@ -100,6 +102,25 @@ function aplicar() {
             al.cambio();
         });
     }
+}
+
+/**
+ * La pastilla de la esquina: cuánto se acercó y el botón para volver.
+ *
+ * Solo está con la imagen acercada. Encajada no diría nada —«100 %» todo el
+ * día— y sería un botón apagado ocupando una esquina del cuadro, que es
+ * justamente el lugar que este módulo existe para liberar.
+ *
+ * El número se redondea y no se trunca: a 1.999× la cuenta da 199,9 y mostrar
+ * «199 %» cuando el gesto se frenó contra el tope de 2× se lee como que faltó
+ * algo.
+ */
+function pintarZoom() {
+    const pastilla = $('#zoom-pastilla');
+    if (!pastilla) return;
+    pastilla.hidden = !acercado();
+    if (pastilla.hidden) return;
+    $('#zoom-cuanto').textContent = `${Math.round(sesion.escala * 100)} %`;
 }
 
 function pintarCursor() {
@@ -164,6 +185,16 @@ export function teclas(evento) {
 
 export function wire() {
     const e = escenario();
+
+    // La pastilla vive adentro del escenario, que es donde la mano agarra la
+    // imagen: sin frenar el evento, hacer clic para volver a encajar empieza
+    // un arrastre con la mano puesta y la imagen se corre antes de encajarse.
+    $('#zoom-icono').innerHTML = iconos.encajar;
+    $('#zoom-pastilla').addEventListener('pointerdown', ev => ev.stopPropagation());
+    $('#zoom-pastilla').addEventListener('click', ev => {
+        ev.stopPropagation();
+        encajar();
+    });
 
     e.addEventListener('wheel', ev => {
         if (ev.ctrlKey || ev.altKey) {

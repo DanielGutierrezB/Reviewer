@@ -45,6 +45,27 @@ function registrar(dependencias) {
         platform: process.platform
     }));
 
+    /**
+     * Pantalla completa de verdad, la del sistema.
+     *
+     * Sin argumento alterna; con `true` o `false` va a ese estado, que es lo
+     * que necesita el que ya sabe de dónde viene —salir al cerrar una carpeta,
+     * por ejemplo— sin tener que preguntar primero y arriesgarse a invertir lo
+     * que otro cambió en el medio.
+     *
+     * Contesta cómo quedó y no si hizo algo: `setFullScreen` es asíncrono
+     * contra el sistema —macOS tiene que correr su animación— así que lo que
+     * se lee acá puede ser todavía el estado viejo. Quien manda esto no se
+     * tiene que fiar de la respuesta para pintar nada; para eso está
+     * `ventana-llena-cambia`, que llega cuando la ventana ya se movió.
+     */
+    ipcMain.handle('ventana-llena', (e, quiero) => {
+        const v = puente.ventanaPrincipal();
+        if (!v || v.isDestroyed()) return { lleno: false };
+        v.setFullScreen(typeof quiero === 'boolean' ? quiero : !v.isFullScreen());
+        return { lleno: v.isFullScreen() };
+    });
+
     // Qué tiene esta Mac, para el arranque y para Ajustes. La lista es la de
     // `engine/dependencias.js`, la misma que instala; acá solo se le suma lo
     // que se deduce de ella y el peso de la caché.

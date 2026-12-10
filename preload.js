@@ -32,6 +32,11 @@ contextBridge.exposeInMainWorld('rv', {
     appInfo: () => ipcRenderer.invoke('app-info'),
     doctor: () => ipcRenderer.invoke('doctor'),
 
+    // Pantalla completa. Sin argumento alterna. El aviso llega siempre, también
+    // cuando la llenó el botón verde o el gesto del trackpad y no la app.
+    ventanaLlena: quiero => ipcRenderer.invoke('ventana-llena', quiero),
+    alCambiarVentanaLlena: escuchar('ventana-llena-cambia'),
+
     // Lo que falta en esta Mac y cómo instalarlo desde la app.
     dependenciasEstado: () => ipcRenderer.invoke('dependencias-estado'),
     dependenciasInstalar: clave => ipcRenderer.invoke('dependencias-instalar', clave),

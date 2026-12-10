@@ -32,10 +32,15 @@
  *
  * — El proceso ————————————————————————————————————————
  *
- * Una clase por vez y por etapas (`engine/audio-proceso.js`), cada una
- * anotada. La cara es Adobe: sube el audio y gasta créditos, así que su
- * trabajo se guarda con su `trackId` y cerrar la app a mitad no lo vuelve a
- * pagar.
+ * Cada clase va por etapas (`engine/audio-proceso.js`), cada una anotada. La
+ * cara es Adobe: sube el audio y gasta créditos, así que su trabajo se guarda
+ * con su `trackId` y cerrar la app a mitad no lo vuelve a pagar.
+ *
+ * **Van varias a la vez, pocas.** El cupo, por qué es ese número y cómo se
+ * frena el lote una sola vez cuando Adobe se queda sin créditos con varias en
+ * vuelo están en `engine/audio-lote.js`, que se prueba sin Electron. Acá queda
+ * lo que solo se puede hacer con la app abierta: la sesión que hay que pedir y
+ * el reloj que retoma cuando vuelven los créditos.
  *
  * **Lo que vuelve de Adobe se estira hasta el lapso del original, nunca al
  * revés.** Adobe recorta el silencio del principio y del final; el motor, por
@@ -60,6 +65,7 @@ const binPaths = require('../engine/audiopro/bin-paths');
 const phonos = require('../engine/audiopro/enhance/phonos');
 const pipeline = require('../engine/audiopro/pipeline');
 const presets = require('../engine/audiopro/presets');
+const lotes = require('../engine/audio-lote');
 const proceso = require('../engine/audio-proceso');
 const { runFfmpeg, runFfprobe } = require('../engine/audiopro/ffmpeg-run');
 const workspace = require('../engine/workspace');
@@ -83,8 +89,30 @@ let sesion = { conectado: false, como: null, email: null, verificando: false };
 /** Lo que se pidió y quedó esperando un login, para arrancarlo solo después. */
 let pendiente = null;
 
-/** El lote en curso, o `null`. */
+/** El lote en curso, o `null`. Lo arma `engine/audio-lote.js`. */
 let lote = null;
+
+/**
+ * Cada cuánto, como mucho, viaja el avance fino a la ventana.
+ *
+ * ffmpeg informa varias veces por segundo y con tres clases en vuelo eso son
+ * decenas de mensajes, cada uno con la lista entera. Cuatro por segundo
+ * alcanzan para que la barra se vea andar; un cambio de etapa no espera.
+ */
+const AVISO_MS = 250;
+let avisoPendiente = null;
+
+/** El reloj que retoma el lote cuando Adobe vuelve a dar créditos. */
+let relojCreditos = null;
+
+/**
+ * El pedido de sesión en curso, compartido.
+ *
+ * Tres clases pueden llegar a Adobe casi juntas con el token vencido; cada una
+ * pidiendo el suyo abriría tres ventanas ocultas peleando por el mismo
+ * archivo. La primera pregunta y las demás esperan esa respuesta.
+ */
+let alistando = null;
 
 let ventanaLogin = null;
 
@@ -278,6 +306,11 @@ async function alistarSesion() {
     return { ok: true, token };
 }
 
+function alistarUnaVez() {
+    if (!alistando) alistando = alistarSesion().finally(() => { alistando = null; });
+    return alistando;
+}
+
 // ─── Las etapas ───────────────────────────────────────────────────────
 
 /** Los ajustes de la cadena de Audio Pro para una clase. */
@@ -299,11 +332,11 @@ async function duracionDe(archivo) {
 }
 
 /** El audio del render, como lo quiere la cadena: mono, 48 kHz, 24 bits. */
-async function extraer(rutaVideo, destino) {
+async function extraer(rutaVideo, destino, duracion, alAvanzar) {
     fs.mkdirSync(path.dirname(destino), { recursive: true });
     const tmp = `${destino}.tmp.wav`;
     await runFfmpeg(['-y', '-i', rutaVideo, '-vn', '-ac', '1', '-ar', '48000', '-c:a', 'pcm_s24le', tmp],
-        { timeout: 30 * 60 * 1000 });
+        { timeout: 30 * 60 * 1000, duration: duracion, onProgress: alAvanzar });
     fs.renameSync(tmp, destino);
 }
 
@@ -335,7 +368,7 @@ function masterizar(rutas, alAvanzar) {
 }
 
 /** El video tal cual y el audio nuevo: lo único que cambia es el sonido. */
-async function armar(rutaVideo, master, destino) {
+async function armar(rutaVideo, master, destino, duracion, alAvanzar) {
     fs.mkdirSync(path.dirname(destino), { recursive: true });
     const tmp = `${destino}.tmp.mp4`;
     await runFfmpeg([
@@ -343,7 +376,7 @@ async function armar(rutaVideo, master, destino) {
         '-map', '0:v:0', '-map', '1:a:0',
         '-c:v', 'copy', '-c:a', 'aac', '-b:a', '320k', '-ar', '48000', '-ac', '2',
         '-movflags', '+faststart', tmp
-    ], { timeout: 60 * 60 * 1000 });
+    ], { timeout: 60 * 60 * 1000, duration: duracion, onProgress: alAvanzar });
     fs.renameSync(tmp, destino);
 }
 
@@ -367,6 +400,8 @@ async function medir(salida, rutaVideo) {
 // ─── El lote ──────────────────────────────────────────────────────────
 
 function avisarLote() {
+    clearTimeout(avisoPendiente);
+    avisoPendiente = null;
     if (!lote) {
         puente.mandar('audio-avance', { corriendo: false, clases: [] });
         return;
@@ -374,6 +409,7 @@ function avisarLote() {
     puente.mandar('audio-avance', {
         corriendo: true,
         esperando: lote.esperando || null,
+        paralelo: lote.paralelo,
         clases: lote.clases.map(c => ({
             archivo: c.archivo,
             nombre: c.nombre,
@@ -385,10 +421,28 @@ function avisarLote() {
     });
 }
 
-function ponerEtapa(clase, etapa, pct = 0) {
+function avisarPronto() {
+    if (!avisoPendiente) avisoPendiente = setTimeout(avisarLote, AVISO_MS);
+}
+
+/**
+ * El avance de la clase solo crece. Una etapa que se rehace porque alguien
+ * borró su archivo no hace retroceder la barra: verla ir para atrás se lee
+ * como que algo se rompió, y lo que pasa es que se está recuperando.
+ */
+function subirPct(clase, etapa, fraccion) {
+    clase.pct = Math.max(clase.pct || 0, proceso.avance(etapa, fraccion));
+}
+
+function ponerEtapa(clase, etapa) {
     clase.etapa = etapa;
-    clase.pct = pct;
+    subirPct(clase, etapa, 0);
     avisarLote();
+}
+
+function ponerAvance(clase, fraccion) {
+    subirPct(clase, clase.etapa, fraccion);
+    avisarPronto();
 }
 
 /**
@@ -398,30 +452,47 @@ function ponerEtapa(clase, etapa, pct = 0) {
  * vez sigue de ahí. La de Adobe guarda además su `trackId`, que es lo que
  * evita volver a subir —y volver a pagar— lo que ya está del otro lado.
  *
+ * Nadie más escribe el `estado.json` de esta clase mientras esto corre:
+ * `engine/audio-lote.js` no le da la misma clase a dos tareas.
+ *
  * @returns {Promise<{ok: boolean, motivo?: string}>}
  */
-async function procesarClase(raiz, clase, token) {
-    const rutas = proceso.rutas(raiz, clase.archivo);
+async function procesarClase(esteLote, clase) {
+    const rutas = proceso.rutas(esteLote.raiz, clase.archivo);
     const estado = proceso.leerEstado(rutas);
     const anotar = etapa => {
         if (!estado.hechas.includes(etapa)) estado.hechas.push(etapa);
         proceso.guardarEstado(rutas, estado);
     };
+    // La duración es lo que convierte el `time=` de ffmpeg en una fracción, y
+    // la de Adobe sale de ahí. Si el escaneo no la trajo, ffprobe la da en un
+    // momento; sin ella la barra igual avanza, pero de etapa en etapa.
+    if (!clase.duracion) clase.duracion = await duracionDe(clase.ruta).catch(() => 0);
+    const avanzar = fraccion => ponerAvance(clase, fraccion);
 
     for (;;) {
-        if (lote && lote.cancelado) return { ok: false, motivo: 'cancelado' };
+        if (esteLote.cancelado) return { ok: false, motivo: 'cancelado' };
         const etapa = proceso.siguienteEtapa(estado, rutas);
         if (!etapa) return { ok: true };
+
+        if (etapa === 'adobe' && esteLote.esperando) {
+            // Otra clase ya frenó el lote por créditos o por la sesión: esta
+            // no sube nada. Lo que sacó queda anotado y retoma desde Adobe.
+            return { ok: false, motivo: esteLote.esperando };
+        }
 
         ponerEtapa(clase, etapa);
 
         if (etapa === 'extraer') {
-            await extraer(clase.ruta, rutas.original);
+            await extraer(clase.ruta, rutas.original, clase.duracion, avanzar);
             anotar('extraer');
         } else if (etapa === 'adobe') {
+            const listo = await alistarUnaVez();
+            if (!listo.ok) return { ok: false, motivo: listo.motivo };
+            let procesandoDesde = 0;
             try {
                 await phonos.enhanceToFile(rutas.original, rutas.adobeCrudo, {
-                    token,
+                    token: listo.token,
                     model: 'v2',
                     cleanVoice: 100,
                     resume: Boolean(estado.trackId),
@@ -430,15 +501,20 @@ async function procesarClase(raiz, clase, token) {
                         estado.trackId = id;
                         proceso.guardarEstado(rutas, estado);
                     },
-                    onStatus: (_que, pct) => {
-                        if (Number.isFinite(pct)) ponerEtapa(clase, 'adobe', pct);
+                    onStatus: paso => {
+                        if (paso === phonos.STATES.PROCESANDO && !procesandoDesde) procesandoDesde = Date.now();
+                        const espera = procesandoDesde ? Date.now() - procesandoDesde : 0;
+                        avanzar(proceso.fraccionDeAdobe(paso, espera, clase.duracion));
                     }
                 });
             } catch (e) {
                 // Un límite de créditos o una sesión caída no son fallas de
                 // esta clase: la clase espera y el lote sigue cuando se pueda.
                 if (e && e.code === 'LIMIT') {
-                    adobe.guardarLimite(Number(e.retrySeconds) || 0);
+                    // Con varias en Adobe, el límite llega a todas casi juntas:
+                    // la primera anota la hora de vuelta y las demás no la
+                    // corren con la suya.
+                    if (!adobe.estadoDelLimite().limitado) adobe.guardarLimite(Number(e.retrySeconds) || 0);
                     return { ok: false, motivo: 'sin-creditos' };
                 }
                 if (e && e.code === 'AUTH') return { ok: false, motivo: 'sin-sesion' };
@@ -450,7 +526,7 @@ async function procesarClase(raiz, clase, token) {
             if (r.note) clase.notas = [...(clase.notas || []), r.note];
             anotar('alinear');
         } else if (etapa === 'masterizar') {
-            const r = await masterizar(rutas, pct => ponerEtapa(clase, 'masterizar', pct));
+            const r = await masterizar(rutas, pct => avanzar(pct / 100));
             if (r.notas.length) clase.notas = [...(clase.notas || []), ...r.notas];
             estado.modo = r.mode;
             fs.writeFileSync(rutas.reporte, JSON.stringify({
@@ -463,7 +539,7 @@ async function procesarClase(raiz, clase, token) {
             }, null, 1));
             anotar('masterizar');
         } else if (etapa === 'armar') {
-            await armar(clase.ruta, rutas.master, rutas.salida);
+            await armar(clase.ruta, rutas.master, rutas.salida, clase.duracion, avanzar);
             anotar('armar');
         } else if (etapa === 'verificar') {
             const medidas = await medir(rutas.salida, clase.ruta);
@@ -490,62 +566,80 @@ async function procesarClase(raiz, clase, token) {
 }
 
 /**
- * El lote entero, de a una clase.
+ * El lote, varias clases a la vez (`engine/audio-lote.js`).
  *
- * De a una y no en paralelo: Adobe cobra por minuto y no por tanda, y dos
- * ffmpeg pesados a la vez le pelean la máquina al render que puede estar
- * corriendo en la otra pestaña.
+ * Cuando no queda nada en vuelo puede ser que haya terminado o que esté
+ * esperando la sesión o los créditos. Esperando, el lote se guarda entero y
+ * nadie falla: lo retoma el login o el reloj de los créditos, y lo que se
+ * hizo mientras tanto ya está anotado clase por clase.
  */
 async function correrLote() {
-    while (lote && !lote.cancelado) {
-        const clase = lote.clases.find(c => c.etapa !== 'listo' && c.etapa !== 'error');
-        if (!clase) break;
-
-        const listo = await alistarSesion();
-        if (!listo.ok) {
-            // Nadie falla: lo que queda espera. El lote se guarda entero para
-            // retomarlo cuando vuelva la sesión o los créditos.
-            lote.esperando = listo.motivo;
-            for (const c of lote.clases) {
-                if (c.etapa !== 'listo' && c.etapa !== 'error') c.etapa = listo.motivo;
-            }
+    if (!lote) return;
+    const esteLote = lote;
+    const vuelta = lotes.correr(esteLote, clase => procesarClase(esteLote, clase), {
+        alCambiar: clase => {
+            if (clase.etapa === 'listo') puente.anotar('audio.clase', { ok: true });
+            else if (clase.etapa === 'error') puente.anotar('audio.clase', { ok: false, error: clase.error });
             avisarLote();
-            if (listo.motivo === 'sin-sesion') pedirLoginYSeguir();
-            return;
-        }
-        lote.esperando = null;
-
-        try {
-            const r = await procesarClase(lote.raiz, clase, listo.token);
-            if (r.ok) {
-                ponerEtapa(clase, 'listo', 100);
-                puente.anotar('audio.clase', { ok: true });
-            } else if (r.motivo === 'cancelado') {
-                break;
+        },
+        // Una sola vez por freno, aunque el aviso llegue de tres clases.
+        alFrenar: motivo => {
+            puente.anotar('audio.frena', { motivo, enVuelo: esteLote.enVuelo.size });
+            if (motivo === 'sin-sesion') {
+                olvidarSesion();
+                pedirLoginYSeguir();
             } else {
-                lote.esperando = r.motivo;
-                for (const c of lote.clases) {
-                    if (c.etapa !== 'listo' && c.etapa !== 'error') c.etapa = r.motivo;
-                }
-                avisarLote();
-                if (r.motivo === 'sin-sesion') {
-                    olvidarSesion();
-                    pedirLoginYSeguir();
-                }
-                return;
+                esperarCreditos();
             }
-        } catch (e) {
-            clase.error = e.message;
-            ponerEtapa(clase, 'error');
-            puente.anotar('audio.clase', { ok: false, error: e.message });
         }
-    }
+    });
+    // Ya había una vuelta en curso y le sumó lo que se pudo: la cierra esa.
+    if (!vuelta) return;
+    avisarLote();
 
-    const quedaron = lote ? lote.clases.filter(c => c.etapa === 'listo').length : 0;
-    const fallaron = lote ? lote.clases.filter(c => c.etapa === 'error').length : 0;
+    const r = await vuelta;
+    if (lote !== esteLote) return;
+    if (r.esperando && !r.cancelado) {
+        avisarLote();
+        return;
+    }
+    terminarLote(r);
+}
+
+function terminarLote({ quedaron, fallaron }) {
+    clearTimeout(relojCreditos);
+    relojCreditos = null;
+    clearTimeout(avisoPendiente);
+    avisoPendiente = null;
     lote = null;
     puente.mandar('audio-avance', { corriendo: false, clases: [], termino: { quedaron, fallaron } });
     puente.anotar('audio.lote', { quedaron, fallaron });
+}
+
+/** Vuelve la sesión o los créditos: lo que esperaba vuelve a la fila y arranca. */
+function seguirLote() {
+    if (!lote || lote.cancelado) return;
+    lotes.retomar(lote);
+    avisarLote();
+    correrLote();
+}
+
+/**
+ * Retoma solo a la hora que Adobe dijo, más un margen.
+ *
+ * La ventana promete «lo que quede esperando se retoma solo», y sin esto el
+ * lote quedaba esperando hasta que alguien lo cancelara. El margen es porque
+ * la hora de Adobe es la de su reloj y no la nuestra: llegar unos segundos
+ * antes es volver a chocar con el límite.
+ */
+function esperarCreditos() {
+    clearTimeout(relojCreditos);
+    const limite = adobe.estadoDelLimite();
+    const faltan = limite.limitado ? limite.faltanMs + 5000 : 0;
+    relojCreditos = setTimeout(() => {
+        relojCreditos = null;
+        seguirLote();
+    }, faltan);
 }
 
 /** Pide el login una vez y, si entra, sigue con lo que había quedado. */
@@ -562,12 +656,7 @@ async function pedirLoginYSeguir() {
         }
         return;
     }
-    lote.esperando = null;
-    for (const c of lote.clases) {
-        if (c.etapa === 'sin-sesion' || c.etapa === 'sin-creditos') c.etapa = 'en espera';
-    }
-    avisarLote();
-    correrLote();
+    seguirLote();
 }
 
 function arrancarLote(raiz, archivos) {
@@ -586,16 +675,14 @@ function arrancarLote(raiz, archivos) {
             archivo,
             nombre: hallado.clase.nombre,
             ruta: hallado.version.ruta,
-            etapa: 'en espera',
-            pct: 0,
-            error: null,
-            notas: []
+            duracion: (hallado.version.media && hallado.version.media.duracion) || 0
         };
     }).filter(Boolean);
 
     if (!clases.length) return { ok: false, error: 'No quedó ninguna clase para procesar.' };
 
-    lote = { raiz, clases, cancelado: false, esperando: null };
+    lote = lotes.crear(clases);
+    lote.raiz = raiz;
     avisarLote();
     correrLote();
     return { ok: true, cuantas: clases.length };
@@ -679,7 +766,14 @@ function registrar(dependencias) {
 
     ipcMain.handle('audio-cancelar', () => {
         pendiente = null;
-        if (lote) lote.cancelado = true;
+        if (lote) {
+            // Las clases en vuelo paran al terminar la etapa que están
+            // haciendo: cortarlas a mitad no ahorra nada que no esté ya
+            // anotado, y la vuelta cierra el lote cuando vuelve la última.
+            lote.cancelado = true;
+            // Esperando créditos o la sesión no hay vuelta que lo cierre.
+            if (!lote.vuelta) terminarLote(lotes.resumen(lote));
+        }
         return { ok: true };
     });
 }

@@ -150,6 +150,16 @@ function crearVentana() {
         }
     });
 
+    // La ventana avisa cuando se llena y cuando vuelve, y es ella la que avisa
+    // y no el atajo que la llenó. A pantalla completa se entra y se sale por
+    // muchas puertas que no son la app —el botón verde, ⌃⌘F, el gesto de tres
+    // dedos, Mission Control, Escape—, y la interfaz tiene que esconder las
+    // columnas en todas. Escuchando acá hay un solo camino; escuchando en el
+    // atajo habría uno solo cubierto y cinco maneras de quedar a pantalla
+    // completa con la barra de arriba puesta.
+    ventana.on('enter-full-screen', () => mandar('ventana-llena-cambia', { lleno: true }));
+    ventana.on('leave-full-screen', () => mandar('ventana-llena-cambia', { lleno: false }));
+
     ventana.once('ready-to-show', () => ventana.show());
     ventana.loadFile('src/index.html');
 }

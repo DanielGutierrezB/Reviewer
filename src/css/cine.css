@@ -1,0 +1,214 @@
+/* ══ Pantalla completa y luces bajas ═══════════════════════════════════
+   Las dos maneras de sacar del medio todo lo que no es el cuadro.
+   `cine.js` pone las clases de arriba; `foco.js`, el `data-foco`. */
+
+/* ── Oscurecer alrededor ─────────────────────────────────────────────
+
+   Un solo nodo negro encima de todo, y el escenario levantado por arriba de
+   él. El porqué de hacerlo así —y no bajándole la opacidad a cada columna—
+   está en `foco.js`: con opacidades sueltas, el fondo de la app se queda
+   claro entre medio y lo que se ve es una interfaz desvaída, no una sala a
+   oscuras.
+
+   `z-index: 30` lo pone debajo de Ajustes (40) y del cartelito de avisos
+   (60), que tienen que poder verse con la sala apagada. Y `pointer-events:
+   none` deja que todo lo de abajo se siga usando a ciegas, igual que en
+   Lightroom. */
+.foco-telon {
+    position: fixed;
+    inset: 0;
+    background: #000;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 30;
+    transition: opacity .3s ease;
+}
+body[data-foco="1"] .foco-telon { opacity: .76; }
+body[data-foco="2"] .foco-telon { opacity: 1; }
+
+/* El agujero del telón. `.escenario` ya es `position: relative`, y ninguno de
+   sus padres crea contexto de apilado —`.vista-revision` es `relative` con
+   `z-index: auto`, que no lo crea— así que este número se compara contra el
+   del telón y no contra el de la columna. */
+body[data-foco="1"] .escenario,
+body[data-foco="2"] .escenario { z-index: 31; }
+
+body[data-foco="2"] .escenario { box-shadow: 0 0 80px 20px rgba(0, 0, 0, .9); }
+
+/* Con el fondo negro y las luces del todo apagadas, el escenario se funde con
+   el telón. El «negro» del visor es `#0a0c10` y no `#000` —un azul casi negro
+   que le sienta mejor a la interfaz encendida—, y contra el telón se recorta
+   como un rectángulo perfectamente visible alrededor del cuadro, que es
+   justamente lo que se vino a sacar del medio.
+
+   El rojo y el gris no se tocan: esos dos están elegidos para ver algo
+   —bordes negros, color— y apagarlos sería apagar la herramienta que se está
+   usando en el momento de usarla. */
+html[data-fondo="negro"] body[data-foco="2"] .escenario { background: #000; }
+
+/* ── Pantalla completa ───────────────────────────────────────────────
+
+   La ventana ya tomó el monitor: lo que falta es que la interfaz se corra. Las
+   columnas se esconden por CSS y NO plegando `paneles`, así que al salir
+   vuelve la postura que había. */
+
+body.es-cine .topbar { display: none; }
+
+/* Las dos columnas a cero. No alcanza con esconder los `aside`: la grilla les
+   sigue guardando el ancho, y el video quedaría centrado en el hueco del
+   medio con dos franjas negras que no son suyas.
+
+   Y las columnas se vacían, NO se sacan con `display: none`. Sacarlas las quita
+   también de la grilla, y entonces el visor —que era el segundo hijo— pasa a
+   ser el primero y cae en la primera columna, que mide cero: pantalla completa
+   quedaba completamente negra. Es el mismo recurso que usa el plegado de ⌘S
+   unas líneas más arriba en `style.css`, por la misma razón. */
+body.es-cine .vista-revision {
+    grid-template-columns: 0 minmax(0, 1fr) 0;
+}
+body.es-cine .clases > *,
+body.es-cine .panel > * { display: none; }
+body.es-cine .clases,
+body.es-cine .panel { overflow: hidden; border: 0; }
+/* Ni los tiradores ni las franjas de volver: a pantalla completa no hay
+   columna que traer de vuelta, y una franja de 16 px contra el borde del
+   monitor es justo lo que se toca sin querer. */
+body.es-cine .tirador,
+body.es-cine .vista-revision.sin-clases #franja-clases,
+body.es-cine .vista-revision.sin-panel #franja-panel { display: none; }
+
+/* El escenario pasa a ocupar el visor entero y las barras quedan flotando
+   encima. Sacarlo del flujo es lo que deja que aparezcan y desaparezcan sin
+   mover la imagen ni un píxel: con las barras en flujo, cada vez que el
+   transporte apareciera el video se achicaría para hacerle sitio, y el cuadro
+   que se está juzgando cambiaría de tamaño cada dos segundos. */
+body.es-cine .visor { position: relative; }
+body.es-cine .escenario {
+    position: absolute;
+    inset: 0;
+    padding: 0;
+    z-index: 0;
+}
+
+/* Lo que queda en flujo son las barras. La cabecera arriba, y el `auto` de
+   abajo empuja a las otras tres contra el borde inferior sin tener que saber
+   cuántas hay a la vista: la forma de onda puede estar escondida con ⌘B y las
+   herramientas de dibujo aparecen y se van. */
+body.es-cine .visor-cabecera { margin-bottom: auto; }
+
+body.es-cine .visor-cabecera,
+body.es-cine .onda,
+body.es-cine .herramientas,
+body.es-cine .controles {
+    position: relative;
+    z-index: 2;
+    border: 0;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .2s ease;
+}
+
+/* Flotando, no pegadas: en un monitor de 27" una barra de transporte de 2500
+   px de ancho deja los botones a medio metro del cabezal. */
+body.es-cine .onda,
+body.es-cine .herramientas,
+body.es-cine .controles {
+    align-self: center;
+    width: min(1180px, 100% - 56px);
+    background: color-mix(in srgb, #05070b 76%, transparent);
+    backdrop-filter: blur(16px);
+    box-shadow: 0 18px 50px rgba(0, 0, 0, .5);
+}
+body.es-cine .herramientas { border-radius: 12px 12px 0 0; }
+body.es-cine .controles {
+    border-radius: 0 0 12px 12px;
+    margin-bottom: 18px;
+    padding: 8px 14px 10px;
+}
+/* Sin la paleta en medio, el transporte cierra arriba también. */
+body.es-cine:not(.muestra-dibujo) .controles { border-radius: 12px; }
+body.es-cine .onda { border-radius: 12px 12px 0 0; }
+
+/* La cabecera flotante: el título de la clase y las versiones, sobre un velo
+   que las despega de la imagen sin taparla. */
+body.es-cine .visor-cabecera {
+    background: linear-gradient(to bottom, rgba(5, 7, 11, .78), transparent);
+    padding-top: 14px;
+    padding-bottom: 26px;
+}
+
+/* Quién se ve y cuándo. Los tres grupos y sus tres motivos están explicados en
+   `cine.js`; acá solo se obedece. */
+body.es-cine.muestra-barra .visor-cabecera,
+body.es-cine.muestra-barra .onda,
+body.es-cine.muestra-barra .controles {
+    opacity: 1;
+    pointer-events: auto;
+}
+body.es-cine.muestra-dibujo .herramientas {
+    opacity: 1;
+    pointer-events: auto;
+}
+/* El cursor se va con los controles, y vuelve en cuanto hay un lápiz tomado:
+   dibujar sin ver el cursor es dibujar a ciegas. */
+body.es-cine.sin-cursor,
+body.es-cine.sin-cursor .escenario,
+body.es-cine.sin-cursor video { cursor: none; }
+
+/* La pastilla del zoom, más abajo: a pantalla completa la cabecera flota
+   ENCIMA del escenario y se queda con los clics de los primeros 100 px, así
+   que ahí arriba el botón de encajar se vería y no se podría apretar. */
+body.es-cine .zoom-pastilla { top: 104px; }
+
+/* El redactor compacto, a pantalla completa, flota con las demás: `paneles.js`
+   lo manda a `#redactor-compacto` porque la columna de comentarios no está. */
+body.es-cine .redactor-compacto {
+    align-self: center;
+    width: min(1180px, 100% - 56px);
+    z-index: 2;
+    background: color-mix(in srgb, #05070b 82%, transparent);
+    backdrop-filter: blur(16px);
+    border-radius: 12px 12px 0 0;
+}
+
+/* ── El campo de Ajustes que graba una tecla ─────────────────────── */
+
+.atajo {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px 12px;
+    padding: 8px 0;
+}
+.atajo + .atajo { border-top: 1px solid var(--border-soft); }
+.atajo-que { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.atajo-nombre { font-size: 13px; }
+.atajo-nota { font-size: 11px; color: var(--text-mute); line-height: 1.45; }
+.atajo-aviso {
+    grid-column: 1 / -1;
+    font-size: 11px;
+    color: var(--text-mute);
+}
+.atajo-aviso.is-mal { color: var(--warn, #e0a34a); }
+
+/* Botón y campo a la vez: se toca, queda esperando y la próxima tecla es la
+   que se guarda. Ancho fijo para que no salte de tamaño entre `F` y `⌥⌘F`. */
+.atajo-tecla {
+    min-width: 92px;
+    padding: 6px 10px;
+    font: inherit;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    cursor: pointer;
+}
+.atajo-tecla:hover { background: var(--surface-3); }
+.atajo-tecla:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.atajo-tecla.is-grabando {
+    color: var(--accent);
+    border-color: var(--accent);
+    font-size: 12px;
+}

@@ -356,6 +356,37 @@ kbd {
 .audio-paso.es-listo { color: var(--ok); }
 .audio-paso.es-error { color: var(--err); }
 .audio-paso.es-sin-sesion, .audio-paso.es-sin-creditos { color: var(--warn); }
+/* Las que están andando, más claras que las que esperan turno: con varias a
+   la vez, es lo primero que se busca en la lista. */
+.audio-paso.es-extraer, .audio-paso.es-adobe, .audio-paso.es-alinear,
+.audio-paso.es-masterizar, .audio-paso.es-armar, .audio-paso.es-verificar { color: var(--text); }
+
+/* La barra de avance va debajo del nombre, en el padding de abajo del botón,
+   y no en un renglón propio: con veintiuna clases el alto del renglón decide
+   cuántas se ven, y un segundo renglón para tres clases en curso desacomoda
+   toda la lista. Así el renglón mide lo mismo con barra y sin ella.
+
+   Cruza el botón entero y no solo el nombre: a 170 px de columna, con la
+   pastilla de la etapa al lado, el nombre de una clase en curso queda en
+   veinte píxeles, y una barra de ese ancho no distingue un 8 % de un 40 %.
+
+   Vive adentro del nombre en el HTML pero se ubica contra el botón: así el
+   `overflow` del nombre no la recorta y su `text-overflow` la ignora. */
+.clase:has(.clase-avance) { position: relative; }
+.clase-avance {
+    position: absolute;
+    left: 7px;
+    right: 7px;
+    bottom: 1px;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--border);
+    overflow: hidden;
+}
+.clase-avance > span { display: block; height: 100%; background: var(--accent); transition: width .3s ease-out; }
+.clase-avance.is-listo > span { background: var(--ok); }
+.clase-avance.is-error > span { background: var(--err); }
+.clase-avance.is-esperando > span { background: var(--warn); }
 
 /* El título de un grupo en la lista de clases: hoy, «Audio process». No es un
    botón ni se puede plegar —son unas pocas clases y plegarlas sería esconder
@@ -607,6 +638,10 @@ kbd {
    desplazar, y esa es la razón de ser de la lista. */
 .clase {
     width: 100%;
+    /* Con `width: 100%`, el mínimo automático de un ítem flex es el renglón
+       entero: sin esto, con la casilla de Audio Pro al lado, un nombre largo
+       no se corta y empuja la cajita de versión fuera de la columna. */
+    min-width: 0;
     text-align: left;
     font: inherit;
     background: transparent;
@@ -772,10 +807,71 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 .modal-cabecera h3 { font-size: 13.5px; font-weight: 600; }
 .modal-pie { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 
-.ajustes-bloque { padding: 14px 0; border-top: 1px solid var(--border-soft); }
-.ajustes-bloque:first-child { border-top: 0; padding-top: 0; }
-.ajustes-bloque h4 { font-size: 12px; font-weight: 600; margin-bottom: 4px; }
-.ajustes-bloque .bloque-nota { margin-bottom: 11px; }
+/* Ajustes en acordeón: mismo `name` en cada <details> → una sección abierta a
+   la vez, como en Note Taker. El modal crece menos y el summary dice el estado. */
+.modal-caja.es-ajustes { width: min(720px, 100%); padding: 16px 18px; }
+.modal-caja.es-ajustes .modal-cabecera { margin-bottom: 10px; }
+.ajustes-cuerpo { display: flex; flex-direction: column; gap: 8px; }
+
+.aj-seccion {
+    background: var(--surface-2);
+    border: 1px solid var(--border-soft);
+    border-radius: var(--radius);
+}
+.aj-seccion[open] { border-color: var(--border); }
+.aj-seccion > summary {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    min-height: 42px;
+    padding: 10px 14px;
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+}
+.aj-seccion > summary::-webkit-details-marker { display: none; }
+.aj-seccion > summary::before {
+    content: '';
+    flex: none;
+    width: 7px;
+    height: 7px;
+    margin-right: 2px;
+    border-right: 2px solid var(--text-mute);
+    border-bottom: 2px solid var(--text-mute);
+    transform: translateY(-2px) rotate(-45deg);
+    transition: transform .15s ease;
+}
+.aj-seccion[open] > summary::before {
+    transform: translateY(-3px) rotate(45deg);
+}
+.aj-seccion > summary:hover { background: var(--surface-3); border-radius: var(--radius); }
+.aj-titulo {
+    flex: none;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+}
+.aj-resumen {
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    font-size: 11.5px;
+    font-weight: 400;
+    color: var(--text-mute);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    text-align: right;
+}
+.aj-resumen.es-alerta { color: var(--warn); }
+.aj-contenido {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 0 14px 14px;
+    border-top: 1px solid var(--border-soft);
+}
+.aj-contenido > .bloque-nota:first-child { margin-top: 12px; }
+.aj-contenido .bloque-nota { margin-bottom: 4px; }
 
 .doctor { list-style: none; font-size: 12px; }
 .doctor li { display: flex; gap: 8px; padding: 4px 0; align-items: baseline; }

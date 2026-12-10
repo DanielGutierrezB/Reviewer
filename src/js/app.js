@@ -33,6 +33,9 @@ import * as onda from './onda.js';
 import * as encuadre from './encuadre.js';
 import * as fondo from './fondo.js';
 import * as audio from './audio.js';
+import * as cine from './cine.js';
+import * as foco from './foco.js';
+import * as atajos from './atajos.js';
 
 // ─── La carpeta ───────────────────────────────────────────────
 
@@ -335,7 +338,7 @@ function renglonDeClase(clase) {
         ? `${clase.nombre} — entrega nueva sin ver`
         : clase.nombre;
     boton.innerHTML = `
-        <span class="clase-nombre">${escapar(clase.nombre)}</span>
+        <span class="clase-nombre">${escapar(clase.nombre)}${audio.barraDe(clase)}</span>
         ${extrasDeClase(clase)}
         <span class="clase-vs">${cajitaDeVersion(clase)}</span>`;
     boton.addEventListener('click', () => elegirClase(clase.id));
@@ -950,6 +953,9 @@ function wire() {
     dibujo.al.eleccion = () => {
         encuadre.alternarMano(false);
         pantalla.mandarTrazos();
+        // Tomar un lápiz es empezar a dibujar: a pantalla completa, la paleta
+        // se queda puesta mientras lo esté.
+        cine.refrescar();
     };
 
     $('#btn-deshacer-todo').innerHTML = iconos.deshacer;
@@ -958,10 +964,30 @@ function wire() {
     $('#btn-deshacer-todo').addEventListener('click', deshacer);
     $('#btn-rehacer-todo').addEventListener('click', rehacer);
 
+    // Pantalla completa y luces bajas. Las dos teclas salen de Ajustes, así que
+    // quién hace qué se cablea acá y el módulo de atajos solo reparte.
+    atajos.al.cine = () => cine.alternar();
+    atajos.al.foco = () => foco.alternar();
+    cine.al.dibujando = () => dibujo.activo();
+    cine.al.redactando = () => redactor.abierto();
+    // Entrar o salir de pantalla completa no cambia ninguna preferencia, pero
+    // sí cambia dónde se dibuja el redactor: sin columna, va abajo.
+    cine.al.cambio = () => paneles.refrescar();
+    paneles.al.enCine = () => cine.activo();
+    paneles.al.ubicado = () => cine.refrescar();
+    atajos.wire();
+    foco.wire();
+    cine.wire();
+
     window.addEventListener('keydown', e => {
         if (e.key === 'Escape') {
             if (redactor.abierto()) return redactor.cerrar();
             if (!$('#modal-ajustes').hidden) return ajustes.cerrar();
+            // Antes de soltar el Escape: las dos maneras de haberse quedado sin
+            // interfaz. Primero las luces, que es lo más fácil de encender sin
+            // querer, y después la pantalla completa.
+            if (foco.encender(true)) return;
+            if (cine.activo()) return void cine.salir();
             if (estado.mirado) {
                 estado.mirado = null;
                 reproductor.mostrarDibujo(null);
@@ -990,6 +1016,10 @@ function wire() {
         // abajo y no arriba de todo.
         if (vistas.enRender()) return;
 
+        // Teclear es estar haciendo algo: a pantalla completa, trae de vuelta
+        // el transporte para ver qué se movió. No hace nada fuera de cine.
+        cine.despertar();
+
         // ⌘S y ⌘E pliegan las columnas de los costados, y ⌘B esconde la forma
         // de onda. Van ANTES del
         // reproductor porque ese se va sin hacer nada en cuanto ve un ⌘, y
@@ -1014,7 +1044,14 @@ function wire() {
             e.preventDefault();
             return;
         }
-        if (reproductor.teclas(e)) e.preventDefault();
+        if (reproductor.teclas(e)) return e.preventDefault();
+
+        // Las dos elegibles van últimas a propósito: si alguien elige una tecla
+        // que ya era de la app, gana la de la app. Es la regla que Ajustes
+        // anuncia al grabarla («ojo: también es pausar»), y el orden contrario
+        // sería peor —romper el shuttle sin avisar— que un atajo nuevo que no
+        // responde y tiene un cartel explicando por qué.
+        if (atajos.teclas(e)) e.preventDefault();
     });
 
     window.rv.alAvanzarProxy(({ ruta, pct, motivo }) => {

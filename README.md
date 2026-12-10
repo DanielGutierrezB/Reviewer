@@ -485,7 +485,18 @@ cadena de Audio Pro— y lo junta con el video **copiado sin recodificar**: la
 imagen queda idéntica a la aprobada. El resultado va a `Audio process/`, con el
 mismo nombre del render, y aparece en la lista en su propio grupo.
 
-Cinco decisiones que explican el resto:
+Van **tres a la vez**, y cada clase lleva su barra de avance debajo del nombre:
+azul mientras trabaja, verde cuando terminó, sin barra la que espera turno. El
+número sale de `PARALELO`, en `engine/audio-lote.js`, y tres no es un número
+redondo sino el que sale de tres límites a la vez. La CPU: cuatro de las seis
+etapas son pasadas de ffmpeg, y con tres lo normal es que una o dos estén
+esperando a Adobe mientras el resto usa un par de núcleos, así la Mac sigue
+respondiendo mientras se revisa. La memoria: `phonos` carga el WAV entero para
+subirlo, y una clase de veinte minutos son unos 170 MB adentro del proceso
+principal. Y los créditos: cada clase que Adobe aceptó y después quedó frenada
+es un trabajo colgado del otro lado.
+
+Seis decisiones que explican el resto:
 
 - **El motor no se reescribió: se copia.** `engine/audiopro/` es el mismo
   código del panel de Premiere, traído de un tag por `tools/sync-audiopro.sh`,
@@ -505,6 +516,14 @@ Cinco decisiones que explican el resto:
   no haberse corrido más de medio cuadro y quedar en −16 LUFS con pico ≤ −2
   dBTP. Lo que no pasa queda en error con el motivo y `Audio process/` no
   recibe nada.
+- **El freno por créditos pasa una sola vez, con varias en vuelo.** Si tres
+  clases reciben el «no hay más créditos» juntas, el lote se frena una vez y
+  las otras dos solo se suman a la espera; la hora de vuelta la anota la
+  primera. Frenar corta nada más lo que gasta: no arranca ninguna clase nueva
+  y ninguna sube a Adobe, pero las que ya volvieron de allá terminan de
+  alinearse, masterizarse y armarse, porque dejarlas a medias sería tirar
+  crédito ya pagado. Una clase es de una sola tarea a la vez, y por eso dos
+  nunca escriben el mismo `estado.json`.
 - **Se retoma sin volver a pagar.** Cada etapa se anota, y la de Adobe guarda
   el identificador de su trabajo: cerrar la app a mitad no vuelve a subir lo
   que ya está del otro lado. Sin créditos o sin sesión, las clases que quedan
@@ -520,6 +539,37 @@ Adobe borra todo lo que no sea voz, así que se usa con versiones sin música ni
 efectos: el orden es clase sin efectos, procesar, y después Claude le suma la
 música sobre esa voz (está en el skill).
 
+**Mirar sin nada alrededor: pantalla completa y luces bajas.** Dos maneras
+distintas de lo mismo, y las dos con la tecla que el editor elija en Ajustes
+(**F** y **⌥L** de fábrica).
+
+Pantalla completa es la del sistema: la ventana toma el monitor y lo que queda
+es el cuadro. Los controles aparecen por lo que se está haciendo, que es la
+parte que importa y la que no es un temporizador: mover el mouse trae el
+transporte y el título por dos segundos y medio, tener un lápiz tomado deja la
+paleta puesta mientras dure, y redactar deja la caja del comentario hasta
+guardarla. Sin nada de eso no queda nada en pantalla, ni el cursor. Entrar y
+salir no cambia ninguna preferencia —las columnas se esconden por CSS, no
+plegando `paneles`— así que al volver está la postura que había.
+
+Las luces son las de Lightroom, en rueda: atenuado, apagado, encendido. Lo que
+se apaga es todo **menos el escenario**, y el límite está ahí a propósito: el
+fondo rojo y el gris neutro son decisiones de quien mira —encontrar bordes
+negros, juzgar color— y apagarlos sería apagar la herramienta en el momento de
+usarla. Con el fondo negro sí se funde del todo, porque ahí no hay nada que
+preservar. Es un telón negro con el escenario levantado por arriba, y no
+opacidades sueltas: con opacidades, el fondo de la app se queda claro entre
+medio y lo que se ve es una interfaz desvaída, no una sala a oscuras. No se
+guarda, y es la única postura que no se guarda: abrir la app en negro y sin un
+botón a la vista es quedar encerrado.
+
+Los atajos elegibles son solo esos dos, y la pantalla de Ajustes no lista los
+demás: la tabla entera es algo que nadie lee y que se queda vieja. Son
+elegibles porque ninguno tenía una tecla obvia libre —la `L` de Lightroom es el
+shuttle, y `⇧L` también, porque el reproductor atiende las dos por el mismo
+lado—. Al grabar una tecla que ya hace algo, lo avisa y la deja igual: gana la
+de la app, y el cartel explica por qué.
+
 **El fondo detrás del video: negro, rojo o gris neutro.** Tres muestras arriba
 a la izquierda del visor. Rojo hace saltar un borde negro que sobre negro no se
 ve. Gris neutro es para juzgar el color, y con él la interfaz entera pierde el
@@ -533,7 +583,10 @@ entero no deja: una letra de un menú, un ícono de una captura. Pellizcar el
 trackpad o ⌥ + rueda acerca hacia donde está el puntero, hasta 8×, y la imagen
 usa el escenario entero, no solo el recuadro del video; dos dedos
 mueven la imagen; la mano (H, o mantener el espacio y arrastrar, o el botón del
-medio del mouse) la arrastra; **⌘F** vuelve a encajarla. El video, la pizarra y
+medio del mouse) la arrastra; **⌘F** vuelve a encajarla. Acercada, una pastilla
+en la esquina dice cuánto —«228 %»— y es el botón que encaja de vuelta:
+encajada no está, porque «100 %» todo el día es un botón apagado ocupando una
+esquina del cuadro, que es justo el lugar que el zoom vino a liberar. El video, la pizarra y
 el dibujo de un comentario reciben la misma transformación y cada punto se
 calcula contra el rectángulo real de la pizarra en pantalla, así que un trazo
 hecho acercado queda en las coordenadas del cuadro y se ve igual al encajar.

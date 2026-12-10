@@ -197,6 +197,38 @@
 .dibujo-visto { position: absolute; inset: 0; pointer-events: none; }
 .dibujo-visto img { width: 100%; height: 100%; display: block; }
 
+/* Cuánto se acercó, en la esquina de arriba a la derecha. Arriba al medio está
+   el cartel de velocidad, así que no se pisan. Encima de la imagen y de la
+   pizarra —`z-index: 3`, el mismo que el cartel de velocidad— porque acercado
+   el lienzo ocupa el escenario entero y cualquier cosa por debajo queda tapada. */
+.zoom-pastilla {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font: inherit;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-dim);
+    background: rgba(10, 12, 16, .78);
+    border: 1px solid rgba(255, 255, 255, .14);
+    border-radius: 8px;
+    padding: 5px 10px;
+    cursor: pointer;
+}
+.zoom-pastilla:hover { color: var(--text); border-color: rgba(255, 255, 255, .3); }
+/* El ícono de encajar, separado del número por una línea: sin ella, «240 %» y
+   las escuadras se leen como un solo adorno y no como «esto es un botón». */
+.zoom-icono {
+    display: flex;
+    padding-left: 7px;
+    border-left: 1px solid rgba(255, 255, 255, .16);
+}
+.zoom-pastilla:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
 .escenario-aviso {
     position: absolute;
     inset: 0;

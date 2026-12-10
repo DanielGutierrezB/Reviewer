@@ -202,20 +202,30 @@ function vigilarEntrega(raiz) {
     }
 }
 
-function claseParaVentana(clase, prefijo = '') {
+/** El prefijo de los ids de las clases con el audio ya procesado. */
+const ID_AUDIO = 'audio:';
+
+/**
+ * Una clase → lo que la ventana necesita para pintarla.
+ *
+ * Lo de Audio Pro va en un objeto con nombre y no como segundo argumento
+ * suelto: esta función se usa en `map`, que mete el índice justo ahí. Con un
+ * parámetro posicional, toda clase menos la primera llegaría a la ventana
+ * como procesada —sin casilla en el modo de elegir qué procesar— y con el
+ * índice pegado al id. Desarmar `{ audio }` de un número da `undefined`, así
+ * que un índice no prende nada.
+ */
+function claseParaVentana(clase, { audio = false } = {}) {
     return {
         // Las de `Audio process/` llevan prefijo porque se llaman igual que su
         // render: sin él, las dos «Clase 03 - Gmail» tendrían el mismo id y
         // tocar una abriría la otra.
-        id: prefijo + clase.id,
+        id: (audio ? ID_AUDIO : '') + clase.id,
         nombre: clase.nombre,
-        procesada: Boolean(prefijo),
+        procesada: audio === true,
         versiones: clase.versiones.map(versionParaVentana)
     };
 }
-
-/** El prefijo de los ids de las clases con el audio ya procesado. */
-const ID_AUDIO = 'audio:';
 
 function registrar(dependencias) {
     puente = { ...puente, ...dependencias };
@@ -273,11 +283,11 @@ function registrar(dependencias) {
         return {
             ok: true,
             raiz,
-            clases: leido.clases.map(claseParaVentana),
+            clases: leido.clases.map(c => claseParaVentana(c)),
             // Las de `Audio process/`, en su propia lista: son los mismos
             // renders con el audio ya pasado por Audio Pro, y mezclarlas con
             // las versiones daría dos botones «v4» en la misma clase.
-            procesadas: leido.procesadas.map(c => claseParaVentana(c, ID_AUDIO)),
+            procesadas: leido.procesadas.map(c => claseParaVentana(c, { audio: true })),
             general: generalLib.leer(raiz)
         };
     });

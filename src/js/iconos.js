@@ -145,7 +145,13 @@ export const PIEZAS = {
     // La forma de onda: barras de alturas distintas alrededor de un centro.
     onda: `<path ${LINEA} d="M4 10.5 V13.5 M8 7 V17 M12 4.5 V19.5 M16 8.5 V15.5 M20 10.5 V13.5"/>`,
     adjuntar: `<path ${LINEA} d="M19.5 11.5 L12.2 18.8 A4.8 4.8 0 0 1 5.4 12 L12.9 4.5 A3.2 3.2 0 0 1 17.4 9 L10.2 16.2 A1.6 1.6 0 0 1 7.9 13.9 L14.6 7.2"/>`,
-    borrar: `<path ${LINEA} d="M6.5 6.5 L17.5 17.5 M17.5 6.5 L6.5 17.5"/>`
+    borrar: `<path ${LINEA} d="M6.5 6.5 L17.5 17.5 M17.5 6.5 L6.5 17.5"/>`,
+    // Encajar: cuatro escuadras mirando hacia adentro, que es como se dibuja
+    // «traer de vuelta al tamaño del marco» en cualquier editor. Las flechas
+    // hacia afuera son lo contrario —pantalla completa— y confundirlas acá
+    // sería ofrecer salir justo donde se ofrece volver.
+    encajar: `<path ${LINEA} d="M6.25 10.25 V6.25 H10.25 M13.75 6.25 H17.75 V10.25`
+        + ` M17.75 13.75 V17.75 H13.75 M10.25 17.75 H6.25 V13.75"/>`
 };
 
 export const deshacer = svg(PIEZAS.deshacer);
@@ -156,6 +162,7 @@ export const quitarTramo = svg(PIEZAS.quitarTramo);
 export const limpiar = svg(PIEZAS.limpiar);
 export const onda = svg(PIEZAS.onda);
 export const mano = svg(PIEZAS.mano);
+export const encajar = svg(PIEZAS.encajar, 13);
 export const lapices = {
     libre: svg(PIEZAS.libre),
     flecha: svg(PIEZAS.flecha),

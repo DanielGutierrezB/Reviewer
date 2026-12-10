@@ -149,6 +149,21 @@ const DEFAULTS = {
     },
     /** El fondo detrás del video: uno de `FONDOS`. */
     visor: { fondo: 'negro' },
+    /**
+     * Las dos teclas que el editor puede cambiar, como texto normalizado.
+     *
+     * Por qué estas dos y no las demás está en `src/js/atajos.js`, que es
+     * donde se usan: el resto de los atajos de la app son fijos y tienen una
+     * tecla obvia, y estas dos no. `''` quiere decir «sin tecla», que es una
+     * elección válida: el que no quiera oscurecer con el teclado la borra.
+     *
+     * Acá solo se comprueba la FORMA —modificadores conocidos y una tecla—, no
+     * que la tecla esté libre. La tabla de ocupadas vive en la ventana, que es
+     * la que puede avisar en el momento de elegir, y duplicarla acá sería
+     * mantener dos listas para que el motor pudiera rechazar en silencio algo
+     * que el editor ya eligió a sabiendas.
+     */
+    atajos: { cine: 'f', foco: 'alt+l' },
     pantalla: {
         /**
          * A qué pantalla se mandó el render la última vez, por NOMBRE.
@@ -215,6 +230,27 @@ function texto(valor, porDefecto) {
  * pidió— en vez de volver al ancho de fábrica, que es lo que una clave sin
  * valor quiere decir.
  */
+/**
+ * Un atajo guardado, comprobado de forma. `''` es válido: es «sin tecla».
+ *
+ * Lo que puede llegar acá es un `ajustes.json` escrito a mano, así que lo que
+ * se cuida es que la ventana no tenga que desconfiar de lo que lee: o es un
+ * descriptor con la forma que `src/js/atajos.js` sabe comparar, o es el de
+ * fábrica. Una cadena rara no se arregla ni se recorta —`"Ctrl-Alt-F"` no es
+ * medio atajo, es ninguno— porque un atajo a medias es el que no anda y nadie
+ * sabe por qué.
+ *
+ * `undefined` vuelve al de fábrica y `''` se respeta: la diferencia es la que
+ * separa «no se eligió nunca» de «se eligió no tener tecla».
+ */
+function atajo(valor, porDefecto) {
+    if (valor === '') return '';
+    if (typeof valor !== 'string') return porDefecto;
+    return /^(?:(?:meta|ctrl|alt|shift)\+)*(?:[a-z0-9]|f(?:[1-9]|1[0-2]))$/.test(valor)
+        ? valor
+        : porDefecto;
+}
+
 function ancho(cual, valor) {
     const limites = ANCHOS[cual];
     const n = typeof valor === 'number' ? Math.round(valor) : NaN;
@@ -230,6 +266,7 @@ function sanear(crudo) {
     const taller = (crudo && crudo.taller) || {};
     const pantalla = (crudo && crudo.pantalla) || {};
     const paneles = (crudo && crudo.paneles) || {};
+    const atajos = (crudo && crudo.atajos) || {};
     const recientes = (crudo && Array.isArray(crudo.carpetasRecientes) ? crudo.carpetasRecientes : [])
         .filter(d => typeof d === 'string' && d);
 
@@ -296,6 +333,10 @@ function sanear(crudo) {
         },
         visor: {
             fondo: FONDOS.includes(crudo && crudo.visor && crudo.visor.fondo) ? crudo.visor.fondo : 'negro'
+        },
+        atajos: {
+            cine: atajo(atajos.cine, DEFAULTS.atajos.cine),
+            foco: atajo(atajos.foco, DEFAULTS.atajos.foco)
         },
         paneles: {
             // `!== false` por lo mismo que `alArrancar`: un `ajustes.json`
