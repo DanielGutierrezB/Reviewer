@@ -50,6 +50,13 @@
  * aislado y no se nota hasta que la clase está publicada. `alignToOriginal`
  * hace lo contrario y por eso existe.
  *
+ * **La cadena recibe la voz al nivel de un micrófono, como en Premiere.** El
+ * render de Claude trae la voz ya masterizada, 19 dB más fuerte que la del
+ * micrófono, y la fusión de la cadena toma los graves del original al nivel
+ * que llegue: sin bajarlo, el master sale 7 a 10 dB más cargado abajo que el
+ * del panel. Las medidas y los umbrales están en `engine/audio-entrada.js`,
+ * que también avisa —antes de subir nada— si la clase trae música.
+ *
  * **Nada se publica sin pasar el control.** Si el masterizado no usó la voz de
  * Adobe, si el audio quedó corrido o si el volumen no es el del preset, la
  * clase queda en error con el motivo y el render no se toca.
@@ -78,6 +85,7 @@ const binPaths = require('../engine/audiopro/bin-paths');
 const phonos = require('../engine/audiopro/enhance/phonos');
 const pipeline = require('../engine/audiopro/pipeline');
 const presets = require('../engine/audiopro/presets');
+const entrada = require('../engine/audio-entrada');
 const lotes = require('../engine/audio-lote');
 const onda = require('../engine/onda');
 const proceso = require('../engine/audio-proceso');
@@ -466,7 +474,8 @@ function avisarLote() {
             etapa: c.etapa,
             pct: c.pct,
             error: c.error,
-            notas: c.notas || []
+            notas: c.notas || [],
+            avisos: c.avisos || []
         }))
     });
 }
@@ -515,7 +524,7 @@ async function procesarClase(esteLote, clase) {
     const avanzar = fraccion => ponerAvance(clase, fraccion);
 
     const hacer = {
-        async extraer({ rutas, estado }) {
+        async extraer({ rutas, estado, guardar }) {
             if (!fs.existsSync(rutas.vozOriginal)) {
                 // La ficha ya dijo que el render es el original; la marca de
                 // adentro del archivo lo confirma aunque el `estado.json` se
@@ -531,6 +540,16 @@ async function procesarClase(esteLote, clase) {
             }
             await aTemporal(rutas.original, tmp => proceso.comandos.extraer(rutas.vozOriginal, tmp),
                 { timeout: 30 * 60 * 1000, duration: clase.duracion, onProgress: avanzar });
+
+            // Antes de Adobe, que es lo que cuesta: una clase con música se
+            // frena una vez, y volver a apretar «Procesar» es seguir sabiendo.
+            const yaAvisada = Boolean(estado.entrada && estado.entrada.musica);
+            estado.entrada = await entrada.revisar(rutas.original, runFfmpeg);
+            puente.anotar('audio.entrada', { archivo: clase.archivo, ...estado.entrada });
+            if (estado.entrada.musica && !yaAvisada) {
+                guardar();
+                throw new Error(entrada.FRENO_POR_MUSICA);
+            }
         },
         async adobe({ rutas, estado, guardar }) {
             const listo = await alistarUnaVez();
@@ -573,12 +592,24 @@ async function procesarClase(esteLote, clase) {
             if (r.note) clase.notas = [...(clase.notas || []), r.note];
         },
         async masterizar({ rutas, estado }) {
-            const r = await masterizar(rutas, pct => avanzar(pct / 100));
+            // Las clases sacadas antes de que existiera la medida no la tienen:
+            // reprocesarlas empieza acá y no en la extracción.
+            if (!estado.entrada) estado.entrada = await entrada.revisar(rutas.original, runFfmpeg);
+            clase.avisos = entrada.avisos(estado.entrada);
+            const original = await entrada.nivelar(rutas.original, estado.entrada, runFfmpeg);
+            let r;
+            try {
+                r = await masterizar({ ...rutas, original }, pct => avanzar(pct / 100));
+            } finally {
+                if (original !== rutas.original) fs.rmSync(path.dirname(original), { recursive: true, force: true });
+            }
             if (r.notas.length) clase.notas = [...(clase.notas || []), ...r.notas];
             estado.modo = r.mode;
             fs.writeFileSync(rutas.reporte, JSON.stringify({
                 modo: r.mode,
                 verify: r.verify,
+                entrada: estado.entrada,
+                avisos: clase.avisos,
                 notas: clase.notas || [],
                 preset: presets.DEFAULT_PRESET,
                 ffmpeg: binPaths.verificar().version,

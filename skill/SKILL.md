@@ -247,7 +247,7 @@ un `V2/_x/` que no existe deja el render terminado y aprobado sin entregar.
 No dejes entregas de prueba dentro de la carpeta de renders: Reviewer las
 muestra como clases.
 
-## 7. Un render con la voz ya terminada
+## 7. Audio Pro: la voz la termina Reviewer
 
 Cuando una clase queda aprobada, el editor puede pasar su audio por Audio Pro
 —Adobe Podcast más el masterizado— desde Reviewer. **El resultado reemplaza
@@ -262,8 +262,47 @@ Render/
         └── estado.json
 ```
 
-O sea que **el render que te pasan puede traer la voz ya terminada**. Para
-saberlo, mirá `.audiopro/<el nombre del render en minúsculas y con
+### Una clase que va a pasar por Audio Pro: la voz cruda
+
+Audio Pro hace todo lo que hace `voz_procesar.py` —pasa-altos, EQ, compresor,
+presencia, agudos, loudnorm y limitador— y además lo único que vos no podés
+hacer: Adobe le saca el ruido y la reverberación a la voz. Como Adobe
+reconstruye la voz entera, tu masterizado no llega al resultado: se pierde, y
+encima estorba. En una clase que va a pasar por Audio Pro, la voz se entrega
+como salió del micrófono:
+
+- **Sin `voz_procesar.py`** ni ningún otro proceso: ni EQ, ni compresor, ni
+  de-esser, ni loudnorm, ni limitador.
+- **Sin subirle el volumen.** La voz va al nivel del micrófono: en el curso de
+  Gemini, entre −33 y −38 LUFS medida en mono. En la revisión suena baja, y
+  está bien: Audio Pro la deja en −16.
+- **Sin música ni efectos.** Adobe borra todo lo que no sea voz.
+- Lo tuyo sigue igual: el corte, las piezas, los fundidos cortos entre piezas
+  y el largo exacto contra la imagen.
+
+Por qué importa el nivel y no solo el proceso: a Adobe le da lo mismo cómo le
+llega la voz, siempre la devuelve parecida y a −20,7 LUFS. Pero la cadena toma
+los graves —todo lo que está debajo de 200 Hz— de la voz que entregaste, tal
+como llegan, y los suma a lo de Adobe. Con la voz del micrófono esos graves
+quedan 18 dB por debajo y el master suena como el del panel de Premiere, que
+es la referencia del editor. Con la voz masterizada a −16 llegan casi a la par
+y el master sale 7 a 10 dB más cargado abajo. Se midió así en la Clase 03 del
+curso de Gemini, mandando el mismo tramo a Adobe con y sin `voz_procesar`.
+
+Reviewer mide cada clase antes de subirla. Si la voz llega por encima de
+−30 LUFS en mono, la baja al nivel del micrófono y avisa que vino
+masterizada; si trae música de fondo en casi toda la clase, frena antes de
+gastar créditos. Son redes, no el camino: aun bajada, a la voz masterizada se
+le nota tu cadena —1 a 3 dB menos de graves, 1 a 2 más de agudos que la del
+micrófono—, y la música de apertura y cierre no la detecta.
+
+Si no sabés si una clase va a pasar por Audio Pro, preguntale al editor antes
+de renderizar. Una clase que no pasa sigue llevando tu masterizado de siempre.
+
+### Un render que ya trae la voz terminada
+
+**El render que te pasan puede traer la voz ya terminada.** Para saberlo,
+mirá `.audiopro/<el nombre del render en minúsculas y con
 guiones>/estado.json`: si tiene un `hecho` y su `bytes` es el tamaño del
 render que hay hoy en la carpeta, la voz de ese render está terminada. Si no
 está, o el tamaño no coincide, no lo está. Ante la duda, preguntale al editor.
@@ -287,9 +326,8 @@ Si la trae, cuatro reglas:
   mensaje que esa versión ya lleva la voz terminada debajo de la música: Adobe
   borra todo lo que no sea voz, y procesarla de nuevo se llevaría la música.
 
-Por eso también sirve pedir una clase **sin música ni efectos**: una clase con
-música procesada sale sin ella. El orden que funciona es: clase sin efectos →
-el editor la procesa → vos le ponés la música sobre esa voz.
+El orden que funciona es: clase con la voz cruda y sin música ni efectos → el
+editor la procesa → vos le ponés la música sobre esa voz terminada.
 
 ## 8. Lo que no se toca
 
@@ -312,4 +350,5 @@ el editor la procesa → vos le ponés la música sobre esa voz.
 4. Marcá `[x]` solo lo hecho, sin tocar el código ni el renglón.
 5. Entregá con el sufijo de versión siguiente y archivá la anterior con su carpeta.
 6. Si el Mac renderiza, mirá `macworker.alive`; los errores van al log como `<trabajo> ERROR <motivo>`.
-7. Si el render trae la voz terminada, usala tal cual y sumale solo música y efectos; si rehacés el corte, decilo: hay que volver a procesarla.
+7. Si la clase va a pasar por Audio Pro, entregala con la voz del micrófono tal cual: sin `voz_procesar.py`, sin ganancia y sin música.
+8. Si el render trae la voz terminada, usala tal cual y sumale solo música y efectos; si rehacés el corte, decilo: hay que volver a procesarla.

@@ -356,6 +356,7 @@ kbd {
 .audio-paso.es-listo { color: var(--ok); }
 .audio-paso.es-error { color: var(--err); }
 .audio-paso.es-sin-sesion, .audio-paso.es-sin-creditos { color: var(--warn); }
+.audio-paso.es-listo.con-aviso { color: var(--warn); }
 /* Las que están andando, más claras que las que esperan turno: con varias a
    la vez, es lo primero que se busca en la lista. */
 .audio-paso.es-extraer, .audio-paso.es-adobe, .audio-paso.es-alinear,

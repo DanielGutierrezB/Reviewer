@@ -15,6 +15,7 @@ const fs = require('fs');
 
 const skill = require('../engine/skill');
 const adjuntos = require('../engine/adjuntos');
+const entrada = require('../engine/audio-entrada');
 const workspace = require('../engine/workspace');
 const entrega = require('../engine/entrega');
 const taller = require('../engine/taller');
@@ -82,6 +83,14 @@ module.exports = function (t) {
         t.ok(texto.includes(`${workspace.AUDIO_TRABAJO_DIR}/`), `nombra ${workspace.AUDIO_TRABAJO_DIR}/`);
         t.ok(texto.includes(`${workspace.slug('Clase 03 - Gmail v4.mp4')}/`), 'con la carpeta de trabajo como la arma el código');
         t.ok(!/Audio process/i.test(texto), 'y nada de la carpeta vieja');
+    });
+
+    t.test('le pide la voz cruda para Audio Pro, con el umbral que mide Reviewer', () => {
+        // Si el código mueve el umbral y el skill no, Claude entrega una voz
+        // que cree cruda y Reviewer la trata como masterizada, o al revés.
+        const texto = skill.plantilla();
+        t.ok(texto.includes('voz_procesar.py'), 'nombra el masterizado que tiene que dejar de hacer');
+        t.ok(texto.includes(`−${Math.abs(entrada.TECHO_DEL_MICROFONO)} LUFS`), 'y el techo con el que Reviewer la juzga');
     });
 
     t.test('y las del taller, que Reviewer lee del disco', () => {

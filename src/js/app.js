@@ -412,8 +412,12 @@ function casillaDeAudio(clase) {
     caja.className = 'clase-audio';
 
     if (paso) {
-        const texto = paso.etapa === 'error' ? paso.error : (ETAPAS_AUDIO[paso.etapa] || paso.etapa);
-        caja.innerHTML = `<span class="audio-paso es-${escapar(paso.etapa)}" title="${escapar(texto || '')}">`
+        // Lo que se avisa de la entrada —voz masterizada, música— no frena
+        // la clase, pero tiene que verse sin ir a buscarlo: el renglón se
+        // pone ámbar y el aviso queda en el mismo cartel que un error.
+        const avisos = paso.etapa === 'error' ? [] : (paso.avisos || []);
+        const texto = paso.etapa === 'error' ? paso.error : [ETAPAS_AUDIO[paso.etapa] || paso.etapa, ...avisos].join('\n\n');
+        caja.innerHTML = `<span class="audio-paso es-${escapar(paso.etapa)}${avisos.length ? ' con-aviso' : ''}" title="${escapar(texto || '')}">`
             + `${escapar(ETAPAS_AUDIO[paso.etapa] || paso.etapa)}</span>`;
         return caja;
     }
