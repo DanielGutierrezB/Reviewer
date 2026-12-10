@@ -220,13 +220,30 @@ export function activo() {
     return estado.activo;
 }
 
+/**
+ * Rehace la pizarra al tamaño que tiene ahora en pantalla. Lo pide el encuadre
+ * al acercar: sin esto el trazo se dibujaría a la resolución de la imagen
+ * encajada y se vería borroso justo cuando uno se acercó para ver mejor.
+ */
+export function reajustar() {
+    if (estado.activo) ajustar();
+}
+
+/**
+ * El lado más largo que se le da a la pizarra. Acercada a 8× sobre una pantalla
+ * Retina mediría más de 20 000 px, que es más de lo que Chromium deja reservar
+ * para un canvas, y el trazo dejaría de verse sin ningún error.
+ */
+const LADO_MAXIMO = 8192;
+
 /** El canvas, a los píxeles que de verdad ocupa en pantalla. */
 function ajustar() {
     const c = lienzo();
     const caja = c.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
-    const w = Math.max(1, Math.round(caja.width * dpr));
-    const h = Math.max(1, Math.round(caja.height * dpr));
+    const tope = Math.min(1, LADO_MAXIMO / Math.max(1, caja.width * dpr, caja.height * dpr));
+    const w = Math.max(1, Math.round(caja.width * dpr * tope));
+    const h = Math.max(1, Math.round(caja.height * dpr * tope));
     if (c.width !== w || c.height !== h) {
         c.width = w;
         c.height = h;

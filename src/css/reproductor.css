@@ -102,7 +102,20 @@
     max-width: 100%;
     max-height: 100%;
     line-height: 0;
+    overflow: hidden;
 }
+/* El encuadre (ver `encuadre.js`): las cuatro capas de la imagen se acercan y
+   se mueven juntas, con la misma transformación y desde la misma esquina, así
+   que lo que se dibuja sigue cayendo sobre lo que se ve. El cartel de
+   velocidad queda afuera a propósito: es un aviso, no parte del cuadro. */
+.lienzo > video,
+.lienzo > canvas,
+.lienzo > .dibujo-visto {
+    transform: var(--encuadre, none);
+    transform-origin: 0 0;
+}
+.escenario.con-mano, .escenario.con-mano .lienzo canvas, .escenario.con-mano video { cursor: grab; }
+.escenario.arrastrando, .escenario.arrastrando .lienzo canvas, .escenario.arrastrando video { cursor: grabbing; }
 .lienzo video {
     display: block;
     max-width: 100%;

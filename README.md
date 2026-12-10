@@ -476,12 +476,25 @@ La copia va al caché de la app —`~/Library/Caches/Reviewer`— y **nunca** al
 del render: la carpeta del editor es lo que esta app promete no ensuciar. Los
 cuadros que se le mandan a Claude salen siempre del original.
 
+**Acercarse al video, como en After Effects.** Para dibujar donde el cuadro
+entero no deja: una letra de un menú, un ícono de una captura. Pellizcar el
+trackpad o ⌥ + rueda acerca hacia donde está el puntero, hasta 8×; dos dedos
+mueven la imagen; la mano (H, o mantener el espacio y arrastrar, o el botón del
+medio del mouse) la arrastra; **⌘F** vuelve a encajarla. El video, la pizarra y
+el dibujo de un comentario reciben la misma transformación y cada punto se
+calcula contra el rectángulo real de la pizarra en pantalla, así que un trazo
+hecho acercado queda en las coordenadas del cuadro y se ve igual al encajar.
+Con la imagen encajada el espacio sigue siendo play al apretar; acercada, un
+toque suelto es play al soltar, porque al apretar todavía no se sabe si viene
+un arrastre.
+
 **La forma de onda, bajo el video.** Para ver lo que el oído confirma tarde:
 una palabra cortada en el borde de un corte, dos voces pisándose, un golpe que
 satura. El cuerpo es el RMS —lo que dura una palabra— y detrás, más tenue, el
 pico; lo que satura se marca en rojo arriba y abajo. Sin zoom muestra la clase
 entera, alineada con la línea de tiempo. **⌥ + rueda**, o pellizcar con dos
-dedos en el trackpad, acerca y aleja sin
+dedos en el trackpad, acerca y aleja —y dos dedos hacia los lados recorren el
+audio— sin
 escalones, hasta donde un balde todavía se ve como onda; con zoom el cabezal
 queda quieto en el centro y la onda corre debajo, que es como se mira un corte
 de cerca mientras suena. **⇧Z** alterna entre la clase entera y el último zoom.

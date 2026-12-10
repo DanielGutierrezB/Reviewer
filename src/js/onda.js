@@ -78,6 +78,7 @@ const sesion = {
     congelada: null,
     arrastre: null,
     seleccion: null,
+    anclaje: 0,
     cuadro: 0,
     ultimo: null,
     colores: null
@@ -424,10 +425,25 @@ export function wire() {
     // distancia que le sirve para lo que busca. El pellizco Chromium lo manda
     // como una rueda con `ctrlKey`, aunque nadie haya tocado Ctrl.
     c.addEventListener('wheel', e => {
-        if (!sesion.datos || !(e.altKey || e.ctrlKey)) return;
+        if (!sesion.datos) return;
+        if (e.altKey || e.ctrlKey) {
+            e.preventDefault();
+            const actual = sesion.ancho || duracion();
+            ponerAncho(actual * Math.exp(e.deltaY * (e.ctrlKey ? PINZA : RUEDA)));
+            return;
+        }
+        // Dos dedos hacia los lados recorren el audio: el cabezal sigue quieto
+        // en el centro y lo que corre es el tiempo, a la misma velocidad que el
+        // dedo. Se ancla al cuadro cuando el gesto termina; anclar en cada paso
+        // haría que el cabezal tironee.
+        if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
         e.preventDefault();
-        const actual = sesion.ancho || duracion();
-        ponerAncho(actual * Math.exp(e.deltaY * (e.ctrlKey ? PINZA : RUEDA)));
+        const { desde, hasta } = ventana(reproductor.tiempo());
+        const segundosPorPixel = (hasta - desde) / (c.clientWidth || 1);
+        reproductor.pausar();
+        reproductor.irA(reproductor.tiempo() + e.deltaX * segundosPorPixel, true);
+        clearTimeout(sesion.anclaje);
+        sesion.anclaje = setTimeout(() => reproductor.irA(reproductor.tiempo()), 160);
     }, { passive: false });
 
     c.addEventListener('pointerdown', e => {

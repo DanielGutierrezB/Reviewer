@@ -185,7 +185,7 @@
                  cabezal, que queda quieto en el centro. -->
             <div class="onda" id="onda" hidden>
                 <canvas id="onda-lienzo" class="onda-lienzo"
-                        title="Clic: llevar el cabezal ahí. Arrastrar: elegir un tramo para comentar. ⌥ + rueda, o pellizcar el trackpad: acercar y alejar. ⇧Z: todo o el último zoom."></canvas>
+                        title="Clic: llevar el cabezal ahí. Arrastrar: elegir un tramo para comentar. ⌥ + rueda, o pellizcar el trackpad: acercar y alejar. Dos dedos a los lados: recorrer. ⇧Z: todo o el último zoom."></canvas>
                 <p class="onda-aviso" id="onda-aviso" hidden></p>
             </div>
 
@@ -197,6 +197,8 @@
                  reproducir. -->
             <div class="herramientas" id="herramientas">
                 <div class="grupo-dibujo" id="grupo-dibujo" hidden>
+                    <button type="button" class="lapiz" id="btn-mano"
+                            title="Mano (H): arrastrar para moverse por la imagen acercada. También: mantener el espacio y arrastrar. Pellizcar o ⌥ + rueda acerca; ⌘F vuelve a encajar."></button>
                     <div class="lapices" id="lapices"></div>
                     <div class="colores" id="colores"></div>
                     <button class="icono icono-dibujo" id="btn-limpiar" title="Borrar todo el dibujo"></button>

@@ -30,6 +30,7 @@ import * as vistas from './vistas.js';
 import * as bordes from './bordes.js';
 import * as dependencias from './dependencias.js';
 import * as onda from './onda.js';
+import * as encuadre from './encuadre.js';
 
 // ─── La carpeta ───────────────────────────────────────────────
 
@@ -486,6 +487,7 @@ async function elegirVersion(version) {
     estado.mirado = null;
     dibujo.activar(false);
     onda.cerrar();
+    encuadre.encajar();
     await redactor.cerrar();
     // El historial es de una versión sola: un ⌘Z que cruzara de render
     // resucitaría un comentario adentro de otro archivo.
@@ -757,6 +759,9 @@ function wire() {
 
     reproductor.wire();
     onda.wire();
+    $('#btn-mano').innerHTML = iconos.mano;
+    encuadre.al.cambio = dibujo.reajustar;
+    encuadre.wire();
     // El tramo arrastrado sobre la onda es lo mismo que Entrada y Salida: si
     // hay un comentario abierto pasa a ser el suyo, y si no queda marcado para
     // el próximo «Comentar».
@@ -861,7 +866,11 @@ function wire() {
     // Elegir herramienta o color no cambia ningún trazo, pero sí cambia con qué
     // va a salir el próximo del Pencil: la paleta del iPad tiene que enterarse,
     // o muestra una forma y dibuja otra.
-    dibujo.al.eleccion = () => pantalla.mandarTrazos();
+    // Elegir un lápiz o un color es querer dibujar: la mano se suelta sola.
+    dibujo.al.eleccion = () => {
+        encuadre.alternarMano(false);
+        pantalla.mandarTrazos();
+    };
 
     $('#btn-deshacer-todo').innerHTML = iconos.deshacer;
     $('#btn-rehacer-todo').innerHTML = iconos.rehacer;
@@ -910,6 +919,12 @@ function wire() {
         // A diferencia del ⌘Z de más arriba, estos dos sí corren con el cursor
         // adentro de un campo de texto; el porqué está en `paneles.teclas`.
         if (paneles.teclas(e)) {
+            e.preventDefault();
+            return;
+        }
+        // ⌘F encaja el video, H es la mano y el espacio mantenido arrastra la
+        // imagen acercada. Antes del reproductor, que se quedaría con el espacio.
+        if (encuadre.teclas(e)) {
             e.preventDefault();
             return;
         }
