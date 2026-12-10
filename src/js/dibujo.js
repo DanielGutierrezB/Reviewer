@@ -64,6 +64,17 @@ export function hayTrazos() {
     return estado.trazos.length > 0;
 }
 
+/**
+ * Cambiaron los trazos: se avisa, y se escribe `data-trazos` en el `<body>`.
+ * A pantalla completa, `cine.css` deja la barra y la paleta puestas mientras
+ * haya algo dibujado. Todo lo que toca `estado.trazos` termina acá, así que el
+ * atributo no puede quedar diciendo algo que la pizarra ya no tiene.
+ */
+function cambiaron() {
+    document.body.toggleAttribute('data-trazos', hayTrazos());
+    al.cambio();
+}
+
 export function cuantos() {
     return estado.trazos.length;
 }
@@ -148,7 +159,7 @@ export function agregarTrazo(trazo) {
     estado.deshechos = [];
     repintar();
     if (primero) al.primerTrazo();
-    al.cambio();
+    cambiaron();
 }
 
 /**
@@ -163,7 +174,7 @@ export function cargar(lista) {
     estado.deshechos = [];
     estado.enCurso = null;
     repintar();
-    al.cambio();
+    cambiaron();
 }
 
 export function limpiar() {
@@ -171,7 +182,7 @@ export function limpiar() {
     estado.deshechos = [];
     estado.enCurso = null;
     repintar();
-    al.cambio();
+    cambiaron();
 }
 
 /**
@@ -186,7 +197,7 @@ export function deshacer() {
     if (!estado.trazos.length) return false;
     estado.deshechos.push(estado.trazos.pop());
     repintar();
-    al.cambio();
+    cambiaron();
     return true;
 }
 
@@ -194,7 +205,7 @@ export function rehacer() {
     if (!estado.deshechos.length) return false;
     estado.trazos.push(estado.deshechos.pop());
     repintar();
-    al.cambio();
+    cambiaron();
     return true;
 }
 
@@ -416,7 +427,7 @@ export function wire() {
         estado.deshechos = [];
         repintar();
         if (primero) al.primerTrazo();
-        al.cambio();
+        cambiaron();
     };
     c.addEventListener('pointerup', soltar);
     c.addEventListener('pointercancel', soltar);

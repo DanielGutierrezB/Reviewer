@@ -63,6 +63,7 @@ module.exports = async function (t) {
         t.eq(atajos.bonito('f'), 'F');
         t.eq(atajos.bonito('shift+l'), '⇧L');
         t.eq(atajos.bonito('meta+alt+f'), '⌘⌥F');
+        t.eq(atajos.bonito('meta+f11'), '⌘F11');
         t.eq(atajos.bonito(''), 'ninguna');
     });
 
@@ -74,6 +75,31 @@ module.exports = async function (t) {
         t.ok(atajos.quienUsa('shift+l'), '⇧L sigue siendo el shuttle');
         t.eq(atajos.quienUsa('g'), null);
         t.eq(atajos.quienUsa(''), null);
+    });
+
+    t.test('deshacer y rehacer están ocupados con ⌘ y con ⌃', () => {
+        // `app.js` los atiende con `metaKey || ctrlKey`: con solo la versión de
+        // ⌘ en la tabla, Ajustes dejaba grabar ⌃Z sin avisar.
+        t.ok(atajos.quienUsa('meta+z'));
+        t.ok(atajos.quienUsa('meta+shift+z'));
+        t.ok(atajos.quienUsa('ctrl+z'), '⌃Z deshace');
+        t.ok(atajos.quienUsa('ctrl+shift+z'), '⌃⇧Z rehace');
+    });
+
+    t.test('avisa con las teclas del menú que Electron pone por defecto', () => {
+        // `main.js` no define menú, así que corre el de Electron: grabar ⌘R
+        // para pantalla completa es grabar «recargar la ventana».
+        for (const desc of ['meta+r', 'meta+w', 'meta+h', 'meta+m', 'meta+q', 'meta+ctrl+f']) {
+            t.ok(atajos.quienUsa(desc), `${desc} es del menú`);
+        }
+    });
+
+    t.test('antes de leer los ajustes, cada acción tiene su tecla de fábrica', () => {
+        // El valor inicial sale de `ACCIONES` y no de una copia a mano: la
+        // copia decía `shift+l` para las luces, que es justo la que no sirve.
+        for (const accion of atajos.ACCIONES) {
+            t.eq(atajos.leer(accion.clave), accion.porDefecto);
+        }
     });
 
     t.test('también avisa si la tecla es la de la otra acción', () => {

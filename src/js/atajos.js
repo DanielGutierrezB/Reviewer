@@ -33,13 +33,23 @@
  * eso el aviso es un aviso y no una prohibición: si alguien agrega un atajo fijo
  * y se olvida de anotarlo acá, lo peor que pasa es que Ajustes deje elegir una
  * tecla que ya hace otra cosa, y no que la app se niegue a arrancar.
+ *
+ * **Y se quedó vieja, que es la prueba de que es frágil.** Le faltaban `⌃Z` y
+ * `⌃⇧Z` —el deshacer de `app.js` acepta `⌘` y `⌃`— y todo el menú que Electron
+ * le pone a la app por defecto, con el que Ajustes dejaba grabar «pantalla
+ * completa = ⌘R» sin avisar que eso recarga la ventana. La salida de fondo no
+ * es otra tabla sino que no haya tabla: un solo despachador donde cada módulo
+ * declare sus teclas —qué combinación, qué hace, si corre adentro de un campo—
+ * y del que salgan a la vez el `keydown` y la lista de ocupadas; y para el menú
+ * del sistema, un `Menu.setApplicationMenu` propio en `main.js` con los
+ * aceleradores escritos en un lugar que esto pueda leer. Hasta entonces, el
+ * que agregue un atajo fijo lo anota acá.
  */
 
 import { $, enCampoDeTexto } from './chrome.js';
 import { estado } from './estado.js';
-
-/** Quién hace el trabajo de cada atajo. Lo pone `app.js`. */
-export const al = { cine: () => {}, foco: () => {} };
+import * as cine from './cine.js';
+import * as foco from './foco.js';
 
 /** Las dos acciones que se pueden reasignar, con su tecla de fábrica. */
 export const ACCIONES = [
@@ -57,13 +67,12 @@ export const ACCIONES = [
     }
 ];
 
-/**
- * Las teclas que ya hacen algo, y qué.
- *
- * Solo las que se pueden llegar a elegir desde Ajustes: las flechas, el espacio
- * y Escape no entran porque `normalizar` no los acepta, así que no hay manera
- * de pedirlos.
- */
+/** Lo que hace cada acción cuando llega su tecla. */
+const HACE = {
+    cine: () => cine.alternar(),
+    foco: () => foco.alternar()
+};
+
 /**
  * Las letras del reproductor, que se llevan también su versión con Shift.
  *
@@ -83,6 +92,16 @@ const DEL_REPRODUCTOR = {
     c: 'comentar'
 };
 
+/**
+ * Las teclas que ya hacen algo, y qué.
+ *
+ * Solo las que se pueden llegar a elegir desde Ajustes: las flechas, el espacio
+ * y Escape no entran porque `normalizar` no los acepta, así que no hay manera
+ * de pedirlos.
+ *
+ * Deshacer y rehacer van con `⌘` y con `⌃` porque `app.js` los atiende con
+ * cualquiera de los dos (`metaKey || ctrlKey`).
+ */
 const TOMADOS = {
     h: 'la mano para mover el video',
     'shift+z': 'el zoom de la forma de onda',
@@ -92,8 +111,40 @@ const TOMADOS = {
     'meta+b': 'esconder la forma de onda',
     'meta+f': 'encajar el video',
     'meta+z': 'deshacer',
-    'meta+shift+z': 'rehacer'
+    'meta+shift+z': 'rehacer',
+    'ctrl+z': 'deshacer',
+    'ctrl+shift+z': 'rehacer'
 };
+
+/**
+ * El menú que Electron le pone a la app cuando nadie define uno, y acá nadie lo
+ * define: `main.js` no llama a `Menu.setApplicationMenu`.
+ *
+ * Elegir una de estas es jugarse a quién atiende la tecla, si el menú o la
+ * ventana, y casi todas hacen algo que no se quiere de rebote: `⌘R` recarga la
+ * ventana y se lleva el comentario a medio escribir, `⌘W` la cierra, `⌘Q`
+ * cierra la app, `⌘H` y `⌘M` la sacan de la pantalla. Eso no se descubre
+ * probando la tecla: se descubre perdiendo algo. `⌃⌘F` es la pantalla completa
+ * del sistema, que con la de acá serían dos cosas peleándose por lo mismo. Las
+ * de edición —`⌘A`, `⌘C`, `⌘V`, `⌘X`— son las de cualquier campo de texto.
+ */
+const DEL_MENU = {
+    'meta+r': 'recargar la ventana (menú de la app)',
+    'meta+shift+r': 'recargar la ventana (menú de la app)',
+    'meta+w': 'cerrar la ventana (menú de la app)',
+    'meta+q': 'salir de la app (menú de la app)',
+    'meta+h': 'ocultar la app (menú de la app)',
+    'meta+alt+h': 'ocultar las otras apps (menú de la app)',
+    'meta+m': 'minimizar la ventana (menú de la app)',
+    'meta+ctrl+f': 'la pantalla completa del sistema (menú de la app)',
+    'meta+alt+i': 'abrir las herramientas de desarrollo (menú de la app)',
+    'meta+0': 'volver al tamaño real (menú de la app)',
+    'meta+a': 'seleccionar todo',
+    'meta+c': 'copiar',
+    'meta+v': 'pegar',
+    'meta+x': 'cortar'
+};
+Object.assign(TOMADOS, DEL_MENU);
 
 for (const [tecla, que] of Object.entries(DEL_REPRODUCTOR)) {
     TOMADOS[tecla] = que;
@@ -105,8 +156,11 @@ const MODIFICADORES = ['meta', 'ctrl', 'alt', 'shift'];
 
 const SIGNO = { meta: '⌘', ctrl: '⌃', alt: '⌥', shift: '⇧' };
 
-/** Lo que `sesion` tiene ahora. Arranca de `ajustes.json`. */
-const sesion = { cine: 'f', foco: 'shift+l' };
+/**
+ * La tecla de cada acción. Arranca con la de fábrica de `ACCIONES` —escrita
+ * una sola vez, ahí— y `wire` la pisa con la de `ajustes.json`.
+ */
+const sesion = Object.fromEntries(ACCIONES.map(a => [a.clave, a.porDefecto]));
 
 /**
  * Un evento de teclado, vuelto texto normalizado. `''` si no sirve de atajo.
@@ -145,7 +199,7 @@ export function bonito(desc) {
     const tecla = partes.pop() || '';
     if (!tecla) return 'ninguna';
     const signos = MODIFICADORES.filter(m => partes.includes(m)).map(m => SIGNO[m]).join('');
-    return signos + (/^f\d+$/.test(tecla) ? tecla.toUpperCase() : tecla.toUpperCase());
+    return signos + tecla.toUpperCase();
 }
 
 /**
@@ -191,7 +245,7 @@ export function teclas(evento) {
     const soloShift = !evento.metaKey && !evento.ctrlKey && !evento.altKey;
     if (soloShift && enCampoDeTexto(evento)) return false;
 
-    al[accion.clave]();
+    HACE[accion.clave]();
     return true;
 }
 
@@ -201,23 +255,6 @@ export function wire() {
         const desc = guardados[accion.clave];
         sesion[accion.clave] = typeof desc === 'string' ? desc : accion.porDefecto;
     }
-}
-
-/**
- * El cartelito de la cabecera del visor que dice cómo salir.
- *
- * Vive acá y no en `cine.js` porque lo que tiene que decir es una tecla que se
- * puede haber cambiado, y la tecla la sabe este módulo.
- */
-export function pistaDeSalida() {
-    const desc = leer('cine');
-    return desc ? `${bonito(desc)} o Escape para volver` : 'Escape para volver';
-}
-
-/** El `title` de un botón, con su tecla al lado si tiene una. */
-export function conTecla(texto, clave) {
-    const desc = leer(clave);
-    return desc ? `${texto} (${bonito(desc)})` : texto;
 }
 
 /** El campo de Ajustes que graba una tecla. Lo usa `ajustes.js`. */

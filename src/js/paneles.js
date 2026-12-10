@@ -41,16 +41,6 @@ import { $ } from './chrome.js';
 import { estado } from './estado.js';
 
 /**
- * Quién escucha. Lo pone `app.js`.
- *
- * `redactorAbierto` lo contesta `redactor.js`, que es el que lleva la cuenta.
- * Se pregunta en vez de importarlo para no armar un ciclo: `redactor.js` ya
- * importa a este módulo, porque abrir un comentario es lo que decide dónde
- * tiene que estar la caja de texto.
- */
-export const al = { redactorAbierto: () => false, enCine: () => false, ubicado: () => {} };
-
-/**
  * Hasta dónde se deja estirar cada columna, en píxeles.
  *
  * **Es una copia de la tabla de `engine/ajustes.js`, y no se puede evitar.** La
@@ -121,7 +111,7 @@ export function ubicarRedactor() {
     // abajo aunque el editor la tenga abierta. Sin esto, escribir un comentario
     // en pantalla completa pone la caja adentro de una columna invisible: el
     // dictado graba, el texto se guarda, y en la pantalla no pasa nada.
-    const compacto = !sesion.comentarios || al.enCine();
+    const compacto = !sesion.comentarios || estado.cine;
     // Un comentario guardado se edita en su lugar de la lista, donde estaba su
     // tarjeta: abrirlo arriba de todo lo sacaría de entre los que tiene al
     // lado, y en una versión con quince comentarios, de la vista. Uno nuevo va
@@ -135,13 +125,7 @@ export function ubicarRedactor() {
 
     // La franja de abajo solo existe cuando hay algo que redactar: vacía sería
     // una barra que le come alto al video para no decir nada.
-    host.hidden = !(compacto && al.redactorAbierto());
-
-    // Abrir o cerrar el redactor pasa siempre por acá, así que este es el único
-    // sitio desde el que avisar «cambió si hay algo que redactar». A pantalla
-    // completa eso decide si la caja del comentario se queda puesta o se va con
-    // los demás controles a los dos segundos y medio.
-    al.ubicado();
+    host.hidden = !(compacto && estado.redactando);
 }
 
 /**

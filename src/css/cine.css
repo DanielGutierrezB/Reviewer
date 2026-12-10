@@ -1,6 +1,7 @@
 /* ══ Pantalla completa y luces bajas ═══════════════════════════════════
    Las dos maneras de sacar del medio todo lo que no es el cuadro.
-   `cine.js` pone las clases de arriba; `foco.js`, el `data-foco`. */
+   `cine.js` pone `es-cine`; `foco.js`, el `data-foco`, y los motivos de los
+   controles a pantalla completa los escribe cada dueño (ver más abajo). */
 
 /* ── Oscurecer alrededor ─────────────────────────────────────────────
 
@@ -203,13 +204,21 @@ body.es-cine .visor-cabecera {
 }
 
 /* Quién se ve y cuándo. Los motivos están explicados en `cine.js`; acá solo
-   se obedece.
+   se obedece. Cada uno es un atributo del `<body>` que escribe su dueño:
+
+   - `data-despierto`: se movió el mouse hace menos de 2,5 s (`cine.js`);
+   - `data-pausado`: el video está quieto (`reproductor.js`);
+   - `data-trazos`: hay trazos en la pizarra (`dibujo.js`);
+   - `data-redactando`: la caja del comentario está abierta (`redactor.js`).
+
+   Cualquiera de los cuatro trae la barra. La paleta, solo los tres últimos:
+   son estar sobre un cuadro quieto o trabajándolo, y el mouse que se mueve
+   con el video corriendo está buscando el transporte, no el lápiz.
 
    La paleta se apaga con `visibility` y no sacándola: su columna sigue ahí,
    del mismo ancho que la del reloj, y el play no se mueve ni la barra cambia
    de alto cuando entra o sale. */
-body.es-cine.muestra-barra .visor-cabecera,
-body.es-cine.muestra-barra .controles {
+body.es-cine:is([data-despierto], [data-pausado], [data-trazos], [data-redactando]) :is(.visor-cabecera, .controles) {
     opacity: 1;
     pointer-events: auto;
 }
@@ -218,24 +227,26 @@ body.es-cine .mandos > .grupo-dibujo {
     opacity: 0;
     transition: opacity .2s ease, visibility 0s .2s;
 }
-body.es-cine.muestra-dibujo .mandos > .grupo-dibujo {
+body.es-cine:is([data-pausado], [data-trazos], [data-redactando]) .mandos > .grupo-dibujo {
     visibility: visible;
     opacity: 1;
     transition: opacity .2s ease;
 }
-/* El cursor se va con los controles. Con trazos en la pizarra la barra se
-   queda, y el cursor con ella: seguir un dibujo sin verlo es dibujar a ciegas. */
-body.es-cine.sin-cursor,
-body.es-cine.sin-cursor .escenario,
-body.es-cine.sin-cursor video { cursor: none; }
+/* El cursor se va con los controles, que es decir sin ninguno de los cuatro.
+   Con trazos en la pizarra la barra se queda, y el cursor con ella: seguir un
+   dibujo sin verlo es dibujar a ciegas. */
+body.es-cine:not([data-despierto], [data-pausado], [data-trazos], [data-redactando]),
+body.es-cine:not([data-despierto], [data-pausado], [data-trazos], [data-redactando]) :is(.escenario, video) { cursor: none; }
 
-/* La pastilla del zoom, más abajo: a pantalla completa la cabecera flota
-   ENCIMA del escenario y se queda con los clics de los primeros 100 px, así
-   que ahí arriba el botón de encajar se vería y no se podría apretar. */
-body.es-cine .zoom-pastilla { top: 104px; }
+/* La pastilla del zoom, debajo de la cabecera: a pantalla completa la cabecera
+   flota ENCIMA del escenario y se queda con sus clics, así que ahí arriba el
+   botón de encajar se vería y no se podría apretar. `--cine-cabecera` es su
+   alto, que mide `cine.acomodar`; los 78 px son lo que mide hoy con el título
+   y la ficha, para el primer cuadro antes de que llegue la medida. */
+body.es-cine .zoom-pastilla { top: calc(var(--cine-cabecera, 78px) + 4px); }
 /* El cartel del «antes» baja con ella: la cabecera que flota lo taparía justo
    cuando aparece, que es cuando más hace falta leerlo. */
-body.es-cine .antes-cartel { top: 104px; }
+body.es-cine .antes-cartel { top: calc(var(--cine-cabecera, 78px) + 4px); }
 
 /* La caja del comentario, a pantalla completa, va adentro de la barra del
    transporte: `paneles.js` la manda a `#redactor-compacto` porque la columna

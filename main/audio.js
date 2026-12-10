@@ -371,8 +371,7 @@ async function duracionDe(archivo) {
  */
 async function aTemporal(destino, argumentos, opciones) {
     fs.mkdirSync(path.dirname(destino), { recursive: true });
-    const ext = path.extname(destino);
-    const tmp = `${destino.slice(0, destino.length - ext.length)}.tmp-${process.pid}${ext}`;
+    const tmp = proceso.temporal(destino);
     try {
         await runFfmpeg(argumentos(tmp), opciones);
         fs.renameSync(tmp, destino);
@@ -507,12 +506,13 @@ function ponerAvance(clase, fraccion) {
 /**
  * Una clase, de donde haya quedado hasta el final.
  *
- * El recorrido —de qué render es lo guardado, qué etapa sigue, cuándo se
- * publica y cuándo se termina— es `engine/audio-clase.js`, que se prueba sin
- * Electron. Acá está lo que hace cada etapa. Cada una se anota apenas
- * termina: si la app se cierra a mitad, la próxima vez sigue de ahí. La de
- * Adobe guarda además su `trackId`, que es lo que evita volver a subir —y
- * volver a pagar— lo que ya está del otro lado.
+ * El recorrido —de qué render es lo guardado, desde qué etapa se sigue y
+ * cuándo se termina— es `engine/audio-clase.js`, que se prueba sin Electron.
+ * Acá está lo que hace cada etapa, y la última, `entregar`, es la que
+ * reemplaza el render. Cada una se anota apenas termina: si la app se cierra
+ * a mitad, la próxima vez sigue de ahí. La de Adobe guarda además su
+ * `trackId`, que es lo que evita volver a subir —y volver a pagar— lo que ya
+ * está del otro lado.
  *
  * @returns {Promise<{ok: boolean, motivo?: string}>}
  */
@@ -616,34 +616,37 @@ async function procesarClase(esteLote, clase) {
                 cuando: new Date().toISOString()
             }, null, 1));
         },
-        async armar({ rutas }) {
-            await aTemporal(rutas.armado, tmp => proceso.comandos.armar(rutas.render, rutas.master, tmp),
-                { timeout: 60 * 60 * 1000, duration: clase.duracion, onProgress: avanzar });
-        },
-        async verificar({ rutas, estado, guardar }) {
-            const medidas = await medir(rutas.armado, rutas.render);
-            const desfase = await alineador.masterMatchesOriginal(rutas.original, rutas.master);
-            const r = proceso.verificar({
-                modo: estado.modo,
-                desfaseSeg: desfase.drift || 0,
-                ...medidas,
-                objetivoLufs: PRESET.i,
-                picoMaximo: PRESET.tp
-            });
-            if (!r.ok) {
-                // Lo que no pasa el control no llega al render, y el armado
-                // se tira para que retomar no lo dé por bueno.
-                try { fs.rmSync(rutas.armado, { force: true }); } catch (e) { /* ya no estaba */ }
-                estado.hechas = estado.hechas.filter(x => x !== 'armar');
-                guardar();
-                throw new Error(r.problemas.join('; '));
+        // El armado vive con su nombre de temporal de punta a punta: lo que no
+        // pasa el control se tira en el `finally`, y lo que pasa se va al
+        // lugar del render con el `rename`. Nada queda en la carpeta de
+        // trabajo que una próxima pasada pueda dar por armado.
+        async entregar({ rutas, estado }) {
+            const armado = proceso.temporal(rutas.armado);
+            fs.mkdirSync(rutas.trabajo, { recursive: true });
+            try {
+                // El remux es casi toda la entrega; la medida es una pasada
+                // más corta, de lectura.
+                await runFfmpeg(proceso.comandos.armar(rutas.render, rutas.master, armado),
+                    { timeout: 60 * 60 * 1000, duration: clase.duracion, onProgress: f => avanzar(f * 2 / 3) });
+                const medidas = await medir(armado, rutas.render);
+                const desfase = await alineador.masterMatchesOriginal(rutas.original, rutas.master);
+                const r = proceso.verificar({
+                    modo: estado.modo,
+                    desfaseSeg: desfase.drift || 0,
+                    ...medidas,
+                    objetivoLufs: PRESET.i,
+                    picoMaximo: PRESET.tp
+                });
+                if (!r.ok) throw new Error(r.problemas.join('; '));
+                publicar(rutas, estado, armado, true);
+            } finally {
+                fs.rmSync(armado, { force: true });
             }
         }
     };
 
     return recorrido.recorrer(esteLote.raiz, clase, esteLote, {
         hacer,
-        publicar: (rutas, estado, nuevo) => publicar(rutas, estado, nuevo, true),
         alEtapa: etapa => {
             puente.anotar('audio.etapa', { archivo: clase.archivo, etapa });
             ponerEtapa(clase, etapa);
@@ -669,10 +672,6 @@ async function correrLote() {
             else if (clase.etapa === 'error') puente.anotar('audio.clase', { ok: false, error: clase.error });
             avisarLote();
         },
-        alRepetir: clase => puente.anotar('audio.corta', {
-            archivo: clase.archivo,
-            motivo: 'una clase terminada volvió a la fila'
-        }),
         // Una sola vez por freno, aunque el aviso llegue de tres clases.
         alFrenar: motivo => {
             puente.anotar('audio.frena', { motivo, enVuelo: esteLote.enVuelo.size });

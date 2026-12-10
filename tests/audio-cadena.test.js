@@ -83,8 +83,10 @@ module.exports = async function (t) {
     const dir = temporal.carpeta('audio-cadena');
     const video = await claseFalsa(dir);
     const rutas = proceso.rutas(dir, path.basename(video));
-    const estado = { hechas: [], trackId: null, error: null, fuente: proceso.ficha(video) };
+    const estado = { hechas: 0, trackId: null, error: null, fuente: proceso.ficha(video) };
     proceso.guardarEstado(rutas, estado);
+    // Donde lo arma `entregar`: el armado nunca lleva su nombre definitivo.
+    const armado = proceso.temporal(rutas.armado);
 
     const original = { audio: await huella(video, 'a:0'), video: await huella(video, 'v:0') };
 
@@ -165,15 +167,15 @@ module.exports = async function (t) {
     });
 
     t.test('el video se arma aparte, copiado tal cual: solo cambia el sonido', async () => {
-        await runFfmpeg(proceso.comandos.armar(video, rutas.master, rutas.armado), { timeout: 120_000 });
-        t.eq(await huella(rutas.armado, 'v:0'), original.video, 'el mismo video, cuadro por cuadro');
-        t.ok(await huella(rutas.armado, 'a:0') !== original.audio, 'con otro audio');
+        await runFfmpeg(proceso.comandos.armar(video, rutas.master, armado), { timeout: 120_000 });
+        t.eq(await huella(armado, 'v:0'), original.video, 'el mismo video, cuadro por cuadro');
+        t.ok(await huella(armado, 'a:0') !== original.audio, 'con otro audio');
     });
 
     t.test('y la entrega pasa el control de calidad', async () => {
         const preset = presets.DELIVERY_PRESETS[presets.DEFAULT_PRESET];
-        const [dAudio, dVideo] = await Promise.all([duracion(rutas.armado), duracion(video)]);
-        const err = await runFfmpeg(['-i', rutas.armado, '-map', '0:a', '-af', 'ebur128=peak=true:framelog=quiet', '-f', 'null', '-'],
+        const [dAudio, dVideo] = await Promise.all([duracion(armado), duracion(video)]);
+        const err = await runFfmpeg(['-i', armado, '-map', '0:a', '-af', 'ebur128=peak=true:framelog=quiet', '-f', 'null', '-'],
             { timeout: 120_000 });
         const num = re => {
             const m = re.exec(String(err));
@@ -196,17 +198,21 @@ module.exports = async function (t) {
     let procesado = null;
 
     t.test('el procesado reemplaza al render: mismo nombre, otra voz, y marcado', async () => {
-        ['extraer', 'adobe', 'alinear', 'masterizar', 'armar'].forEach(e => proceso.anotar(estado, e));
-        proceso.reemplazar(rutas, estado, rutas.armado, { procesada: true });
-        proceso.anotar(estado, 'verificar');
+        proceso.anotar(estado, 'masterizar');
+        proceso.reemplazar(rutas, estado, armado, { procesada: true });
+        proceso.anotar(estado, 'entregar');
         proceso.guardarEstado(rutas, estado);
 
         procesado = await huella(video, 'a:0');
         t.ok(procesado !== original.audio, 'el render tiene el audio nuevo');
         t.eq(await huella(video, 'v:0'), original.video, 'y la imagen aprobada');
         t.eq(proceso.tieneAudioProcesado(dir, video), true);
-        t.eq(proceso.siguienteEtapa(proceso.leerEstado(rutas), rutas), null,
-            'terminada: el armado que se llevó el rename no se vuelve a pedir');
+        t.eq(proceso.leerEstado(rutas).hechas, proceso.ETAPAS.length, 'entregada');
+        t.deep(fs.readdirSync(rutas.trabajo).filter(n => n.startsWith('armado')), [],
+            'y el armado se fue entero al lugar del render: no queda nada de él en el trabajo');
+        t.deep(proceso.planear(proceso.leerEstado(rutas), rutas, proceso.ficha(video)),
+            { desde: proceso.ETAPAS.indexOf('masterizar') },
+            'pedirla otra vez rehace el master con lo que quedó, sin Adobe');
         t.eq(proceso.llevaMarca(await runFfprobe(proceso.comandos.leerMarca(video))), true,
             'y la pista de audio dice que es de Audio Pro');
         t.deep(fs.readdirSync(dir).filter(n => !n.startsWith('.')), [path.basename(video)], 'sin carpetas ni copias al lado');

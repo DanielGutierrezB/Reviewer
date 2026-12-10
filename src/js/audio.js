@@ -66,7 +66,7 @@ export function etapaDe(archivo) {
 }
 
 /** Las etapas en las que una clase está trabajando, y no esperando ni terminada. */
-const ANDANDO = ['extraer', 'adobe', 'alinear', 'masterizar', 'armar', 'verificar'];
+const ANDANDO = ['extraer', 'adobe', 'alinear', 'masterizar', 'entregar'];
 
 const llevaBarra = c => ANDANDO.includes(c.etapa) || c.pct > 0;
 

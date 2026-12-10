@@ -51,9 +51,7 @@ export const al = {
     /** Soltar el borde de una marca arrastrado con Opt. */
     ajustar: () => {},
     cambiarTiempo: () => {},
-    cambiarVelocidad: () => {},
-    /** Arrancó o se pausó, por la vía que sea: tecla, botón, clic o el final. */
-    cambiarMarcha: () => {}
+    cambiarVelocidad: () => {}
 };
 
 let arrastrando = false;
@@ -164,6 +162,19 @@ export function tiempo() {
 export function andando() {
     const v = fuente();
     return Boolean(v.src) && !v.paused;
+}
+
+/**
+ * «El video está quieto», en el `<body>`: a pantalla completa, `cine.css`
+ * deja los controles y la paleta a la vista mientras siga así.
+ *
+ * Se escribe en cada `pintar` y no solo en `play` y `pause`: cambiar de
+ * fuente —abrir otra clase, entrar o salir de una edición— también para el
+ * video, y no siempre avisa con un `pause`. Repetido no cuesta nada: poner un
+ * atributo que ya está no toca el DOM.
+ */
+function marcarMarcha() {
+    document.body.toggleAttribute('data-pausado', !andando());
 }
 
 /** Lleva el cabezal a un instante, anclado al comienzo de su cuadro. */
@@ -531,6 +542,7 @@ export function pintar() {
     $('#reloj-total').textContent = fmt.reloj(dura);
     $('#tc').textContent = fmt.timecode(t, fps());
     $('#btn-play').classList.toggle('is-andando', !v.paused);
+    marcarMarcha();
 
     // A qué velocidad va. Sin esto, J y L cambian algo que solo se nota
     // mirando correr el cabezal, y no hay forma de saber si uno está en 1.5× o
@@ -776,9 +788,9 @@ function escuchar(v) {
         seeked: () => { pintar(); al.cambiarTiempo(tiempo()); },
         // Desde los eventos y no desde `alternar` o `pausar`: al video lo
         // pausan también el final de la clase, cargar otra fuente y el iPad,
-        // y quien escucha tiene que enterarse de todos.
-        play: () => { pintar(); al.cambiarMarcha(); },
-        pause: () => { pintar(); al.cambiarMarcha(); },
+        // y el play y `data-pausado` tienen que enterarse de todos.
+        play: pintar,
+        pause: pintar,
         // Llegar al final tiene que dejar la velocidad en normal: si no, el
         // play siguiente arranca a 2.5× sin que nadie lo haya pedido.
         ended: parar,
@@ -807,6 +819,9 @@ export function wire() {
     $('#btn-mas-rapido').innerHTML = iconos.masRapido;
 
     escuchar(v);
+    // Arranca quieto, sin fuente, y así tiene que decirlo antes del primer
+    // `pintar`.
+    marcarMarcha();
     v.addEventListener('click', alternar);
 
     $('#btn-play').addEventListener('click', alternar);

@@ -44,7 +44,7 @@
  * pasa entero o no pasa.
  *
  * Acá no se corre nada: esto decide qué clases se pueden procesar, dónde va
- * cada archivo, cuál es la etapa que sigue, si el resultado sirve y con qué
+ * cada archivo, desde qué etapa se sigue, si el resultado sirve y con qué
  * argumentos se llama a ffmpeg. Quien llama a ffmpeg y a Adobe es
  * `main/audio.js`. La separación es la que permite probar el orden de las
  * etapas, la marca y el reemplazo sin subir nada a Adobe.
@@ -61,8 +61,18 @@ const workspace = require('./workspace');
  * Están separadas porque cada una se puede retomar: la cara es `adobe` —sube
  * el audio y gasta créditos— y el estado guarda su `trackId` para que cerrar
  * la app a mitad no la vuelva a pagar.
+ *
+ * **`entregar` es una sola: arma, revisa y reemplaza.** Fueron tres —armar,
+ * verificar, publicar— y el armado quedaba guardado con su nombre entre una y
+ * otra. Publicar es un `rename` que se lleva ese archivo al lugar del render,
+ * así que lo guardado desaparecía justo al terminar, y la etapa que lo había
+ * dejado volvía a figurar pendiente: tres clases se rearmaron y reemplazaron
+ * su render cada cinco segundos hasta que alguien cerró la app. Ahora el
+ * armado solo existe como temporal adentro de `entregar` y no hay nada de
+ * esa etapa que se pueda dar por hecho a medias. Si la app se cierra en el
+ * medio se rehace el remux, que son segundos y no pasa por Adobe.
  */
-const ETAPAS = ['extraer', 'adobe', 'alinear', 'masterizar', 'armar', 'verificar'];
+const ETAPAS = ['extraer', 'adobe', 'alinear', 'masterizar', 'entregar'];
 
 /** Cómo se llama cada etapa en la ventana. */
 const NOMBRES = {
@@ -70,8 +80,7 @@ const NOMBRES = {
     adobe: 'En Adobe',
     alinear: 'Alineando',
     masterizar: 'Masterizando',
-    armar: 'Armando el video',
-    verificar: 'Revisando',
+    entregar: 'Armando y revisando',
     listo: 'Listo',
     error: 'Error',
     'sin-sesion': 'Esperando la sesión de Adobe',
@@ -83,13 +92,13 @@ const NOMBRES = {
  *
  * Son lo que tarda cada una en una clase de diez a veinte minutos, a ojo y
  * redondeado: Adobe es más de la mitad —subir, esperar la cola, bajar—, el
- * masterizado son varias pasadas de ffmpeg, y sacar el audio, alinear y
- * revisar son segundos. No tienen que ser exactos. Lo que la barra promete es
- * decir en qué va y moverse siempre para adelante; con seis escalones iguales,
- * una clase que pasó la extracción en dos segundos marcaría 17 % y después se
- * quedaría quieta diez minutos en Adobe.
+ * masterizado son varias pasadas de ffmpeg, la entrega es un remux y una
+ * medida, y sacar el audio y alinear son segundos. No tienen que ser exactos.
+ * Lo que la barra promete es decir en qué va y moverse siempre para adelante;
+ * con cinco escalones iguales, una clase que pasó la extracción en dos
+ * segundos marcaría 20 % y después se quedaría quieta diez minutos en Adobe.
  */
-const PESOS = { extraer: 4, adobe: 50, alinear: 6, masterizar: 25, armar: 10, verificar: 5 };
+const PESOS = { extraer: 4, adobe: 50, alinear: 6, masterizar: 25, entregar: 15 };
 
 /**
  * Cuánto lleva una clase, de 0 a 100, estando en `etapa` y con `fraccion` de
@@ -183,7 +192,9 @@ function rutas(raiz, archivoRender) {
         estado: path.join(trabajo, 'estado.json'),
         // Con la extensión del render porque ffmpeg elige el contenedor por
         // el nombre: un `.mov` armado como `.mp4` cambiaría de formato al
-        // reemplazarlo, y un ProRes ni siquiera entra en MP4.
+        // reemplazarlo, y un ProRes ni siquiera entra en MP4. Con este nombre
+        // no se escribe nunca: el armado va a su `temporal` y de ahí al lugar
+        // del render. Si aparece, lo dejó una versión de antes.
         armado: path.join(trabajo, `armado${ext}`),
         vuelta: path.join(trabajo, `vuelta${ext}`)
     };
@@ -245,6 +256,27 @@ function pareceProcesada(estado, actual) {
     return Boolean(hecho && actual) && hecho.bytes === actual.bytes && !coincide(hecho, actual);
 }
 
+/** Las etapas como las guardaban los `estado.json` de antes de `entregar`. */
+const ETAPAS_DE_ANTES = ['extraer', 'adobe', 'alinear', 'masterizar', 'armar', 'verificar'];
+
+/**
+ * Cuántas etapas hay hechas, contadas desde la primera.
+ *
+ * Es un número porque lo hecho siempre es un principio de `ETAPAS`: se corren
+ * en orden y `anotar` olvida lo que venía después. Antes se guardaba la lista
+ * de nombres, y hay `estado.json` así en el disco del editor, con el trabajo
+ * de Adobe pagado adentro: tirarlos sería volver a pagarlo. Se cuentan los
+ * nombres seguidos desde el principio, y `armar` y `verificar` valen por
+ * `entregar` solo juntas: un armado sin revisar no se entregó.
+ */
+function cuantasHechas(hechas) {
+    if (Number.isInteger(hechas)) return Math.min(Math.max(hechas, 0), ETAPAS.length);
+    if (!Array.isArray(hechas)) return 0;
+    let n = 0;
+    while (n < ETAPAS_DE_ANTES.length && hechas.includes(ETAPAS_DE_ANTES[n])) n++;
+    return n === ETAPAS_DE_ANTES.length ? ETAPAS.length : Math.min(n, ETAPAS.indexOf('entregar'));
+}
+
 /** Lo que hay anotado de una clase. Un estado ilegible es uno vacío. */
 function leerEstado(rutas_) {
     let e = null;
@@ -254,7 +286,7 @@ function leerEstado(rutas_) {
     if (!e || typeof e !== 'object') e = {};
     return {
         ...e,
-        hechas: Array.isArray(e.hechas) ? e.hechas.filter(x => ETAPAS.includes(x)) : [],
+        hechas: cuantasHechas(e.hechas),
         trackId: e.trackId || null,
         error: e.error || null
     };
@@ -287,7 +319,7 @@ function tieneAudioProcesado(raiz, ruta) {
  */
 function empezarDeCero(rutas_, fuente) {
     fs.rmSync(rutas_.trabajo, { recursive: true, force: true });
-    return { hechas: [], trackId: null, error: null, fuente: fuente || null };
+    return { hechas: 0, trackId: null, error: null, fuente: fuente || null };
 }
 
 // ─── Las etapas ───────────────────────────────────────────────────────
@@ -340,63 +372,55 @@ function candidatas(clases, raiz) {
 }
 
 /**
- * Qué etapa toca ahora, o `null` si ya está todo.
+ * Desde qué etapa corre esta pasada, decidido una vez al empezar.
  *
- * Mira lo anotado Y que los archivos de esa etapa existan: una etapa marcada
- * como hecha cuyo archivo alguien borró tiene que volver a correr, no
- * saltearse. La extracción pide además el audio original: sin él no hay de
- * dónde volver ni de dónde reprocesar, y un render reemplazado sin su original
- * guardado sería un camino de ida.
+ * Después se recorre `ETAPAS` desde ahí hasta el final, sin volver a
+ * preguntar: un recorrido sobre una lista no puede quedarse dando vueltas.
+ * Preguntar en cada vuelta qué etapa seguía es lo que una vez contestó
+ * «armar» para siempre, porque la respuesta salía de un archivo que el último
+ * paso se llevaba.
  *
- * **El armado no se pide una vez revisado.** Pasar el control es lo que lo
- * publica, y publicar es un `rename`: el archivo se va al lugar del render y
- * en la carpeta de trabajo ya no está. Pedirlo ahí contestaba «armar» a una
- * clase terminada, y el lote la rearmaba y volvía a reemplazar el render cada
- * cinco segundos, para siempre. Que el render sea de verdad el procesado lo
- * dice la ficha (`situacion`), que es lo que se mira antes de llegar acá.
+ * - **Lo anotado y sus archivos.** Una etapa hecha cuyo archivo alguien borró
+ *   vuelve a correr, y con ella todo lo que viene después.
+ * - **Una terminada rehace del masterizado en adelante.** Si alguien la pide
+ *   otra vez es que algo cambió de este lado —la cadena, el preset—, y eso es
+ *   lo que tiene que notarse. Lo de antes sale del mismo audio original y
+ *   daría lo mismo: volver a subirlo a Adobe sería pagar dos veces.
+ * - **Siempre llega a `entregar`.** Ninguna respuesta es «ya está todo», así
+ *   que una pasada que termina bien es una que reemplazó el render, una vez.
+ * - **Sin el audio original, solo se saca del render si el render es el
+ *   original.** Si ya es el procesado, eso le mandaría a Adobe su propia
+ *   salida: se devuelve el motivo y no se corre nada.
+ *
+ * @param {object} estado el de `leerEstado`, o el de `empezarDeCero`
+ * @param {object} rutas_
+ * @param {{bytes:number, mtime:number}|null} actual la ficha del render ahora
+ * @returns {{desde: number} | {error: string}} `desde` es un índice de `ETAPAS`
  */
-function siguienteEtapa(estado, rutas_, hay = f => fs.existsSync(f)) {
-    const hechas = new Set(estado.hechas || []);
+function planear(estado, rutas_, actual, hay = f => fs.existsSync(f)) {
     const archivosDe = {
         extraer: [rutas_.vozOriginal, rutas_.original],
         adobe: [rutas_.adobeCrudo],
         alinear: [rutas_.adobe],
-        masterizar: [rutas_.master],
-        armar: hechas.has('verificar') ? [] : [rutas_.armado]
+        masterizar: [rutas_.master]
     };
-    for (const etapa of ETAPAS) {
-        const archivos = archivosDe[etapa] || [];
-        if (!hechas.has(etapa) || !archivos.every(f => hay(f))) return etapa;
+    const hechas = estado.hechas >= ETAPAS.length ? ETAPAS.indexOf('masterizar') : estado.hechas;
+    let desde = 0;
+    while (desde < hechas && archivosDe[ETAPAS[desde]].every(f => hay(f))) desde++;
+    if (desde === 0 && !hay(rutas_.vozOriginal) && situacion(estado, actual) !== 'original') {
+        return { error: 'falta el audio original de esta clase: procesarla de nuevo sería pasar por Adobe un audio que ya pasó' };
     }
-    return null;
+    return { desde };
 }
 
 /**
- * Anota una etapa como hecha y olvida las que venían después.
+ * Anota una etapa como hecha, y con eso olvida las que venían después.
  *
- * Una etapa que se rehace cambia lo que leen las siguientes: un armado nuevo
- * sin volver a revisarlo se publicaría sin control, que es lo único que no
- * puede pasar.
+ * Una etapa que se rehace cambia lo que leen las siguientes: un master nuevo
+ * entregado con el control de otro se publicaría sin revisar.
  */
 function anotar(estado, etapa) {
-    const i = ETAPAS.indexOf(etapa);
-    estado.hechas = (estado.hechas || []).filter(e => ETAPAS.indexOf(e) < i).concat(etapa);
-    return estado;
-}
-
-/**
- * Lo que se rehace al pedir otra vez una clase que ya estaba terminada.
- *
- * Del masterizado en adelante. Lo de antes sale del mismo audio original y
- * daría lo mismo: volver a subirlo a Adobe sería pagar dos veces por el mismo
- * resultado. El masterizado sí, porque si alguien vuelve a procesar es que
- * algo cambió de este lado —la cadena, el preset— y es lo que tiene que
- * notarse.
- */
-function paraVolverAProcesar(estado) {
-    if (!(estado.hechas || []).includes('verificar')) return estado;
-    const i = ETAPAS.indexOf('masterizar');
-    estado.hechas = estado.hechas.filter(e => ETAPAS.indexOf(e) < i);
+    estado.hechas = ETAPAS.indexOf(etapa) + 1;
     return estado;
 }
 
@@ -503,6 +527,16 @@ function llevaMarca(salidaDeFfprobe) {
  * existe. `EPERM` es que existe y es de otro usuario.
  */
 const TEMPORAL = /\.tmp-(\d+)(?:\.[^./]+)?$/;
+
+/**
+ * Dónde escribe ffmpeg mientras trabaja en `destino`: el nombre que
+ * `limpiarTemporales` reconoce. Conserva la extensión porque ffmpeg elige el
+ * formato por ahí.
+ */
+function temporal(destino, pid = process.pid) {
+    const ext = path.extname(destino);
+    return `${destino.slice(0, destino.length - ext.length)}.tmp-${pid}${ext}`;
+}
 
 function procesoVivo(pid) {
     try {
@@ -639,13 +673,13 @@ module.exports = {
     tieneAudioProcesado,
     empezarDeCero,
     candidatas,
-    siguienteEtapa,
+    planear,
     anotar,
-    paraVolverAProcesar,
     reemplazar,
     codecDeLaVoz,
     MARCA_DEL_AUDIO,
     llevaMarca,
+    temporal,
     limpiarTemporales,
     limpiarHuerfanos,
     comandos,

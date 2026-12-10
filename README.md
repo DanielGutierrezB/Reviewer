@@ -571,7 +571,7 @@ Renders de Claude/
 Van **tres a la vez**, y cada clase lleva su barra de avance debajo del nombre:
 azul mientras trabaja, verde cuando terminó, sin barra la que espera turno. El
 número sale de `PARALELO`, en `engine/audio-lote.js`, y tres no es un número
-redondo sino el que sale de tres límites a la vez. La CPU: cuatro de las seis
+redondo sino el que sale de tres límites a la vez. La CPU: cuatro de las cinco
 etapas son pasadas de ffmpeg, y con tres lo normal es que una o dos estén
 esperando a Adobe mientras el resto usa un par de núcleos, así la Mac sigue
 respondiendo mientras se revisa. La memoria: `phonos` carga el WAV entero para

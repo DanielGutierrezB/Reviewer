@@ -75,7 +75,6 @@ import * as paneles from './paneles.js';
 export const al = { guardar: () => {}, cambioEdicion: () => {} };
 
 const sesion = {
-    abierto: false,
     t: 0,
     tHasta: null,
     // El texto con el que se abrió: vacío para uno nuevo, el guardado para uno
@@ -98,7 +97,19 @@ const sesion = {
 let cursorRecordado = null;
 
 export function abierto() {
-    return sesion.abierto;
+    return estado.redactando;
+}
+
+/**
+ * «Hay un comentario a medio escribir», en los dos lugares donde se lee: en
+ * `estado`, para `paneles.js`, y en el `<body>`, para `cine.css`, que con la
+ * caja abierta deja los controles a la vista a pantalla completa. Una sola
+ * función para las dos cosas, o un camino que se olvide de una deja la caja
+ * desvaneciéndose a los 2,5 s con el texto adentro.
+ */
+function marcarAbierto(si) {
+    estado.redactando = si;
+    document.body.toggleAttribute('data-redactando', si);
 }
 
 export function cuando() {
@@ -107,7 +118,7 @@ export function cuando() {
 
 /** El id del comentario guardado que se está editando, o `null` si es uno nuevo. */
 export function editando() {
-    return sesion.abierto ? estado.editando : null;
+    return estado.redactando ? estado.editando : null;
 }
 
 /**
@@ -115,7 +126,7 @@ export function editando() {
  * para un comentario nuevo.
  */
 function hayAlgoSinGuardar() {
-    if (!sesion.abierto) return false;
+    if (!estado.redactando) return false;
     if ($('#redactor-texto').value.trim() !== sesion.base.trim()) return true;
     return !estado.editando && (dibujo.hayTrazos() || adjuntos.hayEnBorrador() > 0);
 }
@@ -254,7 +265,7 @@ function miniatura(conDibujo = false) {
 
 /** Repinta la cámara y las fichas del cuadro y del dibujo con lo que hay ahora. */
 export function pintarAdjuntos() {
-    if (!sesion.abierto) return;
+    if (!estado.redactando) return;
 
     const cuadro = $('#redactor-cuadro');
     const conTrazos = dibujo.hayTrazos();
@@ -351,7 +362,7 @@ export function abrir(donde) {
     if (!estado.version) return;
     reproductor.pausar();
 
-    const seguia = sesion.abierto;
+    const seguia = estado.redactando;
     // Con un comentario guardado abierto, M no lo muda al cuadro de ahora: el
     // momento de uno que ya existe lo corrigen I y O, que llegan con `donde`.
     if (seguia && estado.editando && !donde) {
@@ -362,7 +373,7 @@ export function abrir(donde) {
         ? { t: estado.rango.desde, tHasta: estado.rango.hasta }
         : { t: reproductor.tiempo(), tHasta: null });
 
-    sesion.abierto = true;
+    marcarAbierto(true);
     sesion.t = rango.t;
     sesion.tHasta = rango.tHasta;
     reproductor.marcarBorrador(rango);
@@ -416,7 +427,7 @@ function mostrar() {
  */
 export function editar(c) {
     if (!estado.version || !c) return false;
-    if (sesion.abierto && estado.editando === c.id) {
+    if (estado.redactando && estado.editando === c.id) {
         $('#redactor-texto').focus();
         return true;
     }
@@ -428,7 +439,7 @@ export function editar(c) {
     reproductor.pausar();
 
     estado.editando = c.id;
-    sesion.abierto = true;
+    marcarAbierto(true);
     sesion.t = c.t;
     sesion.tHasta = c.tHasta;
     sesion.base = c.texto;
@@ -462,9 +473,9 @@ export function editar(c) {
 }
 
 export async function cerrar() {
-    if (!sesion.abierto) return;
+    if (!estado.redactando) return;
     if (dictado.oyendo()) await dictado.parar();
-    sesion.abierto = false;
+    marcarAbierto(false);
     adjuntos.vaciarBorrador();
     reproductor.marcarBorrador(null);
     $('#redactor').hidden = true;

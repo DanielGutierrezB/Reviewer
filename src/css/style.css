@@ -360,7 +360,7 @@ kbd {
 /* Las que están andando, más claras que las que esperan turno: con varias a
    la vez, es lo primero que se busca en la lista. */
 .audio-paso.es-extraer, .audio-paso.es-adobe, .audio-paso.es-alinear,
-.audio-paso.es-masterizar, .audio-paso.es-armar, .audio-paso.es-verificar { color: var(--text); }
+.audio-paso.es-masterizar, .audio-paso.es-entregar { color: var(--text); }
 
 /* La barra de avance va debajo del nombre, en el padding de abajo del botón,
    y no en un renglón propio: con veintiuna clases el alto del renglón decide
@@ -633,7 +633,7 @@ kbd {
     min-width: 0;
     text-align: left;
     font: inherit;
-    background: transparent;
+    background: var(--fondo-renglon);
     border: 1px solid transparent;
     border-radius: var(--radius-sm);
     color: var(--text-dim);
@@ -643,8 +643,24 @@ kbd {
     align-items: center;
     gap: 6px;
 }
-.clase:hover { background: var(--surface-2); color: var(--text); }
-.clase.is-activa { background: var(--surface-3); border-color: var(--border); color: var(--text); }
+
+/* El fondo del renglón, en UNA variable que define cada estado y leen dos
+   cosas: el fondo y el aro de la marca de audio, que tiene que ser del mismo
+   color para que la marca parezca recortada. Con una regla de aro por estado
+   las combinaciones se multiplicaban y la cascada elegía mal: abierta y
+   elegida, o elegida con el mouse encima, quedaba con el relleno azul y el aro
+   gris.
+
+   El orden de estas cuatro ES la prioridad, porque pesan lo mismo: elegida le
+   gana a abierta y abierta al mouse encima. En reposo es el de la columna, así
+   que se ve igual que transparente. */
+.clase { --fondo-renglon: var(--surface); }
+.clase:hover { --fondo-renglon: var(--surface-2); }
+.clase.is-activa { --fondo-renglon: var(--surface-3); }
+.clase.is-elegida { --fondo-renglon: var(--renglon-elegido); }
+
+.clase:hover { color: var(--text); }
+.clase.is-activa { border-color: var(--border); color: var(--text); }
 
 /* Elegidas con ⌘ o ⇧: relleno azul y una barra de acento a la izquierda.
    Abierta en el visor sigue siendo lo de siempre, el fondo gris con su marco.
@@ -656,17 +672,14 @@ kbd {
    La barra está para que no dependa solo del color —el relleno al 18 % es
    suave, y en el fondo gris neutro el acento es gris—. El relleno es opaco, y
    no una transparencia sobre la columna, para que el aro de la marca de audio
-   pueda tomar exactamente el mismo color. */
+   pueda tomar exactamente el mismo color (ver `--fondo-renglon`, arriba). */
 .clases { --renglon-elegido: color-mix(in srgb, var(--accent) 18%, var(--surface)); }
-.clase.is-elegida,
-.clase.is-elegida:hover {
-    background: var(--renglon-elegido);
+.clase.is-elegida {
     box-shadow: inset 2px 0 0 var(--accent);
     color: var(--text);
 }
 .clase.is-activa.is-elegida { border-color: rgba(var(--accent-rgb), .6); }
 .clase.is-elegida .clase-v { background: var(--bg); }
-.clase.is-elegida .clase-v .marca-audio { box-shadow: 0 0 0 1.5px var(--renglon-elegido); }
 .clase-nombre { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .clase-vs { display: flex; gap: 3px; flex: none; }
 /* Misma cajita que las versiones del visor, más chica: que la v2 de la barra y
@@ -711,11 +724,9 @@ kbd {
     justify-content: center;
     background: var(--accent);
     color: #06111f;
-    box-shadow: 0 0 0 1.5px var(--surface);
+    box-shadow: 0 0 0 1.5px var(--fondo-renglon);
 }
 .clase-v .marca-audio svg { display: block; }
-.clase:hover .clase-v .marca-audio { box-shadow: 0 0 0 1.5px var(--surface-2); }
-.clase.is-activa .clase-v .marca-audio { box-shadow: 0 0 0 1.5px var(--surface-3); }
 
 /* Verde: esta clase tiene una entrega que todavía no miraste. Es el nombre y
    no una cajita más porque el nombre es lo que el ojo barre al buscar en qué

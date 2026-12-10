@@ -49,6 +49,18 @@
  * la excepción: si está prendida (⌘B) tiene su propia franja abajo y no se va,
  * porque mientras se mira el audio también es lo que se está mirando.
  *
+ * **Cada motivo lo escribe su dueño en el `<body>`, y decide `cine.css`.** Este
+ * módulo pone `data-despierto`; `reproductor.js`, `data-pausado`; `dibujo.js`,
+ * `data-trazos`, y `redactor.js`, `data-redactando`, cada uno en el momento en
+ * que le cambia. Es lo mismo que hace `foco.js` con `data-foco`. Antes este
+ * módulo les preguntaba a los otros tres por ganchos y había que avisarle de
+ * cada cambio para que volviera a preguntar: abrir el redactor daba tres
+ * saltos para volver acá, y que la caja se quedara a la vista dependía del
+ * orden de dos líneas de `redactor.abrir`. Con atributos no hay a quién
+ * avisar ni orden que cuidar: los motivos se superponen —se puede estar
+ * dibujando y redactando a la vez— y el CSS los mira todos juntos en cada
+ * cuadro.
+ *
  * ## Los controles van en los bordes que deja la imagen
  *
  * Un render 16:9 en una pantalla 16:10 deja franjas sin imagen arriba y abajo.
@@ -72,43 +84,20 @@
  */
 
 import { $ } from './chrome.js';
-
-/** Lo que este módulo le pregunta al resto. Lo pone `app.js`. */
-export const al = {
-    dibujando: () => false,
-    redactando: () => false,
-    pausado: () => false,
-    cambio: () => {}
-};
+import { estado } from './estado.js';
+import * as paneles from './paneles.js';
 
 /** Cuánto queda a la vista después de mover el mouse, en milisegundos. */
 const DESPIERTO = 2500;
 
-let lleno = false;
 let reloj = null;
-let despierto = false;
 
 export function activo() {
-    return lleno;
+    return estado.cine;
 }
 
-/**
- * Qué grupos tienen que estar a la vista ahora mismo.
- *
- * Se recalcula entero en cada cambio en vez de ir prendiendo y apagando clases
- * desde cada sitio: los motivos se superponen —se puede estar dibujando y
- * redactando a la vez— y con dos lugares que apagan, el que termina último deja
- * la paleta escondida mientras todavía hay un lápiz tomado.
- */
-function pintar() {
-    const sobreUnCuadro = Boolean(al.dibujando()) || Boolean(al.redactando()) || Boolean(al.pausado());
-    const barra = despierto || sobreUnCuadro;
-
-    document.body.classList.toggle('muestra-barra', lleno && barra);
-    document.body.classList.toggle('muestra-dibujo', lleno && sobreUnCuadro);
-    // El cursor se va con la barra, y la barra no se va con trazos en la
-    // pizarra: un cursor invisible a mitad de un dibujo es dibujar a ciegas.
-    document.body.classList.toggle('sin-cursor', lleno && !barra);
+function despierto(si) {
+    document.body.toggleAttribute('data-despierto', si);
 }
 
 /**
@@ -134,16 +123,23 @@ function pintar() {
  * al lado y no para el título encima: el que importa es el de abajo, que es el
  * que se usa con la imagen corriendo. La cabecera flota con su velo, como
  * siempre.
+ *
+ * De paso publica el alto de la cabecera, `--cine-cabecera`: lo que cuelga
+ * arriba del escenario —la pastilla del zoom, el cartel del «antes»— tiene que
+ * bajar por debajo de ella, y un número fijo en la hoja dejaría de alcanzar el
+ * día que la cabecera crezca un renglón.
  */
 function acomodar() {
     const escenario = $('#escenario');
-    const cuerpo = document.body;
-    if (!lleno) {
-        escenario.style.removeProperty('--cine-arriba');
-        escenario.style.removeProperty('--cine-abajo');
-        cuerpo.classList.remove('cine-borde-abajo', 'cine-borde-arriba');
+    if (!estado.cine) {
+        for (const nombre of ['--cine-arriba', '--cine-abajo', '--cine-cabecera']) {
+            escenario.style.removeProperty(nombre);
+        }
         return;
     }
+    const arriba = Math.ceil($('.visor-cabecera').offsetHeight);
+    escenario.style.setProperty('--cine-cabecera', `${arriba}px`);
+
     const lienzo = $('#lienzo');
     if (!lienzo.offsetWidth || !lienzo.offsetHeight) return;
     const proporcion = lienzo.offsetWidth / lienzo.offsetHeight;
@@ -160,35 +156,26 @@ function acomodar() {
             + (barra.contains(compacto) && !compacto.hidden ? compacto.offsetHeight : 0));
     if (!techos.length) return;
     const abajo = Math.ceil(caja.bottom - Math.min(...techos));
-    const arriba = Math.ceil($('.visor-cabecera').offsetHeight);
 
     const cabeAbajo = libre >= abajo;
     const cabeArriba = libre >= abajo + arriba;
     escenario.style.setProperty('--cine-abajo', `${cabeAbajo ? abajo : 0}px`);
     escenario.style.setProperty('--cine-arriba', `${cabeArriba ? arriba : 0}px`);
-    cuerpo.classList.toggle('cine-borde-abajo', cabeAbajo);
-    cuerpo.classList.toggle('cine-borde-arriba', cabeArriba);
 }
 
 /**
  * «Acá hay alguien»: trae los controles y arranca la cuenta para esconderlos.
  *
  * La llaman el movimiento del mouse y las teclas que mueven el cabezal. Es
- * barata a propósito —comparar un booleano y reiniciar un `setTimeout`— porque
- * el `pointermove` la llama sesenta veces por segundo.
+ * barata a propósito —reiniciar un `setTimeout` y poner un atributo que casi
+ * siempre ya está, que no toca el DOM— porque el `pointermove` la llama
+ * sesenta veces por segundo.
  */
 export function despertar() {
-    if (!lleno) return;
+    if (!estado.cine) return;
     clearTimeout(reloj);
-    reloj = setTimeout(() => { despierto = false; pintar(); }, DESPIERTO);
-    if (despierto) return;
-    despierto = true;
-    pintar();
-}
-
-/** Vuelve a mirar los motivos sin tocar el temporizador. */
-export function refrescar() {
-    pintar();
+    reloj = setTimeout(() => despierto(false), DESPIERTO);
+    despierto(true);
 }
 
 export async function alternar() {
@@ -196,24 +183,24 @@ export async function alternar() {
 }
 
 export async function salir() {
-    if (!lleno) return false;
+    if (!estado.cine) return false;
     await window.rv.ventanaLlena(false);
     return true;
 }
 
 export function wire() {
-    window.rv.alCambiarVentanaLlena(({ lleno: ahora }) => {
-        lleno = Boolean(ahora);
-        document.body.classList.toggle('es-cine', lleno);
+    window.rv.alCambiarVentanaLlena(({ lleno }) => {
+        estado.cine = Boolean(lleno);
+        document.body.classList.toggle('es-cine', estado.cine);
         clearTimeout(reloj);
-        despierto = false;
+        despierto(false);
         // Al entrar se despierta una vez: la primera pantalla tiene que mostrar
         // dónde están los controles antes de esconderlos, o el que entra por
         // primera vez se queda con un video y ninguna pista.
-        if (lleno) despertar(); else pintar();
+        if (estado.cine) despertar();
         // El redactor se dibuja en un sitio distinto según haya columna o no, y
-        // a pantalla completa no la hay: `app.js` lo reubica.
-        al.cambio();
+        // a pantalla completa no la hay.
+        paneles.refrescar();
         acomodar();
     });
 

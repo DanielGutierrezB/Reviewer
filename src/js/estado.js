@@ -42,6 +42,19 @@ export const estado = {
     mirado: null,
     /** Qué comentario guardado está abierto en el redactor, o `null`. */
     editando: null,
+    /**
+     * Si hay un comentario a medio escribir. Lo lleva `redactor.js`, y está acá
+     * y no allá porque `paneles.js` lo necesita para saber si la franja de
+     * abajo tiene algo que mostrar, y `redactor.js` ya importa a `paneles.js`:
+     * preguntárselo al redactor sería un ciclo.
+     */
+    redactando: false,
+    /**
+     * Si la ventana está a pantalla completa. Lo escribe `cine.js` cuando avisa
+     * la ventana —que es la única que lo sabe, ver ahí— y lo lee `paneles.js`,
+     * que a pantalla completa manda el redactor abajo.
+     */
+    cine: false,
     ajustes: null,
     puedeDictar: false
 };

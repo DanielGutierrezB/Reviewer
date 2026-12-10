@@ -621,8 +621,7 @@ const ETAPAS_AUDIO = {
     adobe: 'en Adobe',
     alinear: 'alineando',
     masterizar: 'masterizando',
-    armar: 'armando',
-    verificar: 'revisando',
+    entregar: 'armando y revisando',
     listo: 'listo',
     error: 'error',
     'sin-sesion': 'esperando la sesión',
@@ -1138,13 +1137,6 @@ function wire() {
     });
     pantalla.wire();
     ajustes.wire();
-
-    // El gancho va antes del `wire` porque ese `wire` ya pone los paneles como
-    // quedaron la sesión pasada, y para eso tiene que poder preguntar si hay un
-    // comentario a medio escribir —no lo hay al arrancar, pero depender de eso
-    // sería dejar el orden como una trampa—. Quién lleva la cuenta de eso es
-    // `redactor.js` y nadie más.
-    paneles.al.redactorAbierto = redactor.abierto;
     paneles.wire();
 
     reproductor.al.comentar = () => redactor.abrir();
@@ -1193,8 +1185,6 @@ function wire() {
         redactor.pintarAdjuntos();
         pintarHistorial();
         pantalla.mandarTrazos();
-        // A pantalla completa, la paleta se queda mientras haya trazos.
-        cine.refrescar();
     };
     // Elegir herramienta o color no cambia ningún trazo, pero sí cambia con qué
     // va a salir el próximo del Pencil: la paleta del iPad tiene que enterarse,
@@ -1211,19 +1201,9 @@ function wire() {
     $('#btn-deshacer-todo').addEventListener('click', deshacer);
     $('#btn-rehacer-todo').addEventListener('click', rehacer);
 
-    // Pantalla completa y luces bajas. Las dos teclas salen de Ajustes, así que
-    // quién hace qué se cablea acá y el módulo de atajos solo reparte.
-    atajos.al.cine = () => cine.alternar();
-    atajos.al.foco = () => foco.alternar();
-    cine.al.dibujando = () => dibujo.hayTrazos();
-    cine.al.redactando = () => redactor.abierto();
-    cine.al.pausado = () => !reproductor.andando();
-    reproductor.al.cambiarMarcha = () => cine.refrescar();
-    // Entrar o salir de pantalla completa no cambia ninguna preferencia, pero
-    // sí cambia dónde se dibuja el redactor: sin columna, va abajo.
-    cine.al.cambio = () => paneles.refrescar();
-    paneles.al.enCine = () => cine.activo();
-    paneles.al.ubicado = () => cine.refrescar();
+    // Pantalla completa y luces bajas. Qué se ve en cada una lo deciden
+    // `cine.css` y los atributos del `<body>` que escribe cada dueño (ver
+    // `cine.js`), así que acá no hay nada que cablear.
     atajos.wire();
     foco.wire();
     cine.wire();

@@ -73,7 +73,7 @@ module.exports = function (t) {
         const procesada = temporal.archivo(dir, 'Clase 03 - Gmail v2.mp4', 'con la voz de Audio Pro');
         temporal.archivo(dir, 'Clase 04 - Drive v1.mp4');
         const r = audioProceso.rutas(dir, 'Clase 03 - Gmail v2.mp4');
-        audioProceso.guardarEstado(r, { hechas: audioProceso.ETAPAS, hecho: { cuando: 'hoy', ...audioProceso.ficha(procesada) } });
+        audioProceso.guardarEstado(r, { hechas: audioProceso.ETAPAS.length, hecho: { cuando: 'hoy', ...audioProceso.ficha(procesada) } });
         temporal.archivo(r.trabajo, 'voz-original.m4a');
         temporal.archivo(r.trabajo, 'original.wav');
 
