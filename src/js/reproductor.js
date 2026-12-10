@@ -436,6 +436,12 @@ export function marcarSalida() {
     pintar();
 }
 
+/** Los dos bordes de una vez: lo que se seleccionó arrastrando sobre la onda. */
+export function marcarRango(desde, hasta) {
+    estado.rango = { desde, hasta };
+    pintar();
+}
+
 export function limpiarRango() {
     estado.rango = { desde: null, hasta: null };
     pintar();
@@ -511,7 +517,7 @@ export function marcarBorrador(donde) {
  *
  * `punto` es un borrador sin salida: un instante, que se marca con una raya.
  */
-function tramoActual() {
+export function tramoActual() {
     if (borrador) return { de: 'borrador', desde: borrador.t, hasta: borrador.tHasta, punto: borrador.tHasta == null };
     const { desde, hasta } = estado.rango;
     if (desde != null || hasta != null) return { de: 'rango', desde, hasta, punto: false };

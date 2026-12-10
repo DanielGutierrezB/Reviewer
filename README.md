@@ -476,6 +476,24 @@ La copia va al caché de la app —`~/Library/Caches/Reviewer`— y **nunca** al
 del render: la carpeta del editor es lo que esta app promete no ensuciar. Los
 cuadros que se le mandan a Claude salen siempre del original.
 
+**La forma de onda, bajo el video.** Para ver lo que el oído confirma tarde:
+una palabra cortada en el borde de un corte, dos voces pisándose, un golpe que
+satura. El cuerpo es el RMS —lo que dura una palabra— y detrás, más tenue, el
+pico; lo que satura se marca en rojo arriba y abajo. Sin zoom muestra la clase
+entera, alineada con la línea de tiempo. **⌥ + rueda** acerca y aleja sin
+escalones, hasta donde un balde todavía se ve como onda; con zoom el cabezal
+queda quieto en el centro y la onda corre debajo, que es como se mira un corte
+de cerca mientras suena. **⇧Z** alterna entre la clase entera y el último zoom.
+Un clic lleva el cabezal; **arrastrar elige un tramo**, como en Pro Tools, y ese
+tramo es el de Entrada y Salida: el del comentario abierto o el del próximo
+«Comentar». **⌘B** la esconde y la vuelve a mostrar —⌘W era la letra natural,
+pero en el menú que macOS le pone a la app es «Cerrar ventana»—. La calcula ffmpeg una vez, del
+original y no del proxy, resumida en baldes de 5 ms en decibeles
+(`engine/onda.js`), y queda en `~/Library/Caches/Reviewer/ondas`. La altura se
+ajusta al rango de cada clase —de su silencio de sala a su pico— para que una
+grabación bajita o una con música de fondo se lean igual; saturar sí es
+absoluto.
+
 **El LLM local.** El botón ✨ reescribe un comentario; "Mejorar todos" hace la
 lista entera. Se configura en Ajustes contra Ollama o contra cualquier cosa que
 hable OpenAI (LM Studio, llama.cpp, lo que sea): URL y modelo. Por esos dos

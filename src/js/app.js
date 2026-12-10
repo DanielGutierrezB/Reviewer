@@ -29,6 +29,7 @@ import * as render from './render.js';
 import * as vistas from './vistas.js';
 import * as bordes from './bordes.js';
 import * as dependencias from './dependencias.js';
+import * as onda from './onda.js';
 
 // ─── La carpeta ───────────────────────────────────────────────
 
@@ -227,6 +228,7 @@ async function hizoClaude({ cuantos, rutas }) {
 
 function volverAlInicio() {
     reproductor.cerrar();
+    onda.cerrar();
     dibujo.activar(false);
     redactor.cerrar();
     pantalla.cerrar();
@@ -483,6 +485,7 @@ async function elegirVersion(version) {
     estado.version = version;
     estado.mirado = null;
     dibujo.activar(false);
+    onda.cerrar();
     await redactor.cerrar();
     // El historial es de una versión sola: un ⌘Z que cruzara de render
     // resucitaría un comentario adentro de otro archivo.
@@ -504,6 +507,7 @@ async function elegirVersion(version) {
         // hay nada que señalar.
         dibujo.activar(true);
         reproductor.pintarMarcas();
+        onda.abrir(version);
         // Con una edición no hay url: la segunda pantalla reproduce un archivo
         // por su cuenta, y una edición se compone en este proceso, cuadro a
         // cuadro. Se le dice igual, para que no se quede mostrando el render
@@ -752,6 +756,14 @@ function wire() {
     });
 
     reproductor.wire();
+    onda.wire();
+    // El tramo arrastrado sobre la onda es lo mismo que Entrada y Salida: si
+    // hay un comentario abierto pasa a ser el suyo, y si no queda marcado para
+    // el próximo «Comentar».
+    onda.al.seleccionar = (desde, hasta) => {
+        if (redactor.abierto()) redactor.abrir({ t: desde, tHasta: hasta });
+        else reproductor.marcarRango(desde, hasta);
+    };
     dibujo.wire();
     panel.wire();
     redactor.wire();
@@ -853,6 +865,7 @@ function wire() {
 
     $('#btn-deshacer-todo').innerHTML = iconos.deshacer;
     $('#btn-rehacer-todo').innerHTML = iconos.rehacer;
+    $('#btn-onda').innerHTML = iconos.onda;
     $('#btn-deshacer-todo').addEventListener('click', deshacer);
     $('#btn-rehacer-todo').addEventListener('click', rehacer);
 
@@ -888,7 +901,8 @@ function wire() {
         // abajo y no arriba de todo.
         if (vistas.enRender()) return;
 
-        // ⌘S y ⌘E pliegan las columnas de los costados. Van ANTES del
+        // ⌘S y ⌘E pliegan las columnas de los costados, y ⌘B esconde la forma
+        // de onda. Van ANTES del
         // reproductor porque ese se va sin hacer nada en cuanto ve un ⌘, y
         // DESPUÉS del `return` de Ajustes: con el panel de ajustes abierto no
         // corre ningún atajo de la app, igual que con las teclas de una letra.
@@ -896,6 +910,12 @@ function wire() {
         // A diferencia del ⌘Z de más arriba, estos dos sí corren con el cursor
         // adentro de un campo de texto; el porqué está en `paneles.teclas`.
         if (paneles.teclas(e)) {
+            e.preventDefault();
+            return;
+        }
+        // ⇧Z alterna el zoom de la onda. Como las letras del reproductor, no
+        // corre adentro de un campo: ahí es una Z mayúscula.
+        if (!enCampoDeTexto(e) && onda.teclas(e)) {
             e.preventDefault();
             return;
         }

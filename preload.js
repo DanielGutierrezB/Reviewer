@@ -71,6 +71,7 @@ contextBridge.exposeInMainWorld('rv', {
     olvidarCarpeta: ruta => ipcRenderer.invoke('olvidar-carpeta', ruta),
     abrirCarpeta: raiz => ipcRenderer.invoke('abrir-carpeta', raiz),
     prepararVideo: ruta => ipcRenderer.invoke('preparar-video', ruta),
+    formaDeOnda: ruta => ipcRenderer.invoke('forma-de-onda', ruta),
     abrirEdicion: ruta => ipcRenderer.invoke('abrir-edicion', ruta),
     exportarFeedback: clase => ipcRenderer.invoke('exportar-feedback', { clase }),
 

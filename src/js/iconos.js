@@ -139,6 +139,8 @@ export const PIEZAS = {
     salida: `<path ${LINEA} d="M14.5 5 H18 V19 H14.5"/><path ${LINEA} d="M11 8 L7 12 L11 16"/>`,
     quitarTramo: `<path ${LINEA} d="M7.5 5 H4.5 V19 H7.5 M16.5 5 H19.5 V19 H16.5"/><path ${LINEA} d="M9.5 9.5 L14.5 14.5 M14.5 9.5 L9.5 14.5"/>`,
     limpiar: `<path ${LINEA} d="M4.5 7 H19.5 M9.5 7 V4.5 H14.5 V7"/><path ${LINEA} d="M6.5 7 L7.5 19.5 H16.5 L17.5 7"/>`,
+    // La forma de onda: barras de alturas distintas alrededor de un centro.
+    onda: `<path ${LINEA} d="M4 10.5 V13.5 M8 7 V17 M12 4.5 V19.5 M16 8.5 V15.5 M20 10.5 V13.5"/>`,
     adjuntar: `<path ${LINEA} d="M19.5 11.5 L12.2 18.8 A4.8 4.8 0 0 1 5.4 12 L12.9 4.5 A3.2 3.2 0 0 1 17.4 9 L10.2 16.2 A1.6 1.6 0 0 1 7.9 13.9 L14.6 7.2"/>`,
     borrar: `<path ${LINEA} d="M6.5 6.5 L17.5 17.5 M17.5 6.5 L6.5 17.5"/>`
 };
@@ -149,6 +151,7 @@ export const entrada = svg(PIEZAS.entrada);
 export const salida = svg(PIEZAS.salida);
 export const quitarTramo = svg(PIEZAS.quitarTramo);
 export const limpiar = svg(PIEZAS.limpiar);
+export const onda = svg(PIEZAS.onda);
 export const lapices = {
     libre: svg(PIEZAS.libre),
     flecha: svg(PIEZAS.flecha),

@@ -89,6 +89,7 @@ export function anchoValido(cual, px) {
 const sesion = {
     clases: true,
     comentarios: true,
+    onda: true,
     anchoClases: ANCHOS.clases.porDefecto,
     anchoComentarios: ANCHOS.comentarios.porDefecto
 };
@@ -171,6 +172,7 @@ function aplicar() {
     const vista = $('#vista-revision');
     vista.classList.toggle('sin-clases', !sesion.clases);
     vista.classList.toggle('sin-panel', !sesion.comentarios);
+    vista.classList.toggle('sin-onda', !sesion.onda);
     medidas();
 
     // El `title` cambia con el estado porque es la única parte de la interfaz
@@ -182,6 +184,9 @@ function aplicar() {
     $('#plegar-panel').title = sesion.comentarios
         ? 'Ocultar los comentarios (⌘E)'
         : 'Mostrar los comentarios (⌘E)';
+    const onda = $('#btn-onda');
+    onda.setAttribute('aria-pressed', String(sesion.onda));
+    onda.title = sesion.onda ? 'Ocultar la forma de onda (⌘B)' : 'Mostrar la forma de onda (⌘B)';
 
     ubicarRedactor();
     if (escribiendo) campo.focus();
@@ -193,6 +198,7 @@ async function recordar() {
         paneles: {
             clases: sesion.clases,
             comentarios: sesion.comentarios,
+            onda: sesion.onda,
             anchoClases: sesion.anchoClases,
             anchoComentarios: sesion.anchoComentarios
         }
@@ -207,7 +213,10 @@ export function alternar(cual) {
 }
 
 /**
- * `⌘S` y `⌘E`.
+ * `⌘S`, `⌘E` y `⌘B`: las clases, los comentarios y la forma de onda.
+ *
+ * `⌘W` habría sido la letra de la onda y no se puede: es «cerrar ventana» en
+ * el menú que macOS le pone a la app por defecto.
  *
  * **No respetan `enCampoDeTexto`, y es a propósito.** La guarda existe para que
  * escribir la palabra «idea» adentro de un comentario no abra otro comentario,
@@ -231,7 +240,7 @@ export function teclas(evento) {
     if (!evento.metaKey || evento.altKey || evento.shiftKey) return false;
     if ($('#vista-revision').hidden) return false;
 
-    const cual = { s: 'clases', e: 'comentarios' }[String(evento.key).toLowerCase()];
+    const cual = { s: 'clases', e: 'comentarios', b: 'onda' }[String(evento.key).toLowerCase()];
     if (!cual) return false;
     alternar(cual);
     return true;
@@ -348,6 +357,7 @@ export function wire() {
     const guardados = (estado.ajustes && estado.ajustes.paneles) || {};
     sesion.clases = guardados.clases !== false;
     sesion.comentarios = guardados.comentarios !== false;
+    sesion.onda = guardados.onda !== false;
     sesion.anchoClases = anchoValido('clases', guardados.anchoClases);
     sesion.anchoComentarios = anchoValido('comentarios', guardados.anchoComentarios);
 
@@ -358,6 +368,7 @@ export function wire() {
     $('#plegar-panel').addEventListener('click', () => alternar('comentarios'));
     $('#franja-clases').addEventListener('click', () => alternar('clases'));
     $('#franja-panel').addEventListener('click', () => alternar('comentarios'));
+    $('#btn-onda').addEventListener('click', () => alternar('onda'));
 
     agarrar('clases', $('#tirador-clases'));
     agarrar('comentarios', $('#tirador-panel'));

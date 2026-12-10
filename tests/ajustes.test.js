@@ -123,6 +123,14 @@ module.exports = async function (t) {
         t.eq(a.paneles.comentarios, true);
     });
 
+    t.test('la forma de onda arranca a la vista y se recuerda oculta', () => {
+        // Un archivo de antes de que existiera no tiene la clave, y leer la
+        // ausencia como «oculta» la escondería en todas las instalaciones.
+        t.eq(ajustes.sanear(null).paneles.onda, true);
+        t.eq(ajustes.sanear({ paneles: { clases: false } }).paneles.onda, true);
+        t.eq(ajustes.sanear({ paneles: { onda: false } }).paneles.onda, false);
+    });
+
     t.test('cualquier cosa en paneles que no sea false deja el panel a la vista', () => {
         // Un archivo escrito a mano con `"clases": "no"` no puede dejar la app
         // abriendo con una columna de 16 px y ninguna explicación.

@@ -23,6 +23,7 @@ const edicionLib = require('../engine/edicion');
 const entregaLib = require('../engine/entrega');
 const exportarLib = require('../engine/exportar');
 const generalLib = require('../engine/general');
+const onda = require('../engine/onda');
 const proxy = require('../engine/proxy');
 const referenciasLib = require('../engine/referencias');
 const versiones = require('../engine/versiones');
@@ -284,6 +285,23 @@ function registrar(dependencias) {
             return { ok: false, error: `No se pudo preparar el video: ${r.error}` };
         }
         return { ok: true, url: puente.permitir(r.ruta), proxy: true, reusado: false, media };
+    });
+
+    /**
+     * La forma de onda de una versión, resumida en baldes de 5 ms.
+     *
+     * Del ORIGINAL y no del proxy, como los cuadros: lo que hay que ver es el
+     * audio que va a entregar Claude, no una recompresión.
+     */
+    ipcMain.handle('forma-de-onda', async (e, ruta) => {
+        const encontrado = abierta && versiones.buscarVersion(abierta.clases, ruta);
+        if (!encontrado) return { ok: false, error: 'Ese video no es de la carpeta abierta.' };
+        const { version } = encontrado;
+        if (version.edicion) return { ok: false, sinAudio: true, error: 'Una edición sin renderizar no tiene un audio que leer.' };
+        if (!version.media.ok || !version.media.conAudio) return { ok: false, sinAudio: true, error: 'Este render no tiene audio.' };
+        const r = await onda.calcular(ruta);
+        if (!r.ok) puente.anotar('onda.falla', { error: r.error });
+        return r;
     });
 
     /**

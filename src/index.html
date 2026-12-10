@@ -180,6 +180,15 @@
                 </div>
             </div>
 
+            <!-- La forma de onda del audio, pegada al video que suena. Sin zoom
+                 es la clase entera; con zoom, unos segundos alrededor del
+                 cabezal, que queda quieto en el centro. -->
+            <div class="onda" id="onda" hidden>
+                <canvas id="onda-lienzo" class="onda-lienzo"
+                        title="Clic: llevar el cabezal ahí. Arrastrar: elegir un tramo para comentar. ⌥ + rueda: acercar y alejar. ⇧Z: todo o el último zoom."></canvas>
+                <p class="onda-aviso" id="onda-aviso" hidden></p>
+            </div>
+
             <!-- Arriba de la línea, lo que se le HACE al video: dibujar,
                  deshacer, mover los bordes y comentar. Abajo queda solo el
                  transporte, centrado. Separarlos es lo que deja encontrar el
@@ -193,6 +202,9 @@
                     <button class="icono icono-dibujo" id="btn-limpiar" title="Borrar todo el dibujo"></button>
                 </div>
                 <div class="herramientas-spacer"></div>
+                <button class="icono icono-dibujo" id="btn-onda" aria-pressed="true"
+                        title="Ocultar la forma de onda (⌘B)"></button>
+                <span class="herramientas-sep" aria-hidden="true"></span>
                 <button class="icono icono-dibujo" id="btn-deshacer-todo" title="Deshacer (⌘Z)" disabled></button>
                 <button class="icono icono-dibujo" id="btn-rehacer-todo" title="Rehacer (⇧⌘Z)" disabled></button>
                 <span class="herramientas-sep" aria-hidden="true"></span>

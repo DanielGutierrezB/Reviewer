@@ -177,6 +177,8 @@ const DEFAULTS = {
          */
         clases: true,
         comentarios: true,
+        /** Si la forma de onda bajo el video está a la vista (⌘B). */
+        onda: true,
         /**
          * Cuánto ancho se le dio a cada columna, en píxeles.
          *
@@ -292,6 +294,7 @@ function sanear(crudo) {
             // apretando ⌘S y ⌘E.
             clases: paneles.clases !== false,
             comentarios: paneles.comentarios !== false,
+            onda: paneles.onda !== false,
             anchoClases: ancho('clases', paneles.anchoClases),
             anchoComentarios: ancho('comentarios', paneles.anchoComentarios)
         }
