@@ -132,6 +132,12 @@ function ventana(t) {
     return { desde: t - sesion.ancho / 2, hasta: t + sesion.ancho / 2 };
 }
 
+/** Los colores salen del CSS y cambian con el fondo: hay que volver a leerlos. */
+export function refrescarColores() {
+    sesion.colores = null;
+    sesion.ultimo = null;
+}
+
 /** Un tiempo, al comienzo de su cuadro: los bordes de un tramo caen en cuadros. */
 function anclar(t) {
     return fmt.segundosDe(fmt.cuadroDe(Math.max(0, t), fps()), fps());

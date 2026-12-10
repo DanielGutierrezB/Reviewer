@@ -57,13 +57,32 @@ export function manoActiva() {
     return sesion.mano;
 }
 
-/** Que la imagen cubra siempre el lienzo: nunca se ve el fondo por un costado. */
+/**
+ * Hasta dónde se puede mover la imagen, medido contra el escenario entero y no
+ * contra el recuadro del video: acercada, la imagen usa todo el lugar.
+ *
+ * En cada eje, si la imagen es más grande que el escenario no puede dejar ver
+ * el fondo por ese lado; si es más chica, no puede salirse. Encajada no se
+ * mueve.
+ */
 function acotar() {
+    if (!acercado()) {
+        sesion.x = 0;
+        sesion.y = 0;
+        return;
+    }
     const l = lienzo();
-    const w = l.clientWidth;
-    const h = l.clientHeight;
-    sesion.x = Math.min(0, Math.max(w - w * sesion.escala, sesion.x));
-    sesion.y = Math.min(0, Math.max(h - h * sesion.escala, sesion.y));
+    const marco = escenario().getBoundingClientRect();
+    const caja = l.getBoundingClientRect();
+    const eje = (valor, origen, lado, total) => {
+        const grande = lado * sesion.escala;
+        const [min, max] = grande >= total
+            ? [total - origen - grande, -origen]
+            : [-origen, total - origen - grande];
+        return Math.min(max, Math.max(min, valor));
+    };
+    sesion.x = eje(sesion.x, caja.left - marco.left, l.clientWidth, marco.width);
+    sesion.y = eje(sesion.y, caja.top - marco.top, l.clientHeight, marco.height);
 }
 
 function aplicar() {

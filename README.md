@@ -476,9 +476,18 @@ La copia va al caché de la app —`~/Library/Caches/Reviewer`— y **nunca** al
 del render: la carpeta del editor es lo que esta app promete no ensuciar. Los
 cuadros que se le mandan a Claude salen siempre del original.
 
+**El fondo detrás del video: negro, rojo o gris neutro.** Tres muestras arriba
+a la izquierda del visor. Rojo hace saltar un borde negro que sobre negro no se
+ve. Gris neutro es para juzgar el color, y con él la interfaz entera pierde el
+tinte —superficies, textos, acento y onda pasan a grises sin croma, con el
+escenario en gris medio—, porque la imagen se mira contra lo que la rodea. Es un
+atributo en `<html>` y el resto lo hace el CSS, así que lo que salga de las
+variables ya lo respeta. Se recuerda.
+
 **Acercarse al video, como en After Effects.** Para dibujar donde el cuadro
 entero no deja: una letra de un menú, un ícono de una captura. Pellizcar el
-trackpad o ⌥ + rueda acerca hacia donde está el puntero, hasta 8×; dos dedos
+trackpad o ⌥ + rueda acerca hacia donde está el puntero, hasta 8×, y la imagen
+usa el escenario entero, no solo el recuadro del video; dos dedos
 mueven la imagen; la mano (H, o mantener el espacio y arrastrar, o el botón del
 medio del mouse) la arrastra; **⌘F** vuelve a encajarla. El video, la pizarra y
 el dibujo de un comentario reciben la misma transformación y cada punto se

@@ -12,6 +12,8 @@
     --text-dim: #a3aab9;
     --text-mute: #6f7889;
     --accent: #4f9cf9;
+    --accent-rgb: 79, 156, 249;
+    --accent-hover: #67aafa;
     --accent-dim: #2f6cb8;
     --ok: #3ecf8e;
     --warn: #f5b544;
@@ -20,6 +22,35 @@
     --abierto: #f5b544;
     --radius: 10px;
     --radius-sm: 6px;
+    --escenario-fondo: #0a0c10;
+}
+
+/* Los otros dos fondos del video (ver `fondo.js`).
+
+   Rojo, para que un borde negro que sobre negro no se ve salte a la vista.
+
+   Gris neutro, para juzgar el color. La imagen se compara contra lo que la
+   rodea: un azul de interfaz al lado la hace ver más cálida, y un fondo casi
+   negro la hace ver más contrastada de lo que es. Por eso con el gris la
+   interfaz entera pierde el tinte —superficies, textos y acento pasan a grises
+   sin croma— y el escenario es un gris medio. Los colores de estado se quedan:
+   son chicos, están lejos de la imagen y dicen algo que el gris no diría. */
+:root[data-fondo="rojo"] { --escenario-fondo: #d40000; }
+:root[data-fondo="gris"] {
+    --bg: #1f1f1f;
+    --surface: #262626;
+    --surface-2: #2e2e2e;
+    --surface-3: #383838;
+    --border: #404040;
+    --border-soft: #333333;
+    --text: #ececec;
+    --text-dim: #b4b4b4;
+    --text-mute: #8c8c8c;
+    --accent: #e0e0e0;
+    --accent-rgb: 224, 224, 224;
+    --accent-hover: #ffffff;
+    --accent-dim: #8c8c8c;
+    --escenario-fondo: #808080;
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -206,7 +237,7 @@ kbd {
     color: #06111f;
     font-weight: 600;
 }
-.btn-primario:hover:not(:disabled) { background: #67aafa; border-color: #67aafa; }
+.btn-primario:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
 
 .icono {
     font: inherit;
@@ -249,7 +280,7 @@ kbd {
     padding: 44px 36px;
     transition: border-color .12s, background .12s;
 }
-.inicio-caja.is-encima { border-color: var(--accent); background: rgba(79, 156, 249, .07); }
+.inicio-caja.is-encima { border-color: var(--accent); background: rgba(var(--accent-rgb), .07); }
 .inicio-caja h1 { font-size: 19px; font-weight: 600; letter-spacing: -0.01em; }
 .inicio-sub { color: var(--text-dim); margin: 10px auto 22px; max-width: 46ch; }
 .inicio-sub code { color: var(--text); }

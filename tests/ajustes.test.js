@@ -123,6 +123,13 @@ module.exports = async function (t) {
         t.eq(a.paneles.comentarios, true);
     });
 
+    t.test('el fondo del video es negro salvo que se haya elegido otro de los tres', () => {
+        t.eq(ajustes.sanear(null).visor.fondo, 'negro');
+        t.eq(ajustes.sanear({ visor: { fondo: 'gris' } }).visor.fondo, 'gris');
+        t.eq(ajustes.sanear({ visor: { fondo: 'rojo' } }).visor.fondo, 'rojo');
+        t.eq(ajustes.sanear({ visor: { fondo: 'verde' } }).visor.fondo, 'negro', 'lo que no es uno de los tres vuelve a negro');
+    });
+
     t.test('la forma de onda arranca a la vista y se recuerda oculta', () => {
         // Un archivo de antes de que existiera no tiene la clave, y leer la
         // ausencia como «oculta» la escondería en todas las instalaciones.

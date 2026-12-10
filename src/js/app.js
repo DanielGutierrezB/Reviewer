@@ -31,6 +31,7 @@ import * as bordes from './bordes.js';
 import * as dependencias from './dependencias.js';
 import * as onda from './onda.js';
 import * as encuadre from './encuadre.js';
+import * as fondo from './fondo.js';
 
 // ─── La carpeta ───────────────────────────────────────────────
 
@@ -762,6 +763,8 @@ function wire() {
     $('#btn-mano').innerHTML = iconos.mano;
     encuadre.al.cambio = dibujo.reajustar;
     encuadre.wire();
+    fondo.al.cambio = onda.refrescarColores;
+    fondo.wire();
     // El tramo arrastrado sobre la onda es lo mismo que Entrada y Salida: si
     // hay un comentario abierto pasa a ser el suyo, y si no queda marcado para
     // el próximo «Comentar».

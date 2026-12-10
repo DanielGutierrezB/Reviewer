@@ -29,6 +29,13 @@ const workspace = require('./workspace');
 const PROVEEDORES = ['ollama', 'openai', 'claude'];
 
 /**
+ * Los fondos detrás del video. Negro es el de siempre; rojo hace saltar a la
+ * vista un borde negro que sobre negro no se ve; gris neutro es para juzgar el
+ * color, y con él la interfaz entera pasa a grises sin tinte.
+ */
+const FONDOS = ['negro', 'rojo', 'gris'];
+
+/**
  * Cuántas carpetas de renders se recuerdan.
  *
  * Seis, y el tope se aplica al SANEAR: quien agregue una séptima no tiene que
@@ -140,6 +147,8 @@ const DEFAULTS = {
          */
         curso: null
     },
+    /** El fondo detrás del video: uno de `FONDOS`. */
+    visor: { fondo: 'negro' },
     pantalla: {
         /**
          * A qué pantalla se mandó el render la última vez, por NOMBRE.
@@ -285,6 +294,9 @@ function sanear(crudo) {
             // desplegable se pinta.
             destino: typeof pantalla.destino === 'string' ? pantalla.destino : ''
         },
+        visor: {
+            fondo: FONDOS.includes(crudo && crudo.visor && crudo.visor.fondo) ? crudo.visor.fondo : 'negro'
+        },
         paneles: {
             // `!== false` por lo mismo que `alArrancar`: un `ajustes.json`
             // escrito antes de que esta clave existiera no la tiene, y leer la
@@ -386,6 +398,7 @@ function llmActivo(ajustes) {
 
 module.exports = {
     PROVEEDORES,
+    FONDOS,
     RECIENTES,
     ANCHOS,
     DEFAULTS,

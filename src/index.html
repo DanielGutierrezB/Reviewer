@@ -135,8 +135,18 @@
                      uno plegado el botón se iría con él, y el gesto de cerrar
                      dejaría de tener dónde apretarse. Cada uno apunta a la
                      columna que maneja. -->
-                <button class="icono icono-chico plegar" id="plegar-clases"
-                        title="Ocultar las clases (⌘S)">⟨</button>
+                <div class="visor-izquierda">
+                    <button class="icono icono-chico plegar" id="plegar-clases"
+                            title="Ocultar las clases (⌘S)">⟨</button>
+                    <!-- El fondo detrás del video. Tres muestras y no un
+                         desplegable: se cambia mirando la imagen, y la muestra
+                         dice el color sin tener que leer nada. -->
+                    <div class="fondos" id="fondos" role="group" aria-label="Fondo detrás del video">
+                        <button type="button" class="fondo" data-fondo="negro" title="Fondo negro"></button>
+                        <button type="button" class="fondo" data-fondo="rojo" title="Fondo rojo: para ver bordes negros que sobre negro no se ven"></button>
+                        <button type="button" class="fondo" data-fondo="gris" title="Fondo gris neutro: para juzgar el color. La interfaz también pasa a gris"></button>
+                    </div>
+                </div>
                 <div class="visor-titulo">
                     <h2 id="visor-nombre">—</h2>
                     <span class="visor-ficha" id="visor-ficha"></span>
