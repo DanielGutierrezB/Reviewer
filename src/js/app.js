@@ -247,14 +247,33 @@ async function hizoClaude({ cuantos, rutas }) {
  * borró con el reemplazo y hay que esperar la nueva, con su cartel de avance.
  * Lo mismo si el cambio de fuente no carga: una apertura entera al menos dice
  * por qué.
+ *
+ * **Un aviso del mismo archivo que ya está puesto no hace nada.** El aviso
+ * trae la ficha del archivo nuevo, y la misma ficha dos veces es el mismo
+ * archivo: recargar el video y repintar la lista por eso es parpadear sin que
+ * haya cambiado nada. Y la lista se repinta solo si cambió la marca: el
+ * renglón de una clase que ya figuraba procesada se ve igual.
  */
-async function cambioElAudio({ ruta, procesado }) {
+const ultimoReemplazo = new Map();
+
+async function cambioElAudio({ ruta, procesado, ficha }) {
+    const clave = ficha ? `${ficha.bytes}:${ficha.mtime}` : null;
+    if (clave && ultimoReemplazo.get(ruta) === clave) return;
+    if (clave) ultimoReemplazo.set(ruta, clave);
+
+    let cambioLaMarca = false;
     for (const clase of estado.clases) {
-        for (const v of clase.versiones) if (v.ruta === ruta) v.audioProcesado = procesado;
+        for (const v of clase.versiones) {
+            if (v.ruta !== ruta || v.audioProcesado === procesado) continue;
+            v.audioProcesado = procesado;
+            cambioLaMarca = true;
+        }
     }
-    pintarClases();
-    pintarVersiones();
-    audio.pintarVolver();
+    if (cambioLaMarca) {
+        pintarClases();
+        pintarVersiones();
+        audio.pintarVolver();
+    }
 
     const version = estado.version;
     if (!version || version.ruta !== ruta) return;
@@ -276,7 +295,7 @@ async function cambioElAudio({ ruta, procesado }) {
         url = abierto.url;
     }
     antesDespues.abrir(version, url);
-    onda.abrir(version);
+    onda.abrir(version, { conservar: true });
     pantalla.mostrar(url, version.media);
 }
 

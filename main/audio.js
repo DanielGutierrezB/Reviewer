@@ -81,6 +81,7 @@ const presets = require('../engine/audiopro/presets');
 const lotes = require('../engine/audio-lote');
 const onda = require('../engine/onda');
 const proceso = require('../engine/audio-proceso');
+const recorrido = require('../engine/audio-clase');
 const proxy = require('../engine/proxy');
 const versiones = require('../engine/versiones');
 const { runFfmpeg, runFfprobe } = require('../engine/audiopro/ffmpeg-run');
@@ -338,6 +339,10 @@ function ajustesDeLaCadena(masterDir) {
         // El control de etapas es nuestro: `skipUnchanged` saltearía una clase
         // por su huella y devolvería «sin cambios» donde esperamos un master.
         skipUnchanged: false,
+        // El core viene con `true`: con más de un segundo de silencio al
+        // principio le corta la cabeza al master con `atrim`, y el audio queda
+        // adelantado contra el video. El panel lo apaga por lo mismo.
+        trimSilence: false,
         concurrency: 1
     };
 }
@@ -384,13 +389,18 @@ function tirar(archivos) {
  *
  * Las rutas de la caché se piden antes del `rename` a propósito: salen del
  * tamaño y la fecha del render, y después del `rename` ya son las del nuevo.
+ *
+ * El aviso lleva la ficha del archivo nuevo: es lo que deja a la ventana
+ * reconocer un aviso repetido y no recargar el video por un archivo que ya
+ * tiene puesto.
  */
 function publicar(rutas, estado, nuevo, procesada) {
     const viejas = cachesDe(rutas.render);
     proceso.reemplazar(rutas, estado, nuevo, { procesada });
     tirar(viejas);
-    puente.anotar('audio.reemplaza', { procesada });
-    puente.mandar('audio-reemplazado', { ruta: rutas.render, procesado: procesada });
+    const ficha = proceso.ficha(rutas.render);
+    puente.anotar('audio.reemplaza', { archivo: path.basename(rutas.render), procesada });
+    puente.mandar('audio-reemplazado', { ruta: rutas.render, procesado: procesada, ficha });
 }
 
 /** La cadena de Audio Pro sobre el par original + Adobe. */
@@ -488,60 +498,32 @@ function ponerAvance(clase, fraccion) {
 /**
  * Una clase, de donde haya quedado hasta el final.
  *
- * Cada etapa se anota apenas termina: si la app se cierra a mitad, la próxima
- * vez sigue de ahí. La de Adobe guarda además su `trackId`, que es lo que
- * evita volver a subir —y volver a pagar— lo que ya está del otro lado.
- *
- * Lo primero es saber de qué render es lo guardado. Si el que hay en el disco
- * no es ni el original ni el que escribió Audio Pro, Claude entregó otro corte
- * con el mismo nombre: lo guardado es de otro video y se empieza de cero.
- *
- * Nadie más escribe el `estado.json` de esta clase mientras esto corre:
- * `engine/audio-lote.js` no le da la misma clase a dos tareas.
+ * El recorrido —de qué render es lo guardado, qué etapa sigue, cuándo se
+ * publica y cuándo se termina— es `engine/audio-clase.js`, que se prueba sin
+ * Electron. Acá está lo que hace cada etapa. Cada una se anota apenas
+ * termina: si la app se cierra a mitad, la próxima vez sigue de ahí. La de
+ * Adobe guarda además su `trackId`, que es lo que evita volver a subir —y
+ * volver a pagar— lo que ya está del otro lado.
  *
  * @returns {Promise<{ok: boolean, motivo?: string}>}
  */
 async function procesarClase(esteLote, clase) {
-    const rutas = proceso.rutas(esteLote.raiz, clase.archivo);
-    const actual = proceso.ficha(rutas.render);
-    if (!actual) throw new Error('el render ya no está en la carpeta');
-
-    let estado = proceso.leerEstado(rutas);
-    const donde = proceso.situacion(estado, actual);
-    if (donde === 'otro') estado = proceso.empezarDeCero(rutas, actual);
-    else proceso.paraVolverAProcesar(estado);
-    proceso.guardarEstado(rutas, estado);
-
-    const anotar = etapa => {
-        proceso.anotar(estado, etapa);
-        proceso.guardarEstado(rutas, estado);
-    };
     // La duración es lo que convierte el `time=` de ffmpeg en una fracción, y
     // la de Adobe sale de ahí. Si el escaneo no la trajo, ffprobe la da en un
     // momento; sin ella la barra igual avanza, pero de etapa en etapa.
     if (!clase.duracion) clase.duracion = await duracionDe(clase.ruta).catch(() => 0);
     const avanzar = fraccion => ponerAvance(clase, fraccion);
 
-    for (;;) {
-        if (esteLote.cancelado) return { ok: false, motivo: 'cancelado' };
-        const etapa = proceso.siguienteEtapa(estado, rutas);
-        if (!etapa) return { ok: true };
-
-        if (etapa === 'adobe' && esteLote.esperando) {
-            // Otra clase ya frenó el lote por créditos o por la sesión: esta
-            // no sube nada. Lo que sacó queda anotado y retoma desde Adobe.
-            return { ok: false, motivo: esteLote.esperando };
-        }
-
-        ponerEtapa(clase, etapa);
-
-        if (etapa === 'extraer') {
+    const hacer = {
+        async extraer({ rutas, estado }) {
             if (!fs.existsSync(rutas.vozOriginal)) {
-                // Del render solo mientras tiene su audio: el procesado
-                // copiado acá pasaría por original, y la próxima vuelta le
-                // mandaría a Adobe su propia salida.
-                if (donde === 'procesada') {
-                    throw new Error('falta el audio original de esta clase: procesarla de nuevo sería pasar por Adobe un audio que ya pasó');
+                // La ficha ya dijo que el render es el original; la marca de
+                // adentro del archivo lo confirma aunque el `estado.json` se
+                // haya perdido o mienta.
+                const pista = await runFfprobe(proceso.comandos.leerMarca(rutas.render)).catch(() => '');
+                if (proceso.llevaMarca(pista)) {
+                    puente.anotar('audio.corta', { archivo: clase.archivo, motivo: 'el render ya tiene el audio de Audio Pro' });
+                    throw new Error('este render ya tiene el audio procesado y no está su original: no se vuelve a mandar a Adobe');
                 }
                 estado.voz = proceso.codecDeLaVoz(clase.audioCodec);
                 await aTemporal(rutas.vozOriginal, tmp => proceso.comandos.guardarOriginal(rutas.render, tmp, estado.voz),
@@ -549,8 +531,8 @@ async function procesarClase(esteLote, clase) {
             }
             await aTemporal(rutas.original, tmp => proceso.comandos.extraer(rutas.vozOriginal, tmp),
                 { timeout: 30 * 60 * 1000, duration: clase.duracion, onProgress: avanzar });
-            anotar('extraer');
-        } else if (etapa === 'adobe') {
+        },
+        async adobe({ rutas, estado, guardar }) {
             const listo = await alistarUnaVez();
             if (!listo.ok) return { ok: false, motivo: listo.motivo };
             let procesandoDesde = 0;
@@ -563,7 +545,7 @@ async function procesarClase(esteLote, clase) {
                     trackId: estado.trackId || undefined,
                     onTrack: id => {
                         estado.trackId = id;
-                        proceso.guardarEstado(rutas, estado);
+                        guardar();
                     },
                     onStatus: paso => {
                         if (paso === phonos.STATES.PROCESANDO && !procesandoDesde) procesandoDesde = Date.now();
@@ -584,12 +566,13 @@ async function procesarClase(esteLote, clase) {
                 if (e && e.code === 'AUTH') return { ok: false, motivo: 'sin-sesion' };
                 throw e;
             }
-            anotar('adobe');
-        } else if (etapa === 'alinear') {
+            return { ok: true };
+        },
+        async alinear({ rutas }) {
             const r = await alineador.alignToOriginal(rutas.original, rutas.adobeCrudo, rutas.adobe);
             if (r.note) clase.notas = [...(clase.notas || []), r.note];
-            anotar('alinear');
-        } else if (etapa === 'masterizar') {
+        },
+        async masterizar({ rutas, estado }) {
             const r = await masterizar(rutas, pct => avanzar(pct / 100));
             if (r.notas.length) clase.notas = [...(clase.notas || []), ...r.notas];
             estado.modo = r.mode;
@@ -601,12 +584,12 @@ async function procesarClase(esteLote, clase) {
                 ffmpeg: binPaths.verificar().version,
                 cuando: new Date().toISOString()
             }, null, 1));
-            anotar('masterizar');
-        } else if (etapa === 'armar') {
+        },
+        async armar({ rutas }) {
             await aTemporal(rutas.armado, tmp => proceso.comandos.armar(rutas.render, rutas.master, tmp),
                 { timeout: 60 * 60 * 1000, duration: clase.duracion, onProgress: avanzar });
-            anotar('armar');
-        } else if (etapa === 'verificar') {
+        },
+        async verificar({ rutas, estado, guardar }) {
             const medidas = await medir(rutas.armado, rutas.render);
             const desfase = await alineador.masterMatchesOriginal(rutas.original, rutas.master);
             const r = proceso.verificar({
@@ -621,13 +604,21 @@ async function procesarClase(esteLote, clase) {
                 // se tira para que retomar no lo dé por bueno.
                 try { fs.rmSync(rutas.armado, { force: true }); } catch (e) { /* ya no estaba */ }
                 estado.hechas = estado.hechas.filter(x => x !== 'armar');
-                proceso.guardarEstado(rutas, estado);
+                guardar();
                 throw new Error(r.problemas.join('; '));
             }
-            publicar(rutas, estado, rutas.armado, true);
-            anotar('verificar');
         }
-    }
+    };
+
+    return recorrido.recorrer(esteLote.raiz, clase, esteLote, {
+        hacer,
+        publicar: (rutas, estado, nuevo) => publicar(rutas, estado, nuevo, true),
+        alEtapa: etapa => {
+            puente.anotar('audio.etapa', { archivo: clase.archivo, etapa });
+            ponerEtapa(clase, etapa);
+        },
+        alCortar: (motivo, datos) => puente.anotar('audio.corta', { motivo, ...datos })
+    });
 }
 
 /**
@@ -647,6 +638,10 @@ async function correrLote() {
             else if (clase.etapa === 'error') puente.anotar('audio.clase', { ok: false, error: clase.error });
             avisarLote();
         },
+        alRepetir: clase => puente.anotar('audio.corta', {
+            archivo: clase.archivo,
+            motivo: 'una clase terminada volvió a la fila'
+        }),
         // Una sola vez por freno, aunque el aviso llegue de tres clases.
         alFrenar: motivo => {
             puente.anotar('audio.frena', { motivo, enVuelo: esteLote.enVuelo.size });
@@ -676,6 +671,7 @@ function terminarLote({ quedaron, fallaron }) {
     relojCreditos = null;
     clearTimeout(avisoPendiente);
     avisoPendiente = null;
+    if (lote) proceso.limpiarHuerfanos(lote.raiz);
     lote = null;
     puente.mandar('audio-avance', { corriendo: false, clases: [], termino: { quedaron, fallaron } });
     puente.anotar('audio.lote', { quedaron, fallaron });
@@ -896,6 +892,11 @@ function registrar(dependencias) {
         if (!abierta) return { ok: false, error: 'No hay ninguna carpeta abierta.' };
         const ffmpeg = binPaths.verificar();
         if (!ffmpeg.ok) return { ok: false, error: ffmpeg.error };
+        // Lo que dejó una corrida que se cortó: un `armado.tmp-*` es un render
+        // entero. Solo los de procesos muertos, así que da lo mismo si hay un
+        // lote andando.
+        const tirados = proceso.limpiarHuerfanos(abierta.raiz);
+        if (tirados.length) puente.anotar('audio.limpia', { temporales: tirados.length });
         return { ok: true, raiz: abierta.raiz, clases: proceso.candidatas(abierta.clases, abierta.raiz) };
     });
 

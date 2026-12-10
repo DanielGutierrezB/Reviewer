@@ -376,16 +376,32 @@ export function teclas(evento) {
  *
  * Una edición sin renderizar o un render sin audio esconden la franja: una
  * raya plana ahí diría «silencio», que es otra cosa que «no hay audio».
+ *
+ * `conservar` es para el mismo render con otro audio —Audio Pro lo acaba de
+ * reemplazar—: la onda de antes queda dibujada hasta que llega la nueva, con
+ * su zoom y su tramo. Vaciar la franja y escribir «Leyendo el audio…» en el
+ * medio de la revisión es un parpadeo por algo que se resuelve en un momento.
  */
-export async function abrir(version) {
-    cerrar();
-    if (!version || version.edicion || !version.media || !version.media.conAudio) return;
-    const ruta = version.ruta;
+export async function abrir(version, { conservar = false } = {}) {
+    const ruta = version && version.ruta;
+    const sigue = Boolean(conservar && ruta && sesion.ruta === ruta && sesion.datos);
+    if (!sigue) cerrar();
+    if (!version || version.edicion || !version.media || !version.media.conAudio) {
+        if (sigue) cerrar();
+        return;
+    }
     sesion.ruta = ruta;
     franja().hidden = false;
-    decir('Leyendo el audio…');
+    if (!sigue) decir('Leyendo el audio…');
     const r = await window.rv.formaDeOnda(ruta);
     if (sesion.ruta !== ruta) return;
+    if (!r.ok && sigue) {
+        // Lo dibujado es del audio de antes: no puede quedar a la vista como
+        // si fuera el de ahora.
+        cerrar();
+        sesion.ruta = ruta;
+        franja().hidden = false;
+    }
     if (!r.ok) {
         if (r.sinAudio) {
             franja().hidden = true;

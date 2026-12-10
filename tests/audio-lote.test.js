@@ -12,10 +12,55 @@
  * que en la app dependen de la red.
  */
 
+const fs = require('fs');
+const path = require('path');
+
 const lotes = require('../engine/audio-lote');
 const proceso = require('../engine/audio-proceso');
+const recorrido = require('../engine/audio-clase');
+const temporal = require('./lib/temporal');
 
 const tick = () => new Promise(r => setImmediate(r));
+
+const escribir = (ruta, contenido) => temporal.archivo(path.dirname(ruta), path.basename(ruta), contenido);
+
+/**
+ * Las etapas de mentira, con archivos de verdad: cada una deja lo que dejaría
+ * la de la app, y `armar` cuenta cuántas veces se armó cada clase.
+ *
+ * `armar` tira a la cuarta vez. Sin eso, un recorrido que da vueltas colgaría
+ * la corrida entera, y el corredor no avisa de una prueba que no termina.
+ */
+function etapasDeMentira(cambios = {}) {
+    const armados = new Map();
+    const hacer = {
+        extraer: async ({ rutas }) => {
+            escribir(rutas.vozOriginal, `voz de ${path.basename(rutas.render)}`);
+            escribir(rutas.original, 'wav');
+        },
+        adobe: async ({ rutas }) => { escribir(rutas.adobeCrudo, 'adobe'); },
+        alinear: async ({ rutas }) => { escribir(rutas.adobe, 'adobe alineado'); },
+        masterizar: async ({ rutas, estado }) => {
+            escribir(rutas.master, 'master');
+            estado.modo = 2;
+        },
+        armar: async ({ rutas }) => {
+            const n = (armados.get(rutas.render) || 0) + 1;
+            armados.set(rutas.render, n);
+            if (n > 3) throw new Error('se armó cuatro veces: el recorrido está dando vueltas');
+            await tick();
+            escribir(rutas.armado, `procesado (${n}) de ${path.basename(rutas.render)}`);
+        },
+        verificar: async () => {},
+        ...cambios
+    };
+    return { hacer, armados };
+}
+
+const publicarDeVerdad = publicados => (rutas, estado, nuevo) => {
+    publicados.set(rutas.render, (publicados.get(rutas.render) || 0) + 1);
+    proceso.reemplazar(rutas, estado, nuevo, { procesada: true });
+};
 
 const clases = n => Array.from({ length: n }, (_, i) => ({ archivo: `Clase ${String(i + 1).padStart(2, '0')}.mp4` }));
 
@@ -107,6 +152,153 @@ module.exports = function (t) {
         t.eq(r.fallaron, 1);
         t.eq(r.quedaron, 3);
         t.eq(lote.clases[0].error, 'el audio quedó corrido 50 ms', 'con el motivo para mostrarlo');
+    });
+
+    t.test('una clase terminada que vuelve a la fila no se toma otra vez: queda en error y se avisa', async () => {
+        // Terminar es haber reemplazado el render. Una que reaparece pendiente
+        // es el síntoma de un bucle, y reintentarla es reescribir la entrega.
+        const lote = lotes.crear(clases(2), 2);
+        const m = manual();
+        const repetidas = [];
+        const fin = lotes.correr(lote, m.trabajar, { alRepetir: c => repetidas.push(c.archivo) });
+        await tick();
+        m.soltar('Clase 01.mp4');
+        await tick();
+        lote.clases[0].etapa = 'en espera';
+        m.soltar('Clase 02.mp4');
+        const r = await fin;
+        t.eq(m.veces.get('Clase 01.mp4'), 1, 'se procesó una sola vez');
+        t.deep(repetidas, ['Clase 01.mp4'], 'y quedó anotado');
+        t.eq(lote.clases[0].etapa, 'error');
+        t.eq(r.quedaron, 1);
+    });
+
+    t.grupo('El lote de Audio Pro: de punta a punta, con archivos de verdad');
+
+    t.test('un lote chico arma cada clase UNA vez y las deja terminadas', async () => {
+        const dir = temporal.carpeta('lote-punta-a-punta');
+        const archivos = ['Clase 01 - FC v1.mp4', 'Clase 02 - Gemini v4.mp4', 'Clase 03 - Gmail v4.mp4'];
+        for (const a of archivos) temporal.archivo(dir, a, `el render de ${a}, como lo entregó Claude`);
+        // Un temporal de una corrida que murió, como los que dejó el bucle.
+        const muerto = escribir(path.join(proceso.rutas(dir, archivos[0]).trabajo, 'armado.tmp-99999999.mp4'), 'a medias');
+
+        const { hacer, armados } = etapasDeMentira();
+        const publicados = new Map();
+        const cortes = [];
+        const lote = lotes.crear(archivos.map(archivo => ({ archivo })), 3);
+        const r = await lotes.correr(lote, clase => recorrido.recorrer(dir, clase, lote, {
+            hacer,
+            publicar: publicarDeVerdad(publicados),
+            alCortar: motivo => cortes.push(motivo)
+        }));
+
+        t.deep(lote.clases.map(c => c.error), [null, null, null]);
+        t.eq(r.quedaron, 3);
+        t.deep(cortes, [], 'sin nada que cortar');
+        for (const a of archivos) {
+            const ruta = path.join(dir, a);
+            const rutas = proceso.rutas(dir, a);
+            t.eq(armados.get(ruta), 1, `${a}: armada una vez`);
+            t.eq(publicados.get(ruta), 1, `${a}: reemplazada una vez`);
+            t.eq(fs.readFileSync(ruta, 'utf8'), `procesado (1) de ${a}`);
+            t.eq(proceso.tieneAudioProcesado(dir, ruta), true, `${a}: marcada`);
+            t.eq(proceso.siguienteEtapa(proceso.leerEstado(rutas), rutas), null, `${a}: sin nada pendiente`);
+        }
+        t.eq(fs.existsSync(muerto), false, 'y el temporal huérfano se tiró');
+    });
+
+    t.test('si una etapa vuelve a tocar en la misma pasada, se corta y el render no se toca', async () => {
+        // El cinturón: aunque `siguienteEtapa` se equivoque otra vez, una
+        // pasada no rehace nada que ya hizo.
+        const dir = temporal.carpeta('lote-etapa-repetida');
+        const render = temporal.archivo(dir, 'Clase 01 v1.mp4', 'el render entregado');
+        const { hacer } = etapasDeMentira({
+            // Se lleva el master, como si alguien vaciara la carpeta a mitad:
+            // `siguienteEtapa` vuelve a pedir el masterizado.
+            armar: async ({ rutas }) => {
+                escribir(rutas.armado, 'procesado');
+                fs.rmSync(rutas.master);
+            }
+        });
+        const cortes = [];
+        const lote = lotes.crear([{ archivo: 'Clase 01 v1.mp4' }]);
+        const r = await lotes.correr(lote, clase => recorrido.recorrer(dir, clase, lote, {
+            hacer,
+            publicar: publicarDeVerdad(new Map()),
+            alCortar: (motivo, datos) => cortes.push(`${datos.etapa}: ${motivo}`)
+        }));
+        t.eq(r.fallaron, 1);
+        t.deep(cortes, ['masterizar: una etapa volvió a tocar en la misma pasada']);
+        t.eq(fs.readFileSync(render, 'utf8'), 'el render entregado');
+    });
+
+    t.test('el mismo render no se reemplaza dos veces en un lote, venga de donde venga', async () => {
+        const dir = temporal.carpeta('lote-dos-publicaciones');
+        const render = temporal.archivo(dir, 'Clase 01 v1.mp4', 'el render entregado');
+        const { hacer } = etapasDeMentira();
+        const publicados = new Map();
+        const cortes = [];
+        const lote = lotes.crear([{ archivo: 'Clase 01 v1.mp4' }]);
+        const como = { hacer, publicar: publicarDeVerdad(publicados), alCortar: motivo => cortes.push(motivo) };
+        t.deep(await recorrido.recorrer(dir, lote.clases[0], lote, como), { ok: true });
+        let error = null;
+        try {
+            await recorrido.recorrer(dir, lote.clases[0], lote, como);
+        } catch (e) {
+            error = e;
+        }
+        t.ok(error, 'la segunda vez se corta');
+        t.eq(publicados.get(render), 1);
+        t.eq(fs.readFileSync(render, 'utf8'), 'procesado (1) de Clase 01 v1.mp4');
+        t.deep(cortes, ['el render ya se reemplazó en este lote']);
+    });
+
+    t.test('el audio original nunca sale de un render ya procesado', async () => {
+        // Sin `voz-original.m4a`, la extracción lo sacaría del render. Si el
+        // render ya es el procesado, eso le mandaría a Adobe su propia salida.
+        const dir = temporal.carpeta('lote-sin-original');
+        const render = temporal.archivo(dir, 'Clase 01 v1.mp4', 'el render entregado');
+        const { hacer } = etapasDeMentira();
+        const como = { hacer, publicar: publicarDeVerdad(new Map()) };
+        const primero = lotes.crear([{ archivo: 'Clase 01 v1.mp4' }]);
+        await recorrido.recorrer(dir, primero.clases[0], primero, como);
+
+        const rutas = proceso.rutas(dir, 'Clase 01 v1.mp4');
+        fs.rmSync(rutas.vozOriginal);
+        fs.rmSync(rutas.original);
+        let extrajo = false;
+        const otra = { ...como, hacer: { ...hacer, extraer: async () => { extrajo = true; } } };
+        const segundo = lotes.crear([{ archivo: 'Clase 01 v1.mp4' }]);
+        let error = null;
+        try {
+            await recorrido.recorrer(dir, segundo.clases[0], segundo, otra);
+        } catch (e) {
+            error = e;
+        }
+        t.ok(error && /audio original/.test(error.message), error && error.message);
+        t.eq(extrajo, false, 'no se llegó a sacar nada');
+        t.eq(fs.readFileSync(render, 'utf8'), 'procesado (1) de Clase 01 v1.mp4');
+    });
+
+    t.test('el procesado con otra fecha no se empieza de cero: se frena', async () => {
+        const dir = temporal.carpeta('lote-otra-fecha');
+        const render = temporal.archivo(dir, 'Clase 01 v1.mp4', 'el render entregado');
+        const { hacer } = etapasDeMentira();
+        const como = { hacer, publicar: publicarDeVerdad(new Map()) };
+        const primero = lotes.crear([{ archivo: 'Clase 01 v1.mp4' }]);
+        await recorrido.recorrer(dir, primero.clases[0], primero, como);
+        const st = fs.statSync(render);
+        fs.utimesSync(render, st.atime, new Date(st.mtimeMs + 60_000));
+
+        const segundo = lotes.crear([{ archivo: 'Clase 01 v1.mp4' }]);
+        let error = null;
+        try {
+            await recorrido.recorrer(dir, segundo.clases[0], segundo, como);
+        } catch (e) {
+            error = e;
+        }
+        t.ok(error && /otra fecha/.test(error.message), error && error.message);
+        t.eq(fs.existsSync(proceso.rutas(dir, 'Clase 01 v1.mp4').vozOriginal), true, 'el audio original guardado sigue ahí');
     });
 
     t.grupo('El lote de Audio Pro: sin créditos o sin sesión con varias en vuelo');

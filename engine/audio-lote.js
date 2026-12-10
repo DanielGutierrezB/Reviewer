@@ -28,6 +28,15 @@
  * que ya pasó por Adobe sigue hasta el final —alinear, masterizar y armar no
  * gastan créditos—, porque dejarla a medio camino solo atrasa lo que ya se
  * pagó.
+ *
+ * **Una clase terminada no vuelve a la fila en la misma corrida.** Terminar
+ * es haber reemplazado el render, y esto escribe sobre las entregas del
+ * editor: si una clase que terminó aparece otra vez esperando turno, algo
+ * está mal en otro lado, y reintentarla en silencio es reescribir la entrega
+ * una y otra vez. Pasó, desde adentro de una clase que nunca terminaba (ver
+ * `audio-clase.js`). Por eso el lote lleva la cuenta de las que terminaron y
+ * de los renders que se publicaron, y una que reaparece queda en error y se
+ * avisa (`alRepetir`) para que quede en el diario.
  */
 
 /**
@@ -72,6 +81,10 @@ function crear(clases, paralelo = PARALELO) {
         clases: clases.map(c => ({ ...c, etapa: 'en espera', pct: 0, error: null, notas: [] })),
         paralelo: Math.max(1, paralelo | 0),
         enVuelo: new Set(),
+        // Las que terminaron bien en esta corrida, y los renders que se
+        // reemplazaron: ninguna de las dos cosas se repite.
+        terminadas: new Set(),
+        publicadas: new Set(),
         cancelado: false,
         esperando: null,
         // El `llenar` de la vuelta en curso, para que retomar a mitad de una
@@ -83,7 +96,13 @@ function crear(clases, paralelo = PARALELO) {
 /** La próxima clase para arrancar, o `null` si no toca ninguna. */
 function siguiente(lote) {
     if (lote.cancelado || lote.esperando || lote.enVuelo.size >= lote.paralelo) return null;
-    return lote.clases.find(c => c.etapa === 'en espera' && !lote.enVuelo.has(c.archivo)) || null;
+    return lote.clases.find(c => c.etapa === 'en espera' && !lote.enVuelo.has(c.archivo)
+        && !lote.terminadas.has(c.archivo)) || null;
+}
+
+/** Las que terminaron y volvieron a figurar pendientes: el síntoma de un bucle. */
+function reaparecidas(lote) {
+    return lote.clases.filter(c => lote.terminadas.has(c.archivo) && !terminada(c));
 }
 
 /**
@@ -138,9 +157,9 @@ function resumen(lote) {
  *
  * @param {object} lote el de `crear`
  * @param {(clase: object) => Promise<{ok: boolean, motivo?: string}>} trabajar
- * @param {{alCambiar?: Function, alFrenar?: Function}} [avisos]
+ * @param {{alCambiar?: Function, alFrenar?: Function, alRepetir?: Function}} [avisos]
  */
-function correr(lote, trabajar, { alCambiar = () => {}, alFrenar = () => {} } = {}) {
+function correr(lote, trabajar, { alCambiar = () => {}, alFrenar = () => {}, alRepetir = () => {} } = {}) {
     if (lote.vuelta) {
         lote.vuelta();
         return null;
@@ -155,6 +174,7 @@ function correr(lote, trabajar, { alCambiar = () => {}, alFrenar = () => {} } = 
             } else if (r && r.ok) {
                 clase.etapa = 'listo';
                 clase.pct = 100;
+                lote.terminadas.add(clase.archivo);
             } else if (r && ESPERAS.includes(r.motivo)) {
                 const primera = frenar(lote, r.motivo);
                 // La espera del lote y no la propia: si una vino por créditos y
@@ -172,6 +192,12 @@ function correr(lote, trabajar, { alCambiar = () => {}, alFrenar = () => {} } = 
         };
 
         const llenar = () => {
+            for (const clase of reaparecidas(lote)) {
+                clase.etapa = 'error';
+                clase.error = 'ya se procesó en esta corrida y volvió a la fila: no se repite';
+                alRepetir(clase);
+                alCambiar(clase);
+            }
             for (let c = siguiente(lote); c; c = siguiente(lote)) {
                 const clase = c;
                 lote.enVuelo.add(clase.archivo);
@@ -195,6 +221,7 @@ module.exports = {
     ESPERAS,
     crear,
     siguiente,
+    reaparecidas,
     frenar,
     retomar,
     resumen,

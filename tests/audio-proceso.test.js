@@ -238,6 +238,69 @@ module.exports = function (t) {
         t.deep(fs.readdirSync(dir).filter(n => !n.startsWith('.')), ['Clase 01 v2.mp4'], 'sin temporales al lado del render');
     });
 
+    t.test('después de un reemplazo de verdad la clase está terminada: marcada y sin etapa que rehacer', () => {
+        // El bucle que reescribía los renders cada cinco segundos: la marca
+        // estaba bien, pero `siguienteEtapa` pedía el armado, que el `rename`
+        // ya se había llevado, y contestaba «armar». Con el disco de verdad,
+        // sin un `hay` de mentira, que es donde se escondía.
+        const { dir, render, r, estado } = listoParaReemplazar('reemplazo-terminada');
+        for (const f of [r.vozOriginal, r.original, r.adobeCrudo, r.adobe, r.master]) temporal.archivo(path.dirname(f), path.basename(f));
+        proceso.reemplazar(r, estado, r.armado, { procesada: true });
+        proceso.anotar(estado, 'verificar');
+        proceso.guardarEstado(r, estado);
+
+        t.eq(proceso.tieneAudioProcesado(dir, render), true, 'marcada, con stat de verdad');
+        t.eq(proceso.siguienteEtapa(proceso.leerEstado(r), r), null, 'y no le falta nada');
+    });
+
+    t.test('si el disco le cambia la fecha al mover, la ficha es la del archivo ya en su lugar', () => {
+        // Un disco de red o un exFAT pueden redondear la fecha al mover. La
+        // ficha anotada antes no coincidiría nunca y la clase recién
+        // procesada figuraría sin procesar, lista para volver a la cola.
+        const { dir, render, r, estado } = listoParaReemplazar('reemplazo-otra-fecha');
+        proceso.reemplazar(r, estado, r.armado, {
+            procesada: true,
+            mover: (de, a) => {
+                fs.renameSync(de, a);
+                const st = fs.statSync(a);
+                fs.utimesSync(a, st.atime, new Date(st.mtimeMs + 2500));
+            }
+        });
+        t.eq(proceso.tieneAudioProcesado(dir, render), true);
+        t.deep(proceso.leerEstado(r).hecho.mtime, proceso.ficha(render).mtime, 'anotada la fecha que quedó');
+    });
+
+    t.test('el render procesado con otra fecha no pasa por un corte nuevo', () => {
+        // Copiado con el Finder, o pasado por una nube: mismo archivo, otra
+        // hora. Para la ficha es `otro`, y `otro` es empezar de cero sacando
+        // el audio del render —el procesado— como si fuera el original.
+        const { render, r, estado } = listoParaReemplazar('reemplazo-tocado');
+        proceso.reemplazar(r, estado, r.armado, { procesada: true });
+        const st = fs.statSync(render);
+        fs.utimesSync(render, st.atime, new Date(st.mtimeMs + 60_000));
+        const leido = proceso.leerEstado(r);
+        t.eq(proceso.situacion(leido, proceso.ficha(render)), 'otro');
+        t.eq(proceso.pareceProcesada(leido, proceso.ficha(render)), true);
+        fs.writeFileSync(render, 'la v2 rehecha por Claude, recién llegada');
+        t.eq(proceso.pareceProcesada(leido, proceso.ficha(render)), false, 'un corte nuevo, con otro tamaño, sí empieza de cero');
+    });
+
+    t.test('los temporales de una corrida muerta se tiran, los de una viva no', () => {
+        // Un `armado.tmp-*` es el render entero: cientos de megas por clase
+        // que quedan si la app se cierra con ffmpeg a mitad.
+        const dir = temporal.carpeta('temporales');
+        const r = proceso.rutas(dir, 'Clase 01 v2.mp4');
+        temporal.archivo(r.trabajo, 'armado.tmp-111.mp4');
+        temporal.archivo(r.trabajo, 'original.tmp-111.wav');
+        temporal.archivo(r.trabajo, `armado.tmp-${process.pid}.mp4`);
+        temporal.archivo(r.trabajo, 'voz-original.m4a');
+        const vivo = pid => pid === process.pid;
+        t.deep(proceso.limpiarHuerfanos(dir, vivo).sort(), ['armado.tmp-111.mp4', 'original.tmp-111.wav']);
+        t.deep(fs.readdirSync(r.trabajo).sort(), [`armado.tmp-${process.pid}.mp4`, 'voz-original.m4a'],
+            'lo de esta app y lo que no es temporal se queda');
+        t.deep(proceso.limpiarTemporales(r.trabajo), [], 'y esta app está viva de verdad');
+    });
+
     t.test('si el rename falla, el render y la ficha quedan como estaban', () => {
         // Un `rename` que no pasa —un disco que se desmontó— no puede dejar
         // anotado como procesado un render que sigue siendo el original.
@@ -394,6 +457,16 @@ module.exports = function (t) {
         t.noTiene(aac.join(' '), '-c:v', 'sin video adentro');
         const pcm = proceso.comandos.guardarOriginal('/r.mov', '/v.m4a', proceso.codecDeLaVoz('pcm_s16le'));
         t.tiene(pcm.join(' '), '-c:a alac');
+    });
+
+    t.test('el armado lleva la marca adentro del archivo, en la pista de audio', () => {
+        // Es la llave que no depende del `estado.json`: si la ficha se pierde,
+        // el render procesado igual dice que lo es.
+        t.tiene(proceso.comandos.armar('/r.mp4', '/m.wav', '/a.mp4').join(' '),
+            `-metadata:s:a:0 handler_name=${proceso.MARCA_DEL_AUDIO}`);
+        t.eq(proceso.llevaMarca(`${proceso.MARCA_DEL_AUDIO}\n`), true);
+        t.eq(proceso.llevaMarca('SoundHandler\n'), false);
+        t.eq(proceso.llevaMarca(''), false);
     });
 
     t.test('el antes y la vuelta no recodifican el video', () => {

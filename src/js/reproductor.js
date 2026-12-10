@@ -319,6 +319,11 @@ async function abrirRender(version, mia) {
  * vuelve es el mismo. Se guarda todo antes de tocar el `src` porque cargar
  * otra fuente pausa el video y devuelve la velocidad a 1×.
  *
+ * El instante va también en la url, como fragmento (`#t=`): sin eso el
+ * `<video>` muestra el primer cuadro de la clase mientras carga y recién
+ * después salta al lugar, y el cambio se ve como un salto aunque termine en
+ * el mismo cuadro. El fragmento no viaja al servidor; es del reproductor.
+ *
  * Devuelve `false` si mientras cargaba se abrió otra versión: ahí no hay
  * nada que restaurar.
  */
@@ -329,7 +334,7 @@ export async function cambiarFuente(url) {
     const t = v.currentTime || 0;
     const sonaba = Boolean(v.src) && !v.paused;
 
-    v.src = url;
+    v.src = `${String(url).split('#')[0]}#t=${t.toFixed(3)}`;
     v.load();
     const cargo = await new Promise(resolve => {
         const listo = ok => () => {

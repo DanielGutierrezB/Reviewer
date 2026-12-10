@@ -205,6 +205,10 @@ module.exports = async function (t) {
         t.ok(procesado !== original.audio, 'el render tiene el audio nuevo');
         t.eq(await huella(video, 'v:0'), original.video, 'y la imagen aprobada');
         t.eq(proceso.tieneAudioProcesado(dir, video), true);
+        t.eq(proceso.siguienteEtapa(proceso.leerEstado(rutas), rutas), null,
+            'terminada: el armado que se llevó el rename no se vuelve a pedir');
+        t.eq(proceso.llevaMarca(await runFfprobe(proceso.comandos.leerMarca(video))), true,
+            'y la pista de audio dice que es de Audio Pro');
         t.deep(fs.readdirSync(dir).filter(n => !n.startsWith('.')), [path.basename(video)], 'sin carpetas ni copias al lado');
     });
 
@@ -234,5 +238,7 @@ module.exports = async function (t) {
         t.eq(proceso.tieneAudioProcesado(dir, video), false);
         t.eq(proceso.situacion(proceso.leerEstado(rutas), proceso.ficha(video)), 'original',
             'y lo guardado sigue sirviendo para procesarla otra vez');
+        t.eq(proceso.llevaMarca(await runFfprobe(proceso.comandos.leerMarca(video))), false,
+            'la marca se fue con la pista procesada');
     });
 };

@@ -230,6 +230,21 @@ function situacion(estado, actual) {
     return 'otro';
 }
 
+/**
+ * ¿Es el render procesado con otra fecha? Mismo tamaño al byte que el que
+ * escribió Audio Pro, y otra hora.
+ *
+ * Es lo que deja copiar el archivo con el Finder o pasarlo por una nube que
+ * reescribe la fecha. Para `situacion` eso es `otro`, y `otro` quiere decir
+ * empezar de cero: sacar el audio del render como si fuera el original y
+ * mandarle a Adobe su propia salida. Un corte nuevo de Claude no sale con el
+ * mismo tamaño al byte, así que acá no se adivina: se frena y se pregunta.
+ */
+function pareceProcesada(estado, actual) {
+    const hecho = estado && estado.hecho;
+    return Boolean(hecho && actual) && hecho.bytes === actual.bytes && !coincide(hecho, actual);
+}
+
 /** Lo que hay anotado de una clase. Un estado ilegible es uno vacío. */
 function leerEstado(rutas_) {
     let e = null;
@@ -332,16 +347,23 @@ function candidatas(clases, raiz) {
  * saltearse. La extracción pide además el audio original: sin él no hay de
  * dónde volver ni de dónde reprocesar, y un render reemplazado sin su original
  * guardado sería un camino de ida.
+ *
+ * **El armado no se pide una vez revisado.** Pasar el control es lo que lo
+ * publica, y publicar es un `rename`: el archivo se va al lugar del render y
+ * en la carpeta de trabajo ya no está. Pedirlo ahí contestaba «armar» a una
+ * clase terminada, y el lote la rearmaba y volvía a reemplazar el render cada
+ * cinco segundos, para siempre. Que el render sea de verdad el procesado lo
+ * dice la ficha (`situacion`), que es lo que se mira antes de llegar acá.
  */
 function siguienteEtapa(estado, rutas_, hay = f => fs.existsSync(f)) {
+    const hechas = new Set(estado.hechas || []);
     const archivosDe = {
         extraer: [rutas_.vozOriginal, rutas_.original],
         adobe: [rutas_.adobeCrudo],
         alinear: [rutas_.adobe],
         masterizar: [rutas_.master],
-        armar: [rutas_.armado]
+        armar: hechas.has('verificar') ? [] : [rutas_.armado]
     };
-    const hechas = new Set(estado.hechas || []);
     for (const etapa of ETAPAS) {
         const archivos = archivosDe[etapa] || [];
         if (!hechas.has(etapa) || !archivos.every(f => hay(f))) return etapa;
@@ -394,6 +416,12 @@ function paraVolverAProcesar(estado) {
  *   figura como original, y procesarlo de nuevo le mandaría a Adobe su propia
  *   salida.
  * - **Si el `rename` falla, la ficha vuelve a lo que era.**
+ * - **Después del `rename` se vuelve a medir el archivo, ya en su lugar.** En
+ *   APFS da lo mismo que antes; un disco de red o un exFAT pueden redondear
+ *   la fecha distinto, y entonces la ficha anotada no coincidiría nunca y la
+ *   clase recién procesada figuraría sin procesar. Si cambió, se reanota.
+ *   Un cierre justo en ese medio deja la clase como `otro` con el mismo
+ *   tamaño, que es lo que `pareceProcesada` frena.
  *
  * `procesada` dice qué se está poniendo: el audio de Audio Pro (`hecho`) o el
  * original de vuelta (`fuente`, y la ficha de procesado se borra).
@@ -424,10 +452,12 @@ function reemplazar(rutas_, estado, nuevo, { procesada, cuando = new Date(), mov
         throw e;
     }
 
-    if (!procesada) {
-        delete estado.hecho;
-        guardarEstado(rutas_, estado);
-    }
+    const enSuLugar = ficha(rutas_.render);
+    const seCorrio = Boolean(enSuLugar) && !coincide(enSuLugar, f);
+    if (seCorrio && procesada) estado.hecho = { ...estado.hecho, ...enSuLugar };
+    if (seCorrio && !procesada) estado.fuente = enSuLugar;
+    if (!procesada) delete estado.hecho;
+    if (seCorrio || !procesada) guardarEstado(rutas_, estado);
     return actual;
 }
 
@@ -440,6 +470,70 @@ function reemplazar(rutas_, estado, nuevo, { procesada, cuando = new Date(), mov
  */
 function codecDeLaVoz(audioCodec) {
     return audioCodec === 'aac' ? 'aac' : 'alac';
+}
+
+/**
+ * Lo que lleva escrito la pista de audio de un render procesado.
+ *
+ * Es la segunda llave, aparte de la ficha. La ficha vive en el `estado.json`
+ * y se pierde si alguien toca la fecha del archivo o borra `.audiopro/`; esto
+ * viaja adentro del archivo. Antes de sacar el «audio original» de un render
+ * se mira, y si lo lleva no se saca: ese audio ya pasó por Adobe.
+ *
+ * Va en el nombre de la pista (`handler_name`) y no en el comentario del
+ * archivo porque es una propiedad del audio: volver al original copia la
+ * pista de `voz-original.m4a` y la marca se va con la pista vieja.
+ */
+const MARCA_DEL_AUDIO = 'Reviewer Audio Pro';
+
+function llevaMarca(salidaDeFfprobe) {
+    return String(salidaDeFfprobe || '').split(/\r?\n/).some(l => l.trim() === MARCA_DEL_AUDIO);
+}
+
+/**
+ * Los temporales de ffmpeg que quedaron de una corrida muerta.
+ *
+ * Cada pasada escribe a `<nombre>.tmp-<pid><ext>` y lo borra al terminar,
+ * pero si la app se cierra con ffmpeg a mitad, queda: un `armado.tmp-*.mp4`
+ * es el render entero, cientos de megas por clase. Se borran los de procesos
+ * que ya no existen. Los de uno vivo —esta misma app, u otra ventana— no se
+ * tocan: pueden estar escribiéndose ahora mismo.
+ *
+ * `process.kill(pid, 0)` no manda ninguna señal: solo pregunta si el proceso
+ * existe. `EPERM` es que existe y es de otro usuario.
+ */
+const TEMPORAL = /\.tmp-(\d+)(?:\.[^./]+)?$/;
+
+function procesoVivo(pid) {
+    try {
+        process.kill(pid, 0);
+        return true;
+    } catch (e) {
+        return e.code === 'EPERM';
+    }
+}
+
+function limpiarTemporales(dir, vivo = procesoVivo) {
+    const borrados = [];
+    let nombres = [];
+    try { nombres = fs.readdirSync(dir); } catch (e) { return borrados; }
+    for (const nombre of nombres) {
+        const m = TEMPORAL.exec(nombre);
+        if (!m || vivo(Number(m[1]))) continue;
+        try {
+            fs.rmSync(path.join(dir, nombre), { force: true });
+            borrados.push(nombre);
+        } catch (e) { /* lo está usando alguien: queda para la próxima */ }
+    }
+    return borrados;
+}
+
+/** Los temporales muertos de todas las clases de una carpeta. */
+function limpiarHuerfanos(raiz, vivo = procesoVivo) {
+    const base = path.join(raiz, workspace.AUDIO_TRABAJO_DIR);
+    let clases = [];
+    try { clases = fs.readdirSync(base, { withFileTypes: true }).filter(e => e.isDirectory()); } catch (e) { return []; }
+    return clases.flatMap(e => limpiarTemporales(path.join(base, e.name), vivo));
 }
 
 /**
@@ -464,7 +558,13 @@ const comandos = {
         return ['-y', '-i', render, '-i', master,
             '-map', '0:v:0', '-map', '1:a:0',
             '-c:v', 'copy', '-c:a', 'aac', '-b:a', '320k', '-ar', '48000', '-ac', '2',
+            '-metadata:s:a:0', `handler_name=${MARCA_DEL_AUDIO}`,
             '-movflags', '+faststart', destino];
+    },
+    /** Para ffprobe: el nombre de la pista de audio, donde va `MARCA_DEL_AUDIO`. */
+    leerMarca(render) {
+        return ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream_tags=handler_name',
+            '-of', 'csv=p=0', render];
     },
     /**
      * El render procesado con el audio de antes, para escuchar la diferencia.
@@ -533,6 +633,7 @@ module.exports = {
     ficha,
     coincide,
     situacion,
+    pareceProcesada,
     leerEstado,
     guardarEstado,
     tieneAudioProcesado,
@@ -543,6 +644,10 @@ module.exports = {
     paraVolverAProcesar,
     reemplazar,
     codecDeLaVoz,
+    MARCA_DEL_AUDIO,
+    llevaMarca,
+    limpiarTemporales,
+    limpiarHuerfanos,
     comandos,
     verificar
 };
