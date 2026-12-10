@@ -480,7 +480,8 @@ cuadros que se le mandan a Claude salen siempre del original.
 una palabra cortada en el borde de un corte, dos voces pisándose, un golpe que
 satura. El cuerpo es el RMS —lo que dura una palabra— y detrás, más tenue, el
 pico; lo que satura se marca en rojo arriba y abajo. Sin zoom muestra la clase
-entera, alineada con la línea de tiempo. **⌥ + rueda** acerca y aleja sin
+entera, alineada con la línea de tiempo. **⌥ + rueda**, o pellizcar con dos
+dedos en el trackpad, acerca y aleja sin
 escalones, hasta donde un balde todavía se ve como onda; con zoom el cabezal
 queda quieto en el centro y la onda corre debajo, que es como se mira un corte
 de cerca mientras suena. **⇧Z** alterna entre la clase entera y el último zoom.

@@ -12,7 +12,7 @@
  * Es la forma de mirar un corte de cerca mientras se reproduce: lo que importa
  * siempre está en el mismo lugar de la pantalla y no hay que perseguirlo. Sin
  * zoom muestra la clase entera, alineada con la línea de tiempo de abajo. Se
- * acerca con ⌥ y la rueda, libre y sin escalones —sin ⌥ la rueda no hace nada
+ * acerca con ⌥ y la rueda o pellizcando el trackpad, libre y sin escalones —sin ⌥ la rueda no hace nada
  * acá, para que pasar el mouse por encima no cambie lo que se ve—, y ⇧Z
  * alterna entre la clase entera y el último zoom que se puso.
  *
@@ -42,6 +42,13 @@ const PIXELES_POR_BALDE = 4;
 
 /** Cuánto acerca cada unidad de rueda. Un gesto de trackpad son cientos. */
 const RUEDA = 0.0025;
+
+/**
+ * Lo mismo para el pellizco del trackpad, que llega como una rueda con Ctrl y
+ * con pasos mucho más chicos: con la escala de la rueda, abrir los dedos de
+ * punta a punta del trackpad apenas movería el zoom.
+ */
+const PINZA = 0.012;
 
 /** Cuántos píxeles hay que mover el mouse para que un clic sea un arrastre. */
 const UMBRAL_ARRASTRE = 3;
@@ -412,13 +419,15 @@ function tiempoEn(evento) {
 export function wire() {
     const c = lienzo();
 
-    // ⌥ y la rueda acercan y alejan, siempre alrededor del cabezal, sin
-    // escalones: cada uno mira a la distancia que le sirve para lo que busca.
+    // ⌥ y la rueda, o pellizcar con dos dedos en el trackpad, acercan y alejan,
+    // siempre alrededor del cabezal y sin escalones: cada uno mira a la
+    // distancia que le sirve para lo que busca. El pellizco Chromium lo manda
+    // como una rueda con `ctrlKey`, aunque nadie haya tocado Ctrl.
     c.addEventListener('wheel', e => {
-        if (!e.altKey || !sesion.datos) return;
+        if (!sesion.datos || !(e.altKey || e.ctrlKey)) return;
         e.preventDefault();
         const actual = sesion.ancho || duracion();
-        ponerAncho(actual * Math.exp(e.deltaY * RUEDA));
+        ponerAncho(actual * Math.exp(e.deltaY * (e.ctrlKey ? PINZA : RUEDA)));
     }, { passive: false });
 
     c.addEventListener('pointerdown', e => {
