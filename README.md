@@ -668,10 +668,20 @@ El video llena la pantalla —y también el escenario en la ventana normal—: s
 escala hasta el borde conservando su proporción, como lo va a ver el alumno.
 Con la forma de onda prendida, a pantalla completa tiene su franja propia abajo
 a todo lo ancho y el video usa lo que queda, sin que nada lo tape. Si la imagen
-deja bordes sin usar arriba y abajo, el transporte y la paleta se acomodan en
-el de abajo y el título en el de arriba; si no sobra lugar, flotan encima como
+deja bordes sin usar arriba y abajo, la barra del transporte se acomoda en el
+de abajo y el título en el de arriba; si no sobra lugar, flotan encima como
 siempre. De la fila de herramientas solo queda la paleta: lo demás tiene tecla
 (⌘B, ⌘Z, I, O, ⌥X, M).
+
+La paleta de dibujo vive en la misma barra que el transporte, en las dos
+vistas: tres zonas —la paleta, el transporte, el reloj con la velocidad— con
+los dos costados del mismo ancho, así que el play queda en el centro exacto
+haya lo que haya a los lados. A pantalla completa la paleta aparece con el
+video quieto (en pausa, con trazos, con la caja abierta) y no al mover el mouse
+con el video corriendo; entra y sale sin mover el play ni cambiar el alto de
+la barra. Si la barra no alcanza para las tres zonas en un renglón —la ventana
+normal con las columnas angostas—, la paleta y el reloj suben a un renglón
+propio y el transporte queda solo y centrado abajo.
 
 Las luces son las de Lightroom, en rueda: atenuado, apagado, encendido. Quedan
 encendidos **el cuadro, la forma de onda y la caja del comentario mientras

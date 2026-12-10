@@ -360,13 +360,16 @@
 
 /* Los botones de dibujo a 28 px: es lo que deja tocarlos con el trackpad sin
    apuntar, y con el lápiz elegido como un botón hundido —recuadro encendido—
-   y no pintado de acento, que en esta barra es de «Comentar». */
+   y no pintado de acento, que en esta barra es de «Comentar». Y ni un píxel
+   más: la paleta comparte renglón con el transporte, y cada uno que gana es
+   uno que le falta a la ventana normal para que entren los dos. */
 .herramientas .icono-dibujo { width: 30px; height: 30px; padding: 0; }
-.grupo-dibujo { display: flex; align-items: center; gap: 10px; }
+.grupo-dibujo .icono-dibujo { width: 28px; height: 28px; padding: 0; }
+.grupo-dibujo { display: flex; align-items: center; gap: 4px; }
 .lapices, .colores { display: flex; align-items: center; gap: 2px; }
 .lapiz {
-    width: 30px;
-    height: 30px;
+    width: 28px;
+    height: 28px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -400,6 +403,9 @@
     padding: 10px 16px 14px;
     border-top: 1px solid var(--border-soft);
     background: var(--surface);
+    /* Para que la barra de abajo pueda preguntar cuánto mide (ver `.mandos`).
+       Seguro porque su ancho lo pone el visor, nunca lo que tiene adentro. */
+    container: controles / inline-size;
 }
 
 .linea { padding: 8px 0 10px; cursor: pointer; }
@@ -629,10 +635,59 @@
 .linea-pista.con-pistas .marca { top: 0; height: var(--linea-marcas-alto); }
 .linea.con-opt .linea-pista.con-pistas .marca { top: 0; height: calc(var(--linea-marcas-alto) + 4px); }
 
-.mandos { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; }
+/* Una sola barra: la paleta de dibujo, el transporte y el reloj con la
+   velocidad. Las dos columnas de los costados son `1fr` las dos, así que miden
+   lo mismo y el transporte cae en el centro exacto de la barra pase lo que
+   pase a los lados. Es lo que importa: a pantalla completa la paleta entra y
+   sale, el shuttle aparece con J y L, el «antes y después» viene con Audio
+   Pro, y el play es el botón que la mano busca sin mirar. Con «la paleta y
+   después el transporte» en fila, cada una de esas cosas lo corría.
+
+   El reloj va del lado derecho y no del izquierdo, como en casi todo
+   reproductor, porque a la izquierda va la paleta y los dos no entran en
+   media barra. */
+.mandos {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    grid-template-areas: "dibujo transporte lado";
+    align-items: center;
+    gap: 6px 12px;
+}
+.mandos > .grupo-dibujo { grid-area: dibujo; justify-self: start; }
+.mandos-transporte { grid-area: transporte; display: flex; align-items: center; gap: 4px; }
+.mandos-lado {
+    grid-area: lado;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 12px;
+    min-width: 0;
+}
 .mandos-reloj { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
-.mandos-transporte { display: flex; align-items: center; gap: 4px; }
-.mandos-velocidad { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
+.mandos-velocidad { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; margin-left: auto; }
+
+/* Cuando la barra no alcanza para las tres zonas en un renglón —la ventana
+   normal con las dos columnas abiertas, o angostas—, la paleta y el reloj
+   suben a un renglón propio, uno a cada punta, y el transporte se queda solo
+   y centrado abajo. Nada se corta ni se encima, y el alto depende del ancho de
+   la barra y de nada más: que la paleta esté o no, no lo cambia.
+
+   El corte sale de medir: la paleta pide 288 px, el transporte 191 y el reloj
+   157, y como los costados miden lo mismo, entrar en un renglón es que el
+   lado más ancho entre dos veces junto al transporte y sus dos huecos:
+   288 × 2 + 191 + 24 = 791. Con 800 entra justo una ventana de 1440 con las
+   dos columnas a su ancho de fábrica. */
+@container controles (width < 800px) {
+    .mandos {
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        grid-template-areas:
+            "dibujo . lado"
+            "transporte transporte transporte";
+    }
+    .mandos-transporte { justify-self: center; }
+    .mandos-lado { justify-content: flex-end; }
+}
 
 /* Antes y después: dos mitades de una misma pastilla, y la que suena con el
    fondo lleno. El «antes» encendido va en ámbar y no en el azul de siempre:

@@ -136,11 +136,11 @@ body.es-cine .onda {
     border-top: 0;
 }
 
-/* La cabecera arriba, fuera del flujo. Lo único que queda en flujo son la
-   paleta y el transporte, y van UNO AL LADO DEL OTRO, apoyados en el piso: el
-   visor pasa a fila. Apilados medían 130 px, y una pantalla 16:10 con un
-   render 16:9 deja 90 de borde; lado a lado, el alto es el del transporte
-   solo y entran. */
+/* La cabecera arriba, fuera del flujo. Lo único que queda en flujo es la
+   barra del transporte —con la paleta de dibujo adentro, a un costado del play
+   (ver `.mandos` en `reproductor.css`)—, apoyada en el piso. Es una sola barra
+   y de un renglón: una pantalla 16:10 con un render 16:9 deja 90 px de borde
+   abajo, y entra. */
 body.es-cine .visor-cabecera {
     position: absolute;
     top: 0;
@@ -150,7 +150,6 @@ body.es-cine .visor-cabecera {
 }
 
 body.es-cine .visor-cabecera,
-body.es-cine .herramientas,
 body.es-cine .controles {
     border: 0;
     opacity: 0;
@@ -158,51 +157,42 @@ body.es-cine .controles {
     transition: opacity .2s ease;
 }
 
-/* Se ven IGUAL en el borde y encima de la imagen —el mismo velo, la misma
+/* Se ve IGUAL en el borde y encima de la imagen —el mismo velo, la misma
    sombra—, que es lo que evita el salto entre los dos casos: en el borde el
    velo cae sobre el fondo y no se nota; encima, despega la barra del cuadro.
 
-   `position: relative` las pinta por encima del escenario, que está
-   posicionado. Y NI `z-index` NI `backdrop-filter` en `.controles`: los dos
-   crean un contexto de apilado, y adentro de `.controles` vive la caja del
-   comentario, que con las luces bajas tiene que poder subir sola por encima
-   del telón (ver la regla de lo que queda encendido, arriba). Por eso el
-   velo de esa barra es más opaco que el de la paleta, en vez de desenfocado. */
-body.es-cine .herramientas,
+   `position: relative` la pinta por encima del escenario, que está
+   posicionado. Y NI `z-index` NI `backdrop-filter`: los dos crean un contexto
+   de apilado, y adentro de `.controles` vive la caja del comentario, que con
+   las luces bajas tiene que poder subir sola por encima del telón (ver la
+   regla de lo que queda encendido, arriba). Por eso el velo es casi opaco en
+   vez de desenfocado.
+
+   Hasta 1100 px de ancho: en un monitor de 27" una barra de 2500 px deja los
+   botones a medio metro del cabezal, y con menos de 850 la paleta y el reloj
+   ya no entran a los costados del transporte en un renglón. */
 body.es-cine .controles {
     position: relative;
+    flex: 0 1 1100px;
+    min-width: 0;
     border-radius: 12px;
     box-shadow: 0 18px 50px rgba(0, 0, 0, .5);
-}
-body.es-cine .herramientas {
-    flex: none;
-    background: color-mix(in srgb, #05070b 76%, transparent);
-    backdrop-filter: blur(16px);
-    padding: 6px 10px;
-}
-/* El transporte se lleva el resto, hasta 900 px: en un monitor de 27" una
-   barra de 2500 px deja los botones a medio metro del cabezal. */
-body.es-cine .controles {
-    flex: 0 1 900px;
-    min-width: 0;
     background: color-mix(in srgb, #05070b 90%, transparent);
     padding: 4px 14px 8px;
 }
 body.es-cine .linea { padding: 6px 0 8px; }
 
-/* De la fila de herramientas, a pantalla completa queda la paleta de dibujo y
-   nada más. Lo que se saca tiene todo su tecla y casi todo otro camino:
+/* La fila de herramientas no está a pantalla completa. Lo que tiene, tiene
+   todo su tecla y casi todo otro camino:
 
    - el botón de la onda: es ⌘B, y la onda prendida ya se ve abajo;
    - deshacer y rehacer: ⌘Z y ⇧⌘Z;
    - entrada, salida y quitar el tramo: I, O y ⌥X, y arrastrar sobre la onda;
    - «Comentar»: M o C, y el primer trazo abre la caja solo.
 
-   La paleta se queda porque no tiene teclas: el color y la forma se eligen con
-   el mouse. Sin video la pizarra no se prende y la fila entera se va: una
-   barra vacía con su velo sería un rectángulo flotando sobre nada. */
-body.es-cine .herramientas > :not(.grupo-dibujo) { display: none; }
-body.es-cine .herramientas:has(> .grupo-dibujo[hidden]) { display: none; }
+   La paleta sí se queda, en la barra del transporte, porque no tiene teclas:
+   el color y la forma se eligen con el mouse. */
+body.es-cine .herramientas { display: none; }
 
 /* La cabecera: el título de la clase y las versiones, sobre un velo que las
    despega de la imagen sin taparla. */
@@ -213,18 +203,28 @@ body.es-cine .visor-cabecera {
 }
 
 /* Quién se ve y cuándo. Los motivos están explicados en `cine.js`; acá solo
-   se obedece. */
+   se obedece.
+
+   La paleta se apaga con `visibility` y no sacándola: su columna sigue ahí,
+   del mismo ancho que la del reloj, y el play no se mueve ni la barra cambia
+   de alto cuando entra o sale. */
 body.es-cine.muestra-barra .visor-cabecera,
 body.es-cine.muestra-barra .controles {
     opacity: 1;
     pointer-events: auto;
 }
-body.es-cine.muestra-dibujo .herramientas {
-    opacity: 1;
-    pointer-events: auto;
+body.es-cine .mandos > .grupo-dibujo {
+    visibility: hidden;
+    opacity: 0;
+    transition: opacity .2s ease, visibility 0s .2s;
 }
-/* El cursor se va con los controles, y vuelve en cuanto hay trazos en la
-   pizarra: seguir un dibujo sin ver el cursor es dibujar a ciegas. */
+body.es-cine.muestra-dibujo .mandos > .grupo-dibujo {
+    visibility: visible;
+    opacity: 1;
+    transition: opacity .2s ease;
+}
+/* El cursor se va con los controles. Con trazos en la pizarra la barra se
+   queda, y el cursor con ella: seguir un dibujo sin verlo es dibujar a ciegas. */
 body.es-cine.sin-cursor,
 body.es-cine.sin-cursor .escenario,
 body.es-cine.sin-cursor video { cursor: none; }

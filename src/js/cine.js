@@ -30,13 +30,19 @@
  *   algo —un cuadro, un texto, un corte—, y que la barra se desvanezca encima
  *   de esa decisión es exactamente lo molesto. Al volver a reproducir se van
  *   como siempre.
- * - **Dibujar** deja la paleta puesta mientras haya trazos en la pizarra. No
+ * - **Dibujar** deja la barra puesta mientras haya trazos en la pizarra. No
  *   alcanza con «tener un lápiz»: la pizarra está prendida siempre que hay un
  *   video, así que esa regla dejaba la paleta y el cursor fijos en pantalla y
- *   la pantalla completa nunca quedaba limpia. Antes del primer trazo la paleta
- *   viene con el transporte, que es cuando la mano va a buscarla.
+ *   la pantalla completa nunca quedaba limpia.
  * - **Redactar** deja la caja del comentario puesta hasta que se guarde o se
  *   cierre. Nadie escribe tres renglones en dos segundos y medio.
+ *
+ * La paleta de dibujo vive en la misma barra que el transporte, a un costado
+ * del play, y no aparece con cualquier motivo: viene cuando el video está
+ * quieto o se está trabajando sobre un cuadro —en pausa, con trazos, con la
+ * caja abierta—, y no cuando el mouse se mueve con el video corriendo, que es
+ * buscar el transporte y no dibujar. Entra y sale sin mover el play: su
+ * columna se queda (ver `.mandos` en `reproductor.css`).
  *
  * Cuando no hay nada de eso, no queda nada en pantalla —ni el cursor, que
  * también se esconde— y el cuadro es lo único que se ve. La forma de onda es
@@ -95,14 +101,14 @@ export function activo() {
  * la paleta escondida mientras todavía hay un lápiz tomado.
  */
 function pintar() {
-    const dibujando = Boolean(al.dibujando());
-    const barra = despierto || Boolean(al.redactando()) || Boolean(al.pausado());
+    const sobreUnCuadro = Boolean(al.dibujando()) || Boolean(al.redactando()) || Boolean(al.pausado());
+    const barra = despierto || sobreUnCuadro;
 
     document.body.classList.toggle('muestra-barra', lleno && barra);
-    document.body.classList.toggle('muestra-dibujo', lleno && (dibujando || barra));
-    // El cursor se va con todo lo demás, pero no con trazos en la pizarra: un
-    // cursor invisible a mitad de un dibujo es seguir dibujando a ciegas.
-    document.body.classList.toggle('sin-cursor', lleno && !barra && !dibujando);
+    document.body.classList.toggle('muestra-dibujo', lleno && sobreUnCuadro);
+    // El cursor se va con la barra, y la barra no se va con trazos en la
+    // pizarra: un cursor invisible a mitad de un dibujo es dibujar a ciegas.
+    document.body.classList.toggle('sin-cursor', lleno && !barra);
 }
 
 /**

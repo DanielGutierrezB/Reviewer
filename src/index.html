@@ -244,20 +244,11 @@
                 <p class="onda-aviso" id="onda-aviso" hidden></p>
             </div>
 
-            <!-- Arriba de la línea, lo que se le HACE al video: dibujar,
-                 deshacer, mover los bordes y comentar. Abajo queda solo el
-                 transporte, centrado. Separarlos es lo que deja encontrar el
-                 play sin leer: está siempre en el medio, y lo que lo rodeaba
-                 eran cuatro botones de texto que no tenían nada que ver con
-                 reproducir. -->
+            <!-- Arriba de la línea, lo que se le HACE al render: la onda,
+                 deshacer, mover los bordes y comentar. La paleta de dibujo no
+                 está acá: va en la barra del transporte, a un costado del play
+                 (ver `.mandos`). -->
             <div class="herramientas" id="herramientas">
-                <div class="grupo-dibujo" id="grupo-dibujo" hidden>
-                    <button type="button" class="lapiz" id="btn-mano"
-                            title="Mano (H): arrastrar para moverse por la imagen acercada. También: mantener el espacio y arrastrar. Pellizcar o ⌥ + rueda acerca; ⌘F vuelve a encajar."></button>
-                    <div class="lapices" id="lapices"></div>
-                    <div class="colores" id="colores"></div>
-                    <button class="icono icono-dibujo" id="btn-limpiar" title="Borrar todo el dibujo"></button>
-                </div>
                 <div class="herramientas-spacer"></div>
                 <button class="icono icono-dibujo" id="btn-onda" aria-pressed="true"
                         title="Ocultar la forma de onda (⌘B)"></button>
@@ -309,13 +300,18 @@
                         <div class="linea-preview" id="linea-preview" hidden></div>
                     </div>
                 </div>
-                <!-- Tres columnas iguales a los costados para que el transporte
-                     quede en el centro exacto, crezca lo que crezca el reloj. -->
+                <!-- Una sola barra con tres zonas: la paleta de dibujo, el
+                     transporte y el reloj con la velocidad. Los dos costados
+                     miden lo mismo, así que el play queda en el centro exacto
+                     tenga lo que tenga cada lado —aparezca o no la paleta,
+                     crezca lo que crezca el reloj—. -->
                 <div class="mandos">
-                    <div class="mandos-reloj">
-                        <span class="reloj" id="reloj">0:00</span>
-                        <span class="reloj reloj-dim" id="reloj-total">0:00</span>
-                        <span class="tc mono" id="tc">00:00:00:00</span>
+                    <div class="grupo-dibujo" id="grupo-dibujo" hidden>
+                        <button type="button" class="lapiz" id="btn-mano"
+                                title="Mano (H): arrastrar para moverse por la imagen acercada. También: mantener el espacio y arrastrar. Pellizcar o ⌥ + rueda acerca; ⌘F vuelve a encajar."></button>
+                        <div class="lapices" id="lapices"></div>
+                        <div class="colores" id="colores"></div>
+                        <button class="icono icono-dibujo" id="btn-limpiar" title="Borrar todo el dibujo"></button>
                     </div>
                     <!-- Los dibujos los pone `js/iconos.js` al arrancar: son
                          SVG y no caracteres, porque «◀|» pegaba dos glifos de
@@ -327,19 +323,26 @@
                         <button class="icono icono-dibujo" id="btn-adelante" title="Un cuadro adelante (→)"></button>
                         <button class="icono icono-dibujo" id="btn-mas-rapido" title="Más rápido, de a 0.25× (L)"></button>
                     </div>
-                    <div class="mandos-velocidad">
-                        <button class="shuttle mono" id="shuttle" hidden title="Volver a 1× (K)"></button>
-                        <!-- Antes y después de Audio Pro, solo en una versión
-                             con el audio procesado. Las dos palabras a la
-                             vista y la que suena marcada: un interruptor de
-                             un solo botón no dice en qué posición está. Va
-                             último para que el shuttle, que aparece y
-                             desaparece, no lo corra de lugar. -->
-                        <div class="antes-despues" id="antes-despues" role="group" aria-label="Qué audio suena" hidden>
-                            <button type="button" data-audio="antes" aria-pressed="false"
-                                    title="El audio de antes de Audio Pro, como lo entregó Claude">Antes</button>
-                            <button type="button" data-audio="despues" aria-pressed="true"
-                                    title="El audio procesado con Audio Pro, que es el que tiene el render">Después</button>
+                    <div class="mandos-lado">
+                        <div class="mandos-reloj">
+                            <span class="reloj" id="reloj">0:00</span>
+                            <span class="reloj reloj-dim" id="reloj-total">0:00</span>
+                            <span class="tc mono" id="tc">00:00:00:00</span>
+                        </div>
+                        <div class="mandos-velocidad">
+                            <button class="shuttle mono" id="shuttle" hidden title="Volver a 1× (K)"></button>
+                            <!-- Antes y después de Audio Pro, solo en una versión
+                                 con el audio procesado. Las dos palabras a la
+                                 vista y la que suena marcada: un interruptor de
+                                 un solo botón no dice en qué posición está. Va
+                                 último para que el shuttle, que aparece y
+                                 desaparece, no lo corra de lugar. -->
+                            <div class="antes-despues" id="antes-despues" role="group" aria-label="Qué audio suena" hidden>
+                                <button type="button" data-audio="antes" aria-pressed="false"
+                                        title="El audio de antes de Audio Pro, como lo entregó Claude">Antes</button>
+                                <button type="button" data-audio="despues" aria-pressed="true"
+                                        title="El audio procesado con Audio Pro, que es el que tiene el render">Después</button>
+                            </div>
                         </div>
                     </div>
                 </div>
