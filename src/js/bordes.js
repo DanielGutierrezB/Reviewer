@@ -124,6 +124,31 @@ export async function corregir(lado, crudo) {
     await guardarBorde(c, lado, t);
 }
 
+/**
+ * Le saca la salida al tramo que la línea resalta, y el marcador vuelve a ser
+ * un instante.
+ *
+ * Cuál es «el tramo» lo decide `reproductor.tramoActual`, en el mismo orden en
+ * que lo pinta: el del comentario que se está escribiendo, el marcado con ⇧I y
+ * ⇧O, o el del comentario que se está mirando. El botón quita lo que se ve.
+ */
+export async function quitarTramo(tramo) {
+    if (!tramo || tramo.punto) return;
+    if (tramo.de === 'borrador') {
+        redactor.abrir({ t: tramo.desde, tHasta: null });
+        return;
+    }
+    if (tramo.de === 'rango') {
+        reproductor.limpiarRango();
+        return;
+    }
+    const c = comentarios().find(x => x.id === tramo.id);
+    if (!c) return;
+    await panel.cambiar(`quitar el tramo de ${c.id}`, window.rv.comentarioEditar(rutaActual(), c.id, { tHasta: null }));
+    panel.mirar(c.id, false);
+    panel.decirEstado(`${c.id} vuelve a ser un instante. ⌘Z lo deshace.`);
+}
+
 /** Soltar el borde de una marca arrastrado con Opt: el marcador ya está dicho. */
 export async function ajustarBorde(id, lado, t) {
     const c = comentarios().find(x => x.id === id);

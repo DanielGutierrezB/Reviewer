@@ -8,7 +8,7 @@
  */
 
 import { $, anotar, avisar, enCampoDeTexto, escapar, nombreDe } from './chrome.js';
-import { estado, claseActual, fps, rutaActual } from './estado.js';
+import { estado, claseActual, comentarioPorId, fps, rutaActual } from './estado.js';
 import * as fmt from './formato.js';
 import * as reproductor from './reproductor.js';
 import * as dibujo from './dibujo.js';
@@ -24,7 +24,7 @@ import * as micro from './micro.js';
 import * as pantalla from './pantalla.js';
 import * as ajustes from './ajustes.js';
 import { svg as marca } from './marca.js';
-import { recargar as iconoRecargar } from './iconos.js';
+import * as iconos from './iconos.js';
 import * as render from './render.js';
 import * as vistas from './vistas.js';
 import * as bordes from './bordes.js';
@@ -540,6 +540,7 @@ async function refrescarMarcas() {
 async function guardarComentario() {
     const q = await redactor.recoger();
     if (!q) return;
+    if (q.editando) return guardarEdicion(q);
 
     const ruta = rutaActual();
     const antes = estado.datos;
@@ -592,6 +593,75 @@ async function guardarComentario() {
     historial.registrar(`comentar en ${fmt.timecode(q.t, fps())}`, antes, ultimo);
     if (problemas.length) {
         panel.decirEstado(`El comentario se guardó, pero ${problemas.join(' y ')}.`, 'mal');
+    }
+}
+
+/**
+ * Guarda lo que se cambió de un comentario que ya existía.
+ *
+ * Manda solo lo que cambió, y en el orden en que las cosas dependen unas de
+ * otras: primero el texto, el momento y los trazos; después el cuadro, que se
+ * saca del momento nuevo con el dibujo nuevo encima; al final los archivos.
+ * Todo entra al historial como UN paso: el editor hizo una edición, no seis.
+ *
+ * El cuadro se vuelve a sacar solo si hace falta —no había, se movió la
+ * entrada o cambió el dibujo—: sacarlo de nuevo sin motivo reescribe un PNG
+ * igual y tarda medio segundo.
+ */
+async function guardarEdicion(q) {
+    const id = q.editando;
+    const c = comentarioPorId(id);
+    const ruta = rutaActual();
+    const antes = estado.datos;
+    await redactor.cerrar();
+    if (!c) {
+        panel.decirEstado(`${id} ya no está: no hay dónde guardar los cambios.`, 'mal');
+        return;
+    }
+
+    const cambios = {};
+    if (q.texto !== c.texto) cambios.texto = q.texto;
+    if (q.t !== c.t) cambios.t = q.t;
+    if ((q.tHasta ?? null) !== (c.tHasta ?? null)) cambios.tHasta = q.tHasta;
+    const dibujoCambio = JSON.stringify(q.trazos || null) !== JSON.stringify(c.trazos && c.trazos.length ? c.trazos : null);
+    if (dibujoCambio) cambios.trazos = q.trazos;
+    if (!q.conCuadro && c.frame) {
+        cambios.frame = null;
+        cambios.dibujo = null;
+    } else if (!q.trazos && c.dibujo) {
+        cambios.dibujo = null;
+    }
+
+    let ultimo = antes;
+    const problemas = [];
+    if (Object.keys(cambios).length) ultimo = await window.rv.comentarioEditar(ruta, id, cambios);
+
+    if (q.conCuadro && (!c.frame || 't' in cambios || dibujoCambio)) {
+        const imagenes = await window.rv.comentarioImagenes(ruta, id, q.t, q.png, await reproductor.cuadroCompuesto(q.t));
+        if (imagenes.ok) ultimo = imagenes.estado;
+        else problemas.push(`el cuadro no se guardó (${imagenes.error})`);
+    }
+
+    for (const archivo of q.guardados.quitar) {
+        ultimo = await window.rv.comentarioAdjuntoQuitar(ruta, id, archivo);
+    }
+    for (const { archivo, uso } of q.guardados.usos) {
+        ultimo = await window.rv.comentarioAdjuntoUso(ruta, id, archivo, uso);
+    }
+    if (q.adjuntos.length) {
+        const colgados = await window.rv.comentarioAdjuntar(ruta, id, q.adjuntos);
+        ultimo = colgados.estado;
+        for (const f of colgados.fallados) problemas.push(`«${f.nombre}» no entró (${f.motivo})`);
+    }
+
+    if (ultimo === antes) return;
+    estado.datos = ultimo;
+    panel.pintar();
+    refrescarMarcas();
+    panel.mirar(id, false);
+    historial.registrar(`editar ${id}`, antes, ultimo);
+    if (problemas.length) {
+        panel.decirEstado(`Los cambios se guardaron, pero ${problemas.join(' y ')}.`, 'mal');
     }
 }
 
@@ -652,7 +722,7 @@ function wire() {
     });
     $('#btn-cambiar').addEventListener('click', volverAlInicio);
     $('#chip-carpeta').addEventListener('click', () => window.rv.abrirEnFinder(estado.raiz));
-    $('#btn-recargar').querySelector('.recargar-icono').innerHTML = iconoRecargar;
+    $('#btn-recargar').querySelector('.recargar-icono').innerHTML = iconos.recargar;
     $('#btn-recargar').addEventListener('click', recargar);
 
     render.al.revisar = revisarEntrega;
@@ -733,6 +803,7 @@ function wire() {
     reproductor.al.mirar = id => panel.mirar(id, true);
     reproductor.al.entrada = t => bordes.corregir('entrada', t);
     reproductor.al.salida = t => bordes.corregir('salida', t);
+    reproductor.al.quitarTramo = bordes.quitarTramo;
     reproductor.al.ajustar = bordes.ajustarBorde;
     reproductor.al.cambiarTiempo = t => pantalla.seguir(t);
     // La segunda pantalla se entera de la velocidad en el acto y no en el
@@ -740,24 +811,28 @@ function wire() {
     // que se vaya y tenga que reenganchar, que se ve como un salto.
     reproductor.al.cambiarVelocidad = () => pantalla.seguir(reproductor.tiempo());
     panel.al.cambio = refrescarMarcas;
+    // Tocar una tarjeta la abre en el redactor, con el cabezal en su momento:
+    // el cuadro que se va a ver en la miniatura es el del comentario.
+    panel.al.editar = id => {
+        panel.mirar(id, true);
+        redactor.editar(comentarioPorId(id));
+    };
+    // Las tarjetas se rehacen enteras cuando cambian los comentarios, y el
+    // redactor de una edición vive entre ellas: hay que volver a ponerlo en su
+    // lugar.
+    panel.al.pintado = paneles.ubicarRedactor;
 
-    // El menú del `@` es uno solo para toda la ventana, así que acá se le dice
-    // de dónde sacar los candidatos según en qué campo esté parado el cursor:
-    // en el redactor, la tira del borrador —que todavía vive en memoria—; en
-    // una tarjeta, la tira de ESE comentario. La lista es por comentario
-    // porque el ámbito `@[adjunto/…]` también lo es: ofrecer los archivos de
-    // otra tarjeta sería ofrecer una referencia que no va a resolver.
-    menu.al.items = campo => (campo.tagName === 'TEXTAREA'
-        ? redactor.candidatosDelBorrador()
-        : panel.candidatosDe(campo));
-    menu.al.elegir = (campo, item, donde) => (campo.tagName === 'TEXTAREA'
-        ? redactor.elegirDelMenu(item, donde)
-        : panel.elegirDelMenu(campo, item, donde));
+    // El menú del `@` le habla al redactor, que es el único lugar donde se
+    // escribe un comentario —nuevo o guardado—: la lista es la tira de ESE
+    // comentario, porque el ámbito de `@[adjunto/…]` también lo es.
+    menu.al.items = () => redactor.candidatosDelBorrador();
+    menu.al.elegir = (campo, item, donde) => redactor.elegirDelMenu(item, donde);
     menu.wire();
 
     general.al.cambio = () => general.pintar();
     historial.al.cambio = pintarHistorial;
     redactor.al.guardar = guardarComentario;
+    redactor.al.cambioEdicion = () => panel.resaltar();
 
     // Dibujar es, casi siempre, querer comentar eso: al primer trazo se abre el
     // redactor solo. El editor que solo quería señalar algo lo cierra con Esc.
@@ -776,6 +851,8 @@ function wire() {
     // o muestra una forma y dibuja otra.
     dibujo.al.eleccion = () => pantalla.mandarTrazos();
 
+    $('#btn-deshacer-todo').innerHTML = iconos.deshacer;
+    $('#btn-rehacer-todo').innerHTML = iconos.rehacer;
     $('#btn-deshacer-todo').addEventListener('click', deshacer);
     $('#btn-rehacer-todo').addEventListener('click', rehacer);
 

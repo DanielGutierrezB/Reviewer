@@ -37,7 +37,7 @@
  */
 
 import { pintarEn, LAPICES, COLORES } from './dibujo.js';
-import { svg as dibujar, LINEA, RELLENO } from './iconos.js';
+import { svg as dibujar, LINEA, RELLENO, PIEZAS } from './iconos.js';
 import { puntoEn, rechazoDePalma, estirar, sirve } from './trazo.js';
 
 /** Cuánta deriva se aguanta andando antes de volver a buscar, en segundos. */
@@ -183,12 +183,12 @@ const svg = dentro => dibujar(dentro, 22);
  * donde se la puso.
  */
 const DIBUJOS = {
-    libre: svg(`<path ${LINEA} d="M3 17 C6 7 9 21 12.5 12 C15 5.5 18 13 21 8"/>`),
-    flecha: svg(`<path ${LINEA} d="M5 19 L16 8"/><path ${RELLENO} d="M20 4 L18.6 11.2 L12.8 5.4 Z"/>`),
-    caja: svg(`<rect ${LINEA} x="4" y="6.5" width="16" height="11" rx="1.5"/>`),
-    elipse: svg(`<ellipse ${LINEA} cx="12" cy="12" rx="8.5" ry="6.5"/>`),
-    deshacer: svg(`<path ${LINEA} d="M4.5 9.5 H14 A5 5 0 0 1 14 19.5 H8.5"/><path ${LINEA} d="M8.5 5 L4 9.5 L8.5 14"/>`),
-    rehacer: svg(`<path ${LINEA} d="M19.5 9.5 H10 A5 5 0 0 0 10 19.5 H15.5"/><path ${LINEA} d="M15.5 5 L20 9.5 L15.5 14"/>`),
+    libre: svg(PIEZAS.libre),
+    flecha: svg(PIEZAS.flecha),
+    caja: svg(PIEZAS.caja),
+    elipse: svg(PIEZAS.elipse),
+    deshacer: svg(PIEZAS.deshacer),
+    rehacer: svg(PIEZAS.rehacer),
 
     // Los del mando. `iconos.js` ya tiene play, pausa y los dos de cuadro para
     // la barra de la Mac, y estos son los mismos dibujos redibujados más

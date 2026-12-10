@@ -112,6 +112,31 @@ export function recogerBorrador() {
 }
 
 /**
+ * Los archivos que ya tenía el comentario guardado que se está editando.
+ *
+ * Quitarlos o cambiarles el uso no va al disco en el acto: se anota acá y se
+ * aplica al guardar, junto con el texto. Es lo que hace que «Cancelar» deje el
+ * comentario como estaba, y que la edición entera sea UN paso de ⌘Z.
+ */
+let guardados = [];
+
+export function ponerGuardados(comentario) {
+    guardados = comentario
+        ? (comentario.adjuntos || []).map(a => ({ ...a, usoAntes: a.uso, quitado: false }))
+        : [];
+}
+
+/** Qué cambió de los guardados, para que `app.js` lo mande al motor. */
+export function cambiosGuardados() {
+    return {
+        quitar: guardados.filter(a => a.quitado).map(a => a.archivo),
+        usos: guardados.filter(a => !a.quitado && a.uso !== a.usoAntes).map(a => ({ archivo: a.archivo, uso: a.uso }))
+    };
+}
+
+const guardadosVivos = () => guardados.filter(a => !a.quitado);
+
+/**
  * Suma archivos al borrador y repinta.
  *
  * Devuelve cuántos entraron, que es lo que el que llama necesita para decir
@@ -355,6 +380,9 @@ export function tiraBorrador(que) {
     const items = [];
     if (que.conCuadro) items.push({ clave: 'cuadro', nombre: 'cuadro', tipo: 'imagen', uso: null, vista: que.cuadroUrl });
     if (que.conDibujo) items.push({ clave: 'dibujo', nombre: 'dibujo', tipo: 'imagen', uso: null, vista: null });
+    // Los que ya tenía, antes de los nuevos: es el orden en que los va a contar
+    // el motor cuando estén todos en el disco.
+    for (const a of guardadosVivos()) items.push({ clave: a.nombre, nombre: a.nombre, tipo: a.tipo, uso: a.uso, vista: a.url });
     for (const a of borrador) items.push({ clave: a.nombre, nombre: a.nombre, tipo: /^data:image\//.test(a.vista || '') || /\.(png|jpe?g|webp|gif)$/i.test(a.nombre) ? 'imagen' : 'documento', uso: a.uso, vista: a.vista });
 
     return items.map((item, i) => ({
@@ -366,30 +394,17 @@ export function tiraBorrador(que) {
     }));
 }
 
-/** Los renglones de los adjuntos ya guardados de un comentario. */
-export function listaDe(comentario) {
-    const lista = comentario.adjuntos || [];
-    if (!lista.length) return '';
-    // El número sale de la tira que armó el motor y no de la posición en este
-    // array: la tira cuenta también el cuadro y el dibujo, y se saltea lo que
-    // falta en el disco. Contar acá por separado daría otro número que el del
-    // badge de arriba, que es exactamente lo que no puede pasar.
-    const tira = comentario.tira || [];
-    return `<ul class="adj-lista">${lista.map(a => {
-        const item = tira.find(i => i.clave === a.nombre);
-        return renglon(a, 'guardado', a.archivo, item && item.numero);
-    }).join('')}</ul>`;
-}
-
 export function pintarBorrador() {
     const lista = $('#redactor-adjuntos-lista');
     if (!lista) return;
     const tira = tiraBorrador(estadoDelBorrador());
-    lista.innerHTML = borrador.map((a, i) => {
-        const item = tira.find(t => t.clave === a.nombre);
-        return renglon(a, 'borrador', String(i), item && item.numero);
-    }).join('');
-    $('#redactor-adjuntos-nota').hidden = borrador.length > 0;
+    const numero = nombre => {
+        const item = tira.find(t => t.clave === nombre);
+        return item && item.numero;
+    };
+    lista.innerHTML = guardadosVivos().map(a => renglon(a, 'guardado', a.archivo, numero(a.nombre))).join('')
+        + borrador.map((a, i) => renglon(a, 'borrador', String(i), numero(a.nombre))).join('');
+    $('#redactor-adjuntos-nota').hidden = borrador.length + guardadosVivos().length > 0;
 
     $('#redactor-tira').innerHTML = tira.map(cuadrito).join('');
     $('#redactor-tira-nota').hidden = tira.length === 0;
@@ -414,26 +429,32 @@ function estadoDelBorrador() {
 }
 
 /**
- * El cambio de uso y el ✕ del borrador, que no pasan por el disco.
- *
- * Los del borrador se atienden acá y los de un comentario guardado en
- * `comentarios.js`, porque esos sí tienen que ir al motor y entrar al
- * historial. El `data-donde` del renglón es el que dice cuál es cuál.
+ * El cambio de uso y el ✕ de los archivos del redactor, que no pasan por el
+ * disco: los nuevos esperan en el borrador y los que ya tenía un comentario
+ * guardado se anotan en `guardados`. Todo va al motor recién al guardar.
  */
 export function wire() {
     const caja = $('#redactor-adjuntos-caja');
 
+    // El renglón dice con `data-donde` si es del borrador —se lo ubica por su
+    // posición— o uno que el comentario ya tenía —por su ruta en el JSON—.
+    const delRenglon = fila => (fila.dataset.donde === 'guardado'
+        ? guardados.find(a => a.archivo === fila.dataset.clave)
+        : borrador[Number(fila.dataset.clave)]);
+
     caja.addEventListener('click', e => {
         const fila = e.target.closest('.adj');
-        if (!fila || e.target.dataset.accion !== 'adjunto-quitar') return;
-        borrador.splice(Number(fila.dataset.clave), 1);
+        if (!fila || !e.target.closest('[data-accion="adjunto-quitar"]')) return;
+        if (fila.dataset.donde === 'guardado') delRenglon(fila).quitado = true;
+        else borrador.splice(Number(fila.dataset.clave), 1);
         pintarBorrador();
     });
 
     caja.addEventListener('change', e => {
         const fila = e.target.closest('.adj');
         if (!fila || e.target.dataset.accion !== 'adjunto-uso') return;
-        borrador[Number(fila.dataset.clave)].uso = e.target.value;
+        const a = delRenglon(fila);
+        if (a) a.uso = e.target.value;
         pintarBorrador();
     });
 

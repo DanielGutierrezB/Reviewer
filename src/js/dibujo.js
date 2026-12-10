@@ -24,6 +24,7 @@
  */
 
 import { $ } from './chrome.js';
+import * as iconos from './iconos.js';
 import { puntoEn, rechazoDePalma, estirar, sirve } from './trazo.js';
 
 export const COLORES = ['#ff4d4f', '#ffd666', '#4f9cf9', '#3ecf8e'];
@@ -150,6 +151,21 @@ export function agregarTrazo(trazo) {
     al.cambio();
 }
 
+/**
+ * Pone en la pizarra los trazos de un comentario guardado, para retocarlos.
+ *
+ * Copias y no las mismas listas: si se tocara el arreglo que vino del disco,
+ * deshacer un trazo acá cambiaría también lo que el historial tiene anotado
+ * como «antes».
+ */
+export function cargar(lista) {
+    estado.trazos = (lista || []).map(t => ({ ...t, puntos: t.puntos.map(p => ({ ...p })) }));
+    estado.deshechos = [];
+    estado.enCurso = null;
+    repintar();
+    al.cambio();
+}
+
 export function limpiar() {
     estado.trazos = [];
     estado.deshechos = [];
@@ -195,7 +211,7 @@ export function activar(si) {
     estado.activo = Boolean(si);
     const c = lienzo();
     c.hidden = !estado.activo;
-    $('#herramientas').hidden = !estado.activo;
+    $('#grupo-dibujo').hidden = !estado.activo;
     if (!estado.activo) limpiar();
     else ajustar();
 }
@@ -388,7 +404,7 @@ export function wire() {
     c.addEventListener('pointerup', soltar);
     c.addEventListener('pointercancel', soltar);
 
-    $('#btn-deshacer').addEventListener('click', deshacer);
+    $('#btn-limpiar').innerHTML = iconos.limpiar;
     $('#btn-limpiar').addEventListener('click', limpiar);
 
     // Las herramientas se arman una vez y no cambian. Cada botón dice en un
@@ -400,7 +416,9 @@ export function wire() {
         b.type = 'button';
         b.className = 'lapiz';
         b.dataset.lapiz = l.id;
-        b.textContent = l.nombre;
+        b.title = l.nombre;
+        b.setAttribute('aria-label', l.nombre);
+        b.innerHTML = iconos.lapices[l.id] || l.nombre;
         b.addEventListener('click', () => elegirLapiz(l.id));
         lapices.appendChild(b);
     }
@@ -413,6 +431,7 @@ export function wire() {
         b.dataset.color = color;
         b.style.background = color;
         b.title = 'Dibujar con este color';
+        b.setAttribute('aria-label', 'Dibujar con este color');
         b.addEventListener('click', () => elegirColor(color));
         colores.appendChild(b);
     }

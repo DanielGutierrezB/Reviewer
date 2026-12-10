@@ -27,10 +27,12 @@ export const estado = {
      * renglón significa «esta no la viste», y recargar no cambia eso.
      */
     nuevas: new Set(),
-    /** El tramo marcado con Entrada/Salida, si hay. */
+    /** El tramo marcado con ⇧I y ⇧O, si hay. */
     rango: { desde: null, hasta: null },
     /** Qué comentario está resaltado (y mostrando su dibujo sobre el video). */
     mirado: null,
+    /** Qué comentario guardado está abierto en el redactor, o `null`. */
+    editando: null,
     ajustes: null,
     puedeDictar: false
 };

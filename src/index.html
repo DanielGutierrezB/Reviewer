@@ -141,9 +141,11 @@
                     <h2 id="visor-nombre">—</h2>
                     <span class="visor-ficha" id="visor-ficha"></span>
                 </div>
-                <div class="versiones" id="versiones" role="tablist" aria-label="Versiones"></div>
-                <button class="icono icono-chico plegar" id="plegar-panel"
-                        title="Ocultar los comentarios (⌘E)">⟩</button>
+                <div class="visor-derecha">
+                    <div class="versiones" id="versiones" role="tablist" aria-label="Versiones"></div>
+                    <button class="icono icono-chico plegar" id="plegar-panel"
+                            title="Ocultar los comentarios (⌘E)">⟩</button>
+                </div>
             </header>
 
             <div class="escenario" id="escenario">
@@ -178,12 +180,29 @@
                 </div>
             </div>
 
-            <div class="herramientas" id="herramientas" hidden>
-                <span class="herramientas-rotulo">Dibujar</span>
-                <div class="lapices" id="lapices"></div>
-                <div class="colores" id="colores"></div>
-                <button class="btn btn-ghost btn-chico" id="btn-deshacer">Deshacer</button>
-                <button class="btn btn-ghost btn-chico" id="btn-limpiar">Limpiar</button>
+            <!-- Arriba de la línea, lo que se le HACE al video: dibujar,
+                 deshacer, mover los bordes y comentar. Abajo queda solo el
+                 transporte, centrado. Separarlos es lo que deja encontrar el
+                 play sin leer: está siempre en el medio, y lo que lo rodeaba
+                 eran cuatro botones de texto que no tenían nada que ver con
+                 reproducir. -->
+            <div class="herramientas" id="herramientas">
+                <div class="grupo-dibujo" id="grupo-dibujo" hidden>
+                    <div class="lapices" id="lapices"></div>
+                    <div class="colores" id="colores"></div>
+                    <button class="icono icono-dibujo" id="btn-limpiar" title="Borrar todo el dibujo"></button>
+                </div>
+                <div class="herramientas-spacer"></div>
+                <button class="icono icono-dibujo" id="btn-deshacer-todo" title="Deshacer (⌘Z)" disabled></button>
+                <button class="icono icono-dibujo" id="btn-rehacer-todo" title="Rehacer (⇧⌘Z)" disabled></button>
+                <span class="herramientas-sep" aria-hidden="true"></span>
+                <button class="icono icono-dibujo" id="btn-in"
+                        title="Entrada (I): el marcador empieza en este cuadro"></button>
+                <button class="icono icono-dibujo" id="btn-out"
+                        title="Salida (O): el marcador termina en este cuadro"></button>
+                <button class="icono icono-dibujo" id="btn-rango-limpiar" disabled
+                        title="Quitar el tramo: el marcador vuelve a ser un instante"></button>
+                <button class="btn btn-primario btn-chico" id="btn-comentar" title="Dejar un marcador acá (M · C). I y O corrigen el que ya está.">Comentar</button>
             </div>
 
             <div class="controles">
@@ -221,27 +240,27 @@
                         <div class="linea-preview" id="linea-preview" hidden></div>
                     </div>
                 </div>
+                <!-- Tres columnas iguales a los costados para que el transporte
+                     quede en el centro exacto, crezca lo que crezca el reloj. -->
                 <div class="mandos">
+                    <div class="mandos-reloj">
+                        <span class="reloj" id="reloj">0:00</span>
+                        <span class="reloj reloj-dim" id="reloj-total">0:00</span>
+                        <span class="tc mono" id="tc">00:00:00:00</span>
+                    </div>
                     <!-- Los dibujos los pone `js/iconos.js` al arrancar: son
                          SVG y no caracteres, porque «◀|» pegaba dos glifos de
                          distinta caja y la barra quedaba corrida. -->
-                    <button class="icono icono-dibujo" id="btn-mas-lento" title="Más lento, de a 0.25× (J)"></button>
-                    <button class="icono icono-dibujo" id="btn-atras" title="Un cuadro atrás (←)"></button>
-                    <button class="icono icono-dibujo icono-play" id="btn-play" title="Reproducir o pausar (espacio)"></button>
-                    <button class="icono icono-dibujo" id="btn-adelante" title="Un cuadro adelante (→)"></button>
-                    <button class="icono icono-dibujo" id="btn-mas-rapido" title="Más rápido, de a 0.25× (L)"></button>
-                    <button class="shuttle mono" id="shuttle" hidden title="Volver a 1× (K)"></button>
-                    <span class="reloj" id="reloj">0:00</span>
-                    <span class="reloj reloj-dim" id="reloj-total">0:00</span>
-                    <span class="tc mono" id="tc">00:00:00:00</span>
-                    <div class="mandos-spacer"></div>
-                    <button class="icono" id="btn-deshacer-todo" title="Deshacer (⌘Z)" disabled>↶</button>
-                    <button class="icono" id="btn-rehacer-todo" title="Rehacer (⇧⌘Z)" disabled>↷</button>
-                    <button class="btn btn-ghost btn-chico" id="btn-in" title="Marcar el principio de un tramo (⇧I)">Entrada</button>
-                    <button class="btn btn-ghost btn-chico" id="btn-out" title="Marcar el final de un tramo (⇧O)">Salida</button>
-                    <button class="btn btn-ghost btn-chico" id="btn-extender" title="Traer acá la salida del marcador (O). Con Opt se arrastran los bordes en la línea.">Cerrar acá</button>
-                    <button class="btn btn-ghost btn-chico" id="btn-rango-limpiar" hidden>Quitar tramo</button>
-                    <button class="btn btn-primario btn-chico" id="btn-comentar" title="Dejar un marcador acá (M · C). I y O corrigen el que ya está.">Comentar</button>
+                    <div class="mandos-transporte">
+                        <button class="icono icono-dibujo" id="btn-mas-lento" title="Más lento, de a 0.25× (J)"></button>
+                        <button class="icono icono-dibujo" id="btn-atras" title="Un cuadro atrás (←)"></button>
+                        <button class="icono icono-dibujo icono-play" id="btn-play" title="Reproducir o pausar (espacio)"></button>
+                        <button class="icono icono-dibujo" id="btn-adelante" title="Un cuadro adelante (→)"></button>
+                        <button class="icono icono-dibujo" id="btn-mas-rapido" title="Más rápido, de a 0.25× (L)"></button>
+                    </div>
+                    <div class="mandos-velocidad">
+                        <button class="shuttle mono" id="shuttle" hidden title="Volver a 1× (K)"></button>
+                    </div>
                 </div>
             </div>
         </section>

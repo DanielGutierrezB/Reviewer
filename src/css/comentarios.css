@@ -135,19 +135,18 @@
 
 /* ── Redactar un comentario ─────────────────────────────────── */
 
-/* Vive entre las tarjetas, con el mismo ancho y el mismo recuadro, porque es lo
-   que va a ser en un segundo. El borde de acento y el fondo un punto más claro
-   lo separan de las que ya están sin sacarlo de la fila. */
+/* Vive entre las tarjetas, con su mismo ancho, porque es lo que va a ser en un
+   segundo —o lo que era, si se está editando uno—. Lo separa de la lista el
+   recuadro entero y el fondo un punto más claro, no un filete de color. */
 .redactor {
-    background: var(--surface-3);
+    background: var(--surface-2);
     border: 1px solid var(--accent-dim);
-    border-left: 2px solid var(--accent);
-    border-radius: var(--radius-sm);
-    padding: 9px 10px;
+    border-radius: 8px;
+    padding: 10px 11px;
     margin-bottom: 9px;
 }
 .redactor-cabecera { display: flex; align-items: center; gap: 6px; margin-bottom: 7px; }
-.redactor-cuando { flex: 1; font-size: 11.5px; color: var(--accent); }
+.redactor-cuando { flex: 1; font-size: 11.5px; color: var(--text-dim); font-family: "SF Mono", ui-monospace, Menlo, monospace; }
 .redactor textarea { min-height: 62px; }
 
 .redactor-adjuntos { display: flex; flex-direction: column; gap: 5px; margin-top: 9px; }
@@ -328,62 +327,90 @@
 
 /* ── Las tarjetas de comentario ─────────────────────────────── */
 
-.comentarios { list-style: none; display: flex; flex-direction: column; gap: 7px; }
+/* Una lista y no una pila de cajas: cada comentario es un renglón con su
+   círculo de estado a la izquierda, sin recuadro ni filete de color al costado.
+   El estado lo dice el círculo —vacío, o lleno con la tilde—, que además es el
+   botón que lo cambia; el color solo no se lee si uno no sabe el código. El
+   fondo aparece al pasar por encima y queda en el que se está mirando. */
+.comentarios { list-style: none; display: flex; flex-direction: column; gap: 2px; }
 .comentarios-vacio { font-size: 12px; color: var(--text-mute); line-height: 1.6; padding: 6px 0; }
 
 .comentario {
-    background: var(--surface-2);
-    border: 1px solid var(--border);
-    border-left: 2px solid var(--abierto);
-    border-radius: var(--radius-sm);
-    padding: 8px 9px;
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr);
+    column-gap: 10px;
+    padding: 9px 8px 10px 8px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background .1s;
 }
-.comentario.es-resuelto { border-left-color: var(--resuelto); opacity: .68; }
-.comentario.is-mirado { border-color: var(--accent-dim); background: var(--surface-3); }
+.comentario:hover { background: var(--surface-2); }
+.comentario.is-mirado { background: var(--surface-2); border-color: var(--border); }
+/* El que se está editando lo reemplaza el redactor, en su mismo lugar. */
+.comentario.is-editando { display: none; }
+.comentarios > .redactor { margin: 2px 0 6px; }
 
-.comentario-cabecera { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; }
-.comentario-id { font-size: 10.5px; color: var(--text-mute); font-family: "SF Mono", ui-monospace, Menlo, monospace; }
+.comentario-check {
+    width: 18px;
+    height: 18px;
+    margin-top: 1px;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    border: 1.5px solid var(--text-mute);
+    background: transparent;
+    color: #06150e;
+    cursor: pointer;
+    transition: border-color .1s, background .1s;
+}
+.comentario-check svg { display: block; }
+.comentario-check:hover { border-color: var(--ok); background: rgba(62, 207, 142, .14); }
+.comentario.es-resuelto .comentario-check { background: var(--ok); border-color: var(--ok); }
+.comentario.es-resuelto .comentario-check:hover { background: transparent; color: var(--ok); }
+
+.comentario-cuerpo { min-width: 0; }
+.comentario-cabecera { display: flex; align-items: center; gap: 8px; min-height: 20px; }
 .comentario-cuando {
     font: inherit;
     font-size: 11.5px;
     font-family: "SF Mono", ui-monospace, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
     background: transparent;
     border: 0;
-    color: var(--accent);
+    color: var(--text-dim);
     cursor: pointer;
     padding: 0;
-    flex: 1;
-    text-align: left;
 }
-.comentario-cuando:hover { text-decoration: underline; }
-.comentario-acciones { display: flex; gap: 1px; opacity: 0; transition: opacity .1s; }
+.comentario-cuando:hover { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
+.comentario-id { font-size: 10.5px; color: var(--text-mute); font-family: "SF Mono", ui-monospace, Menlo, monospace; }
+.comentario-acciones { display: flex; gap: 2px; margin-left: auto; opacity: 0; transition: opacity .1s; }
 .comentario:hover .comentario-acciones, .comentario.is-mirado .comentario-acciones { opacity: 1; }
+.comentario-acciones .icono { width: 24px; height: 24px; padding: 0; margin: -2px 0; }
 
-/* El recuadro se ve SIEMPRE, no solo al pasar por encima ni al enfocarlo. Un
-   campo que se revela al tocarlo obliga a descubrir que era un campo; con el
-   borde puesto, la tarjeta dice sola que el texto se edita ahí mismo. */
 .comentario-texto {
-    font-size: 12.5px;
-    line-height: 1.55;
+    margin-top: 3px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--text);
     white-space: pre-wrap;
     word-break: break-word;
-    background: var(--bg);
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    padding: 5px 6px;
-    cursor: text;
 }
-.comentario-texto:hover { border-color: var(--border-fuerte, var(--accent-dim)); }
-.comentario-texto:focus { outline: none; border-color: var(--accent); }
+.comentario.es-resuelto .comentario-texto { color: var(--text-dim); }
 .comentario-texto .mencion { color: var(--accent); background: rgba(79, 156, 249, .12); border-radius: 3px; padding: 0 3px; }
 
-/* Lo que Claude contó que hizo, al marcar su casilla en el documento. */
+/* Lo que Claude contó que hizo, al marcar su casilla en el documento. Su
+   nombre en verde y lo que dijo en el gris del texto: el color nombra quién,
+   no pinta el párrafo entero. */
 .comentario-hecho {
-    margin-top: 6px;
-    font-size: 11.5px;
+    margin-top: 5px;
+    font-size: 12px;
     line-height: 1.45;
-    color: var(--ok);
+    color: var(--text-dim);
 }
+.comentario-hecho span { color: var(--ok); font-weight: 600; margin-right: 6px; }
 
 /* ── La tira numerada ───────────────────────────────────────── */
 

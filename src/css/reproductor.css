@@ -9,15 +9,21 @@
     background: var(--bg);
 }
 
+/* El título va en el centro del visor, sobre el centro del video que nombra.
+   Las dos columnas de los costados crecen parejo y nunca por debajo de lo que
+   tienen adentro, así que el título queda centrado mientras haya lugar y es lo
+   primero que se recorta cuando no lo hay. */
 .visor-cabecera {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
     align-items: center;
     gap: 14px;
-    padding: 11px 16px;
+    padding: 9px 16px;
     border-bottom: 1px solid var(--border-soft);
     min-height: 0;
 }
-.visor-titulo { min-width: 0; }
+.visor-cabecera > #plegar-clases { justify-self: start; }
+.visor-titulo { min-width: 0; text-align: center; }
 .visor-titulo h2 {
     font-size: 14px;
     font-weight: 600;
@@ -26,10 +32,11 @@
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-.visor-ficha { font-size: 11px; color: var(--text-mute); }
+.visor-ficha { display: block; font-size: 11px; color: var(--text-mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.visor-derecha { display: flex; align-items: center; justify-content: flex-end; gap: 14px; }
 
 /* Los botones de versión. El orden es el del disco: v1 a la izquierda. */
-.versiones { display: flex; gap: 5px; margin-left: auto; flex: none; }
+.versiones { display: flex; gap: 5px; flex: none; }
 .version {
     font: inherit;
     font-size: 12px;
@@ -169,32 +176,48 @@
 .herramientas {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 7px 16px;
+    gap: 4px;
+    min-height: 44px;
+    padding: 6px 16px;
     border-top: 1px solid var(--border-soft);
     background: var(--surface);
 }
-.herramientas-rotulo { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-mute); }
-.lapices, .colores { display: flex; gap: 4px; }
+.herramientas-spacer { flex: 1; }
+.herramientas-sep { width: 1px; height: 18px; margin: 0 6px; background: var(--border); }
+.herramientas #btn-comentar { margin-left: 8px; }
+
+/* Los botones de dibujo a 28 px: es lo que deja tocarlos con el trackpad sin
+   apuntar, y con el lápiz elegido como un botón hundido —recuadro encendido—
+   y no pintado de acento, que en esta barra es de «Comentar». */
+.herramientas .icono-dibujo { width: 30px; height: 30px; padding: 0; }
+.grupo-dibujo { display: flex; align-items: center; gap: 10px; }
+.lapices, .colores { display: flex; align-items: center; gap: 2px; }
 .lapiz {
-    font: inherit;
-    font-size: 12px;
+    width: 30px;
+    height: 30px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
     background: transparent;
-    border: 1px solid var(--border);
+    border: 1px solid transparent;
     border-radius: var(--radius-sm);
     color: var(--text-dim);
-    padding: 3px 9px;
+    padding: 0;
     cursor: pointer;
 }
+.lapiz svg { display: block; }
 .lapiz:hover { background: var(--surface-2); color: var(--text); }
-.lapiz.is-activo { background: var(--surface-3); color: var(--text); border-color: var(--accent-dim); }
+.lapiz.is-activo { background: var(--surface-3); color: var(--text); border-color: var(--text-mute); }
+/* El color es el anillo de afuera y la muestra la de adentro: así el elegido
+   se marca sin tapar el color, que es lo que se está eligiendo. */
 .color {
-    width: 18px;
-    height: 18px;
+    width: 24px;
+    height: 24px;
     border-radius: 50%;
     border: 2px solid transparent;
+    background-clip: content-box !important;
+    padding: 3px;
     cursor: pointer;
-    padding: 0;
 }
 .color.is-activo { border-color: var(--text); }
 
@@ -434,8 +457,10 @@
 .linea-pista.con-pistas .marca { top: 0; height: var(--linea-marcas-alto); }
 .linea.con-opt .linea-pista.con-pistas .marca { top: 0; height: calc(var(--linea-marcas-alto) + 4px); }
 
-.mandos { display: flex; align-items: center; gap: 6px; }
-.mandos-spacer { flex: 1; }
+.mandos { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; }
+.mandos-reloj { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.mandos-transporte { display: flex; align-items: center; gap: 4px; }
+.mandos-velocidad { display: flex; justify-content: flex-end; }
 .icono-play { font-size: 15px; min-width: 34px; }
 .reloj { font-size: 12px; color: var(--text); font-variant-numeric: tabular-nums; }
 .reloj-dim { color: var(--text-mute); }

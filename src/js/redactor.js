@@ -47,13 +47,21 @@ import * as campoMenciones from './menciones-campo.js';
 import * as menu from './menu-arroba.js';
 import * as paneles from './paneles.js';
 
-/** Quien escucha. Lo pone `app.js`. */
-export const al = { guardar: () => {} };
+/**
+ * Quien escucha. Lo pone `app.js`.
+ *
+ * `cambioEdicion` avisa que empezó o terminó la edición de un comentario
+ * guardado, para que su tarjeta se esconda o vuelva a aparecer.
+ */
+export const al = { guardar: () => {}, cambioEdicion: () => {} };
 
 const sesion = {
     abierto: false,
     t: 0,
     tHasta: null,
+    // El texto con el que se abrió: vacío para uno nuevo, el guardado para uno
+    // que se edita. Es contra lo que se mide si hay algo que se perdería.
+    base: '',
     // Si la casilla del cuadro la tildó un trazo y no el editor. Sirve para
     // destildarla sola cuando el dibujo se deshace entero: el cuadro estaba
     // ahí para sostener el dibujo, y sin dibujo nadie lo pidió.
@@ -76,6 +84,34 @@ export function abierto() {
 
 export function cuando() {
     return { t: sesion.t, tHasta: sesion.tHasta };
+}
+
+/** El id del comentario guardado que se está editando, o `null` si es uno nuevo. */
+export function editando() {
+    return sesion.abierto ? estado.editando : null;
+}
+
+/**
+ * Si cerrar ahora perdería algo: texto que no estaba, o un dibujo empezado
+ * para un comentario nuevo.
+ */
+function hayAlgoSinGuardar() {
+    if (!sesion.abierto) return false;
+    if ($('#redactor-texto').value.trim() !== sesion.base.trim()) return true;
+    return !estado.editando && (dibujo.hayTrazos() || adjuntos.hayEnBorrador() > 0);
+}
+
+/** La cabecera: de qué comentario se trata y cuándo es. */
+function pintarCuando() {
+    const tc = sesion.tHasta
+        ? `${fmt.timecode(sesion.t, fps())} → ${fmt.timecode(sesion.tHasta, fps())}`
+        : fmt.timecode(sesion.t, fps());
+    $('#redactor-cuando').textContent = estado.editando ? `${estado.editando} · ${tc}` : tc;
+    const guardar = $('#redactor-guardar');
+    guardar.textContent = estado.editando ? 'Guardar' : 'Comentar';
+    guardar.title = estado.editando
+        ? 'Guardar los cambios (↵). Salto de línea: ⇧↵'
+        : 'Guardar el comentario (↵). Salto de línea: ⇧↵';
 }
 
 /**
@@ -206,6 +242,12 @@ export function abrir(donde) {
     reproductor.pausar();
 
     const seguia = sesion.abierto;
+    // Con un comentario guardado abierto, M no lo muda al cuadro de ahora: el
+    // momento de uno que ya existe lo corrigen I y O, que llegan con `donde`.
+    if (seguia && estado.editando && !donde) {
+        $('#redactor-texto').focus();
+        return;
+    }
     const rango = donde || (reproductor.rangoHecho()
         ? { t: estado.rango.desde, tHasta: estado.rango.hasta }
         : { t: reproductor.tiempo(), tHasta: null });
@@ -215,11 +257,10 @@ export function abrir(donde) {
     sesion.tHasta = rango.tHasta;
     reproductor.marcarBorrador(rango);
 
-    $('#redactor-cuando').textContent = sesion.tHasta
-        ? `${fmt.timecode(sesion.t, fps())} → ${fmt.timecode(sesion.tHasta, fps())}`
-        : fmt.timecode(sesion.t, fps());
-
     if (!seguia) {
+        estado.editando = null;
+        sesion.base = '';
+        adjuntos.ponerGuardados(null);
         $('#redactor-texto').value = '';
         $('#redactor-cuadro').checked = false;
         $('#redactor-dibujo').checked = true;
@@ -232,6 +273,12 @@ export function abrir(donde) {
         $('[data-volver="redactor"]').hidden = true;
         cursorRecordado = null;
     }
+    pintarCuando();
+    mostrar();
+}
+
+/** Lo común a abrir uno nuevo y editar uno guardado: ponerlo en pantalla. */
+function mostrar() {
     adjuntos.pintarBorrador();
     // En qué lado de la pantalla se dibuja lo decide `paneles.js`, y se decide
     // ANTES de mostrarlo: al revés se vería aparecer en el panel y saltar a la
@@ -246,6 +293,64 @@ export function abrir(donde) {
     $('#redactor-texto').focus();
 }
 
+/**
+ * Abre un comentario guardado con los mismos controles que uno nuevo.
+ *
+ * Es este mismo redactor y no una edición aparte en la tarjeta: lo que se le
+ * puede hacer a un comentario al escribirlo —dictarlo, mejorarle la redacción,
+ * capturar el cuadro, dibujar encima, colgarle archivos— se le tiene que poder
+ * hacer después, y dos lugares para lo mismo terminan haciendo cosas distintas.
+ *
+ * Devuelve `false` si no se abrió porque había otro a medio escribir: cambiar
+ * de comentario no puede tirar lo que se estaba dictando.
+ */
+export function editar(c) {
+    if (!estado.version || !c) return false;
+    if (sesion.abierto && estado.editando === c.id) {
+        $('#redactor-texto').focus();
+        return true;
+    }
+    if (hayAlgoSinGuardar()) {
+        dictado.decir('redactor', 'Guardá o cancelá este antes de abrir otro.', 'mal');
+        $('#redactor-texto').focus();
+        return false;
+    }
+    reproductor.pausar();
+
+    estado.editando = c.id;
+    sesion.abierto = true;
+    sesion.t = c.t;
+    sesion.tHasta = c.tHasta;
+    sesion.base = c.texto;
+    sesion.cuadroAuto = false;
+    reproductor.marcarBorrador({ t: c.t, tHasta: c.tHasta });
+
+    $('#redactor-texto').value = c.texto;
+    $('#redactor-cuadro').checked = Boolean(c.frame);
+    $('#redactor-dibujo').checked = true;
+    adjuntos.vaciarBorrador();
+    adjuntos.ponerGuardados(c);
+    dictado.decir('redactor', '');
+    $('[data-volver="redactor"]').hidden = true;
+    cursorRecordado = null;
+
+    // Los trazos vuelven a la pizarra para poder seguir dibujando o borrar
+    // alguno; el PNG compuesto que mostraba la tarjeta se saca de encima, o se
+    // verían dos veces.
+    dibujo.cargar(c.trazos);
+    if (c.trazos && c.trazos.length) reproductor.mostrarDibujo(null);
+
+    pintarCuando();
+    al.cambioEdicion();
+    mostrar();
+    // El cabezal acaba de saltar al momento del comentario y el cuadro todavía
+    // no llegó: la miniatura se rehace cuando llega, o mostraría el de antes.
+    $('#video').addEventListener('seeked', pintarAdjuntos, { once: true });
+    const campo = $('#redactor-texto');
+    campo.setSelectionRange(campo.value.length, campo.value.length);
+    return true;
+}
+
 export async function cerrar() {
     if (!sesion.abierto) return;
     if (dictado.oyendo()) await dictado.parar();
@@ -253,6 +358,16 @@ export async function cerrar() {
     adjuntos.vaciarBorrador();
     reproductor.marcarBorrador(null);
     $('#redactor').hidden = true;
+    if (estado.editando) {
+        // Los trazos de un comentario guardado estaban en la pizarra para
+        // retocarlos; si se quedaran, el próximo comentario nuevo saldría con
+        // el dibujo de otro.
+        estado.editando = null;
+        adjuntos.ponerGuardados(null);
+        dibujo.limpiar();
+        pintarCuando();
+        al.cambioEdicion();
+    }
     // Y la franja de la línea de tiempo se va con él: una franja vacía le
     // seguiría robando alto a la imagen para no mostrar nada.
     paneles.ubicarRedactor();
@@ -285,6 +400,8 @@ export async function recoger() {
 
     const conDibujo = dibujo.hayTrazos() && $('#redactor-dibujo').checked;
     return {
+        editando: estado.editando,
+        guardados: adjuntos.cambiosGuardados(),
         t: sesion.t,
         tHasta: sesion.tHasta,
         texto,

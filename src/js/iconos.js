@@ -117,6 +117,45 @@ export const masRapido = svg(
     `<path ${LINEA} d="M6.25 6.5 L12.25 12 L6.25 17.5"/>`
 );
 
+// ─── La barra de herramientas ─────────────────────────────────────
+//
+// Las piezas van sueltas y no ya metidas en un `<svg>` porque las dibujan dos
+// pantallas a dos tamaños: la barra de la Mac a 15 px y la paleta del iPad a
+// 22. Antes cada una tenía su copia del trazado, y así es como el mismo
+// deshacer terminó con dos dibujos distintos.
+
+export const PIEZAS = {
+    libre: `<path ${LINEA} d="M3 17 C6 7 9 21 12.5 12 C15 5.5 18 13 21 8"/>`,
+    flecha: `<path ${LINEA} d="M5 19 L16 8"/><path ${RELLENO} d="M20 4 L18.6 11.2 L12.8 5.4 Z"/>`,
+    caja: `<rect ${LINEA} x="4" y="6.5" width="16" height="11" rx="1.5"/>`,
+    elipse: `<ellipse ${LINEA} cx="12" cy="12" rx="8.5" ry="6.5"/>`,
+    deshacer: `<path ${LINEA} d="M4.5 9.5 H14 A5 5 0 0 1 14 19.5 H8.5"/><path ${LINEA} d="M8.5 5 L4 9.5 L8.5 14"/>`,
+    rehacer: `<path ${LINEA} d="M19.5 9.5 H10 A5 5 0 0 0 10 19.5 H15.5"/><path ${LINEA} d="M15.5 5 L20 9.5 L15.5 14"/>`,
+    // La entrada y la salida son los corchetes de un NLE, con la flecha hacia
+    // adentro del tramo: de acá en adelante, y de acá para atrás. De línea y
+    // no macizos para no confundirse con los dos de cuadro del transporte, que
+    // son triángulo y barra y están a dos botones.
+    entrada: `<path ${LINEA} d="M9.5 5 H6 V19 H9.5"/><path ${LINEA} d="M13 8 L17 12 L13 16"/>`,
+    salida: `<path ${LINEA} d="M14.5 5 H18 V19 H14.5"/><path ${LINEA} d="M11 8 L7 12 L11 16"/>`,
+    quitarTramo: `<path ${LINEA} d="M7.5 5 H4.5 V19 H7.5 M16.5 5 H19.5 V19 H16.5"/><path ${LINEA} d="M9.5 9.5 L14.5 14.5 M14.5 9.5 L9.5 14.5"/>`,
+    limpiar: `<path ${LINEA} d="M4.5 7 H19.5 M9.5 7 V4.5 H14.5 V7"/><path ${LINEA} d="M6.5 7 L7.5 19.5 H16.5 L17.5 7"/>`,
+    adjuntar: `<path ${LINEA} d="M19.5 11.5 L12.2 18.8 A4.8 4.8 0 0 1 5.4 12 L12.9 4.5 A3.2 3.2 0 0 1 17.4 9 L10.2 16.2 A1.6 1.6 0 0 1 7.9 13.9 L14.6 7.2"/>`,
+    borrar: `<path ${LINEA} d="M6.5 6.5 L17.5 17.5 M17.5 6.5 L6.5 17.5"/>`
+};
+
+export const deshacer = svg(PIEZAS.deshacer);
+export const rehacer = svg(PIEZAS.rehacer);
+export const entrada = svg(PIEZAS.entrada);
+export const salida = svg(PIEZAS.salida);
+export const quitarTramo = svg(PIEZAS.quitarTramo);
+export const limpiar = svg(PIEZAS.limpiar);
+export const lapices = {
+    libre: svg(PIEZAS.libre),
+    flecha: svg(PIEZAS.flecha),
+    caja: svg(PIEZAS.caja),
+    elipse: svg(PIEZAS.elipse)
+};
+
 /**
  * Volver a leer la carpeta: la flecha que da la vuelta.
  *
@@ -159,6 +198,13 @@ export const copiar = svg(
     `<path ${LINEA} d="M5.5 15.5 V6.5 A2 2 0 0 1 7.5 4.5 H15"/>`,
     ACCION
 );
+
+/** Las acciones de una tarjeta de comentario, al tamaño de las del pie. */
+export const adjuntar = svg(PIEZAS.adjuntar, ACCION);
+export const borrar = svg(PIEZAS.borrar, ACCION);
+export const mejorar = refinar;
+/** La tilde de un comentario hecho, adentro de su círculo. */
+export const hecho = svg(`<path ${LINEA} stroke-width="3" d="M6 12.5 L10.5 17 L18.5 8"/>`, 12);
 
 /** Exportar una clase: la bandeja, con lo que sale hacia arriba. */
 export const exportar = svg(

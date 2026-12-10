@@ -46,6 +46,8 @@ export const al = {
     /** I y O: corregir la entrada o la salida de un marcador que ya está. */
     entrada: () => {},
     salida: () => {},
+    /** Quitarle la salida al tramo que la línea está resaltando. */
+    quitarTramo: () => {},
     /** Soltar el borde de una marca arrastrado con Opt. */
     ajustar: () => {},
     cambiarTiempo: () => {},
@@ -484,8 +486,6 @@ export function pintar() {
     $('#btn-mas-rapido').disabled = ritmo >= MAXIMA;
 
     pintarTramo();
-    const { desde, hasta } = estado.rango;
-    $('#btn-rango-limpiar').hidden = desde == null && hasta == null;
     $('#btn-comentar').textContent = rangoHecho() ? 'Comentar el tramo' : 'Comentar';
 }
 
@@ -512,11 +512,11 @@ export function marcarBorrador(donde) {
  * `punto` es un borrador sin salida: un instante, que se marca con una raya.
  */
 function tramoActual() {
-    if (borrador) return { desde: borrador.t, hasta: borrador.tHasta, punto: borrador.tHasta == null };
+    if (borrador) return { de: 'borrador', desde: borrador.t, hasta: borrador.tHasta, punto: borrador.tHasta == null };
     const { desde, hasta } = estado.rango;
-    if (desde != null || hasta != null) return { desde, hasta, punto: false };
+    if (desde != null || hasta != null) return { de: 'rango', desde, hasta, punto: false };
     const mirado = estado.mirado && comentarios().find(c => c.id === estado.mirado);
-    if (mirado && mirado.tHasta) return { desde: mirado.t, hasta: mirado.tHasta, punto: false };
+    if (mirado && mirado.tHasta) return { de: 'mirado', id: mirado.id, desde: mirado.t, hasta: mirado.tHasta, punto: false };
     return null;
 }
 
@@ -532,6 +532,10 @@ function pintarTramo() {
     const rango = $('#linea-rango');
     const pista = $('#linea-pista');
     const tramo = dura ? tramoActual() : null;
+    // «Quitar el tramo» quita ESTE, el que la línea está resaltando, así que se
+    // prende y se apaga con él: un botón que se puede apretar sin que haya nada
+    // que quitar enseña que a veces no hace nada.
+    $('#btn-rango-limpiar').disabled = !tramo || tramo.punto;
     if (!tramo) {
         rango.hidden = true;
         pista.classList.remove('con-tramo');
@@ -757,10 +761,15 @@ export function wire() {
         parar();
         if (andaba) alternar();
     });
-    $('#btn-in').addEventListener('click', marcarEntrada);
-    $('#btn-out').addEventListener('click', marcarSalida);
-    $('#btn-extender').addEventListener('click', () => al.salida(tiempo()));
-    $('#btn-rango-limpiar').addEventListener('click', limpiarRango);
+    // Los botones son las teclas I y O, no ⇧I y ⇧O: mueven el borde del
+    // marcador que corresponde, que es lo que se hace casi siempre. Marcar un
+    // tramo suelto antes de comentarlo queda en el teclado.
+    $('#btn-in').innerHTML = iconos.entrada;
+    $('#btn-out').innerHTML = iconos.salida;
+    $('#btn-rango-limpiar').innerHTML = iconos.quitarTramo;
+    $('#btn-in').addEventListener('click', () => al.entrada(tiempo()));
+    $('#btn-out').addEventListener('click', () => al.salida(tiempo()));
+    $('#btn-rango-limpiar').addEventListener('click', () => al.quitarTramo(tramoActual()));
     $('#btn-comentar').addEventListener('click', () => al.comentar());
 
     // Arrastrar el cabezal. `pointer` y no `mouse` para que el trackpad con

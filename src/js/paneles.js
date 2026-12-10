@@ -116,11 +116,16 @@ export function ubicarRedactor() {
     if (!nodo || !host) return;
 
     const compacto = !sesion.comentarios;
-    const destino = compacto ? host : $('.bloque-video .bloque-cuerpo');
-    // En el panel va ANTES de la lista de comentarios, que es su sitio de
-    // siempre: el borrador arriba de las tarjetas que ya están.
-    const antes = compacto ? null : $('#comentarios');
-    if (nodo.parentElement !== destino) destino.insertBefore(nodo, antes);
+    // Un comentario guardado se edita en su lugar de la lista, donde estaba su
+    // tarjeta: abrirlo arriba de todo lo sacaría de entre los que tiene al
+    // lado, y en una versión con quince comentarios, de la vista. Uno nuevo va
+    // arriba de las tarjetas, que es su sitio de siempre.
+    const tarjeta = !compacto && estado.editando
+        ? $(`#comentarios > .comentario[data-id="${CSS.escape(estado.editando)}"]`)
+        : null;
+    const destino = compacto ? host : (tarjeta ? $('#comentarios') : $('.bloque-video .bloque-cuerpo'));
+    const antes = compacto ? null : (tarjeta || $('#comentarios'));
+    if (nodo.parentElement !== destino || nodo.nextElementSibling !== antes) destino.insertBefore(nodo, antes);
 
     // La franja de abajo solo existe cuando hay algo que redactar: vacía sería
     // una barra que le come alto al video para no decir nada.
