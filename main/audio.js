@@ -959,6 +959,20 @@ function registrar(dependencias) {
         if (!abierta) return { ok: false, error: 'No hay ninguna carpeta abierta.' };
         if (!Array.isArray(archivos) || !archivos.length) return { ok: false, error: 'No marcaste ninguna clase.' };
 
+        // Volver al audio original es un remux que puede tardar, y mientras
+        // corre el render de esa clase va a cambiar. Procesarla en el medio
+        // deja al lote guardando su estado viejo encima de la ficha que la
+        // vuelta acaba de anotar: el render queda clasificado como «otro», y
+        // la próxima vez se tira la carpeta de trabajo y se vuelve a PAGAR
+        // Adobe. El proceso principal lo impide acá y no confía en que la
+        // ventana no lo ofrezca.
+        const ocupadas = archivos.filter(a => volviendo.has(a));
+        if (ocupadas.length) {
+            return { ok: false, error: ocupadas.length === 1
+                ? 'Esa clase está volviendo a su audio original: esperá a que termine.'
+                : `${ocupadas.length} de esas clases están volviendo a su audio original: esperá a que terminen.` };
+        }
+
         const ffmpeg = binPaths.verificar();
         if (!ffmpeg.ok) return { ok: false, error: ffmpeg.error };
 
