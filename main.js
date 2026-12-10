@@ -42,6 +42,7 @@ const registro = require('./engine/registro');
 
 const actualizaciones = require('./main/actualizaciones');
 const ajustes = require('./main/ajustes');
+const audio = require('./main/audio');
 const carpeta = require('./main/carpeta');
 const comentarios = require('./main/comentarios');
 const dependencias = require('./main/dependencias');
@@ -219,6 +220,9 @@ app.whenReady().then(() => {
         contextoDe: carpeta.contextoDe
     });
     redaccion.registrar({ anotar, contextoDe: carpeta.contextoDe, estadoDe: comentarios.estadoDe });
+    // El audio trabaja sobre los renders de la carpeta abierta, y se la
+    // pregunta a `carpeta` por el puente: ningún `main/` importa a otro.
+    audio.registrar({ ventanaPrincipal, mandar, anotar, carpetaAbierta: carpeta.carpetaAbierta });
 
     // El render arranca con la app, sobre el último curso, sin esperar a que
     // se abra una carpeta: la pestaña Render está desde la primera pantalla.

@@ -72,6 +72,21 @@ contextBridge.exposeInMainWorld('rv', {
     abrirCarpeta: raiz => ipcRenderer.invoke('abrir-carpeta', raiz),
     prepararVideo: ruta => ipcRenderer.invoke('preparar-video', ruta),
     formaDeOnda: ruta => ipcRenderer.invoke('forma-de-onda', ruta),
+
+    // Procesar el audio con Audio Pro. El token de Adobe no pasa por acá en
+    // ningún sentido: la ventana pide y recibe estado —si hay sesión, de
+    // quién, y si quedan créditos—, y el que lo guarda y lo manda es el
+    // proceso principal. Pegar un token a mano va en una sola dirección.
+    adobeEstado: () => ipcRenderer.invoke('adobe-estado'),
+    adobeVerificar: () => ipcRenderer.invoke('adobe-verificar'),
+    adobeEntrar: () => ipcRenderer.invoke('adobe-entrar'),
+    adobeSalir: () => ipcRenderer.invoke('adobe-salir'),
+    adobeUsarToken: texto => ipcRenderer.invoke('adobe-usar-token', texto),
+    alCambiarAdobe: escuchar('adobe-cambia'),
+    audioCandidatas: () => ipcRenderer.invoke('audio-candidatas'),
+    audioProcesar: archivos => ipcRenderer.invoke('audio-procesar', { archivos }),
+    audioCancelar: () => ipcRenderer.invoke('audio-cancelar'),
+    alAvanzarAudio: escuchar('audio-avance'),
     abrirEdicion: ruta => ipcRenderer.invoke('abrir-edicion', ruta),
     exportarFeedback: clase => ipcRenderer.invoke('exportar-feedback', { clase }),
 

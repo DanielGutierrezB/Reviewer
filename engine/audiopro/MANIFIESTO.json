@@ -1,0 +1,19 @@
+{
+    "repo": "DanielGutierrezB/Audio_Pro",
+    "tag": "v0.1.4",
+    "core": "core-v0.8.2",
+    "archivos": {
+        "align-to-original.js": "16e948b0518827c6a4608d6abcacffb34f44f42385cb50b65c44e11050a7f9cb",
+        "align.js": "ba9e11635f83de9d73ac419c58c47196a2823180c62b1dfdb940ca2ab3aa57da",
+        "CORE_VERSION.js": "95d697b43d1929fc4bc771f2f20d6d2494f531e70673543b2f360c78e132fe79",
+        "enhance/batch.js": "f708f81d362a4981fd2a69e4900741cc35d6aafbb36df45e1ae30ef4f86a7e0e",
+        "enhance/phonos.js": "7a25bcb37818663a26660d9e497013f78fb0a381687da8c967b40f48803721ce",
+        "ffmpeg-run.js": "5c8e876669ecaa920cc4cc3078e578a85ba73a3f6d7eb9ddc43a14e2dd847fe8",
+        "fusion.js": "8bff38e5c81380a7ff093e739f9ca6ca037ec725a4637e7f6dd01897d8489705",
+        "metrics.js": "d41e7d0605f6a9a81b56c0894c436358e047770ddde3a5898010e5e6ee2cf35b",
+        "pipeline.js": "a21c7f78992d2cd6bbec36524e87f181365d853e91e1406d41a19cbe2089e379",
+        "presets.js": "11da85e35ad29ed2dbe171d30b34989941e2f52ea74ada25f420e54d82e3fbb3",
+        "render-manifest.js": "a9626009929609a523182076d3122e79e7b9ed0a13214767c3d03e384c6c6342",
+        "settings.js": "38e9480de01da9d4409cba5e28d28b6dfd04bebeb5b98bb9030d442b3d94baf6"
+    }
+}

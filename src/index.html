@@ -109,11 +109,40 @@
                      navega, y si se reordenara sola mientras estás leyendo un
                      renglón, el clic caería en otra clase. El botón se enciende
                      cuando hay algo nuevo en el disco. -->
+                <button type="button" class="icono icono-chico" id="btn-audio"
+                        title="Procesar el audio de las clases aprobadas con Audio Pro"></button>
                 <button type="button" class="clases-recargar" id="btn-recargar"
                         title="Volver a leer la carpeta">
                     <span class="clases-cuenta" id="clases-cuenta"></span>
                     <span class="recargar-icono" aria-hidden="true"></span>
                 </button>
+            </div>
+            <!-- Procesar el audio con Audio Pro, cuando el curso ya está
+                 aprobado. Vive acá arriba y no en Ajustes porque se elige
+                 mirando la lista: son estas clases y no otras. -->
+            <div class="audio-barra" id="audio-barra" hidden>
+                <div class="audio-sesion">
+                    <span class="audio-punto" id="audio-punto" aria-hidden="true"></span>
+                    <span class="audio-quien" id="audio-quien">Desconectado</span>
+                    <button type="button" class="btn btn-ghost btn-chico" id="audio-entrar">Conectar con Adobe</button>
+                    <button type="button" class="icono icono-chico" id="audio-mas"
+                            title="Cerrar sesión, o pegar el token a mano">···</button>
+                </div>
+                <div class="audio-menu" id="audio-menu" hidden>
+                    <button type="button" class="btn btn-ghost btn-chico btn-ancho" id="audio-salir">Cerrar sesión de Adobe</button>
+                    <p class="audio-nota">También la cierra en el panel de Premiere: las dos comparten la sesión.</p>
+                    <label class="audio-pegar">
+                        <span>¿No abre la ventana de login?</span>
+                        <input type="password" id="audio-token" spellcheck="false" autocomplete="off" placeholder="Pegá el token (eyJ…)">
+                    </label>
+                    <button type="button" class="btn btn-ghost btn-chico btn-ancho" id="audio-usar-token">Usar este token</button>
+                </div>
+                <p class="audio-aviso" id="audio-aviso"></p>
+                <p class="audio-cuidado" id="audio-cuidado">Adobe borra lo que no sea voz: procesá versiones sin música ni efectos.</p>
+                <div class="audio-acciones">
+                    <button type="button" class="btn btn-ghost btn-chico" id="audio-cancelar">Cancelar</button>
+                    <button type="button" class="btn btn-primario btn-chico" id="audio-procesar">Procesar</button>
+                </div>
             </div>
             <ul class="clases-lista" id="clases-lista"></ul>
             <!-- Cuánto dura todo lo que está arriba. Va en el pie y no en la

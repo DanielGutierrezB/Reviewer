@@ -68,9 +68,24 @@ let puente = {
  * módulos de comentarios y de redacción. Dándoles esto en vez de la carpeta
  * entera, ninguno de los dos puede quedarse con una foto vieja ni cambiarla.
  */
+/**
+ * Una versión de la carpeta abierta, sea un render o una clase ya pasada por
+ * Audio Pro.
+ *
+ * Las dos listas y no solo `clases`: una de `Audio process/` se abre, se
+ * comenta y se reproduce igual, así que todo lo que pregunta «¿esto es de la
+ * carpeta abierta?» tiene que mirar las dos o la mitad de la app le diría que
+ * no a un archivo que está viendo en la lista.
+ */
+function versionAbierta(ruta) {
+    if (!abierta) return null;
+    return versiones.buscarVersion(abierta.clases, ruta)
+        || versiones.buscarVersion(abierta.procesadas || [], ruta);
+}
+
 function contextoDe(rutaVideo) {
     if (!abierta) return { rutaVideo };
-    const encontrado = versiones.buscarVersion(abierta.clases, rutaVideo);
+    const encontrado = versionAbierta(rutaVideo);
     const general = generalLib.leer(abierta.raiz);
     return {
         rutaVideo,
@@ -187,13 +202,20 @@ function vigilarEntrega(raiz) {
     }
 }
 
-function claseParaVentana(clase) {
+function claseParaVentana(clase, prefijo = '') {
     return {
-        id: clase.id,
+        // Las de `Audio process/` llevan prefijo porque se llaman igual que su
+        // render: sin él, las dos «Clase 03 - Gmail» tendrían el mismo id y
+        // tocar una abriría la otra.
+        id: prefijo + clase.id,
         nombre: clase.nombre,
+        procesada: Boolean(prefijo),
         versiones: clase.versiones.map(versionParaVentana)
     };
 }
+
+/** El prefijo de los ids de las clases con el audio ya procesado. */
+const ID_AUDIO = 'audio:';
 
 function registrar(dependencias) {
     puente = { ...puente, ...dependencias };
@@ -226,7 +248,9 @@ function registrar(dependencias) {
 
         abierta = leido;
         puente.olvidarPermitidas();
-        for (const ruta of versiones.rutasDe(leido.clases)) puente.permitir(ruta);
+        // Las procesadas también: se abren y se comentan como cualquier otra,
+        // así que el protocolo las tiene que poder servir.
+        for (const ruta of versiones.rutasDe([...leido.clases, ...leido.procesadas])) puente.permitir(ruta);
         ajustesLib.recordarCarpeta(raiz);
         vigilar(raiz);
         // Primero, la ruta de los documentos de `Feedback/` con la de esta
@@ -242,6 +266,7 @@ function registrar(dependencias) {
         puente.anotar('carpeta.abierta', {
             clases: leido.clases.length,
             versiones: leido.clases.reduce((n, c) => n + c.versiones.length, 0),
+            procesadas: leido.procesadas.length,
             ms: Date.now() - empezo
         });
 
@@ -249,6 +274,10 @@ function registrar(dependencias) {
             ok: true,
             raiz,
             clases: leido.clases.map(claseParaVentana),
+            // Las de `Audio process/`, en su propia lista: son los mismos
+            // renders con el audio ya pasado por Audio Pro, y mezclarlas con
+            // las versiones daría dos botones «v4» en la misma clase.
+            procesadas: leido.procesadas.map(c => claseParaVentana(c, ID_AUDIO)),
             general: generalLib.leer(raiz)
         };
     });
@@ -261,7 +290,7 @@ function registrar(dependencias) {
      * sin nada en pantalla se lee como una app colgada.
      */
     ipcMain.handle('preparar-video', async (e, ruta) => {
-        const encontrado = abierta && versiones.buscarVersion(abierta.clases, ruta);
+        const encontrado = versionAbierta(ruta);
         if (!encontrado) return { ok: false, error: 'Ese video no es de la carpeta abierta.' };
 
         const media = encontrado.version.media;
@@ -294,7 +323,7 @@ function registrar(dependencias) {
      * audio que va a entregar Claude, no una recompresión.
      */
     ipcMain.handle('forma-de-onda', async (e, ruta) => {
-        const encontrado = abierta && versiones.buscarVersion(abierta.clases, ruta);
+        const encontrado = versionAbierta(ruta);
         if (!encontrado) return { ok: false, error: 'Ese video no es de la carpeta abierta.' };
         const { version } = encontrado;
         if (version.edicion) return { ok: false, sinAudio: true, error: 'Una edición sin renderizar no tiene un audio que leer.' };
@@ -319,7 +348,7 @@ function registrar(dependencias) {
      * vieja mostraría el montaje de antes.
      */
     ipcMain.handle('abrir-edicion', (e, ruta) => {
-        const encontrado = abierta && versiones.buscarVersion(abierta.clases, ruta);
+        const encontrado = versionAbierta(ruta);
         if (!encontrado) return { ok: false, error: 'Esa edición no es de la carpeta abierta.' };
 
         const empezo = Date.now();
@@ -430,4 +459,15 @@ function registrar(dependencias) {
     });
 }
 
-module.exports = { registrar, contextoDe };
+/**
+ * La carpeta que se está mirando, con sus clases ya escaneadas, o `null`.
+ *
+ * Se la pasa `main.js` por el puente a quien la necesite —hoy el proceso de
+ * audio, que trabaja sobre los renders de la carpeta abierta— en vez de que
+ * ese módulo importe a este: ningún `main/` importa a otro.
+ */
+function carpetaAbierta() {
+    return abierta ? { raiz: abierta.raiz, clases: abierta.clases } : null;
+}
+
+module.exports = { registrar, contextoDe, carpetaAbierta };

@@ -476,6 +476,50 @@ La copia va al caché de la app —`~/Library/Caches/Reviewer`— y **nunca** al
 del render: la carpeta del editor es lo que esta app promete no ensuciar. Los
 cuadros que se le mandan a Claude salen siempre del original.
 
+**Procesar el audio con Audio Pro, al final.** Con el curso aprobado, el botón
+de la onda en la cabecera de la lista abre el modo selección: cada clase con su
+casilla, todas marcadas salvo las que ya están hechas. «Procesar» le hace a
+cada una lo mismo que el panel de Audio Pro hace con una secuencia en Premiere
+—sacar el audio, limpiarlo con Adobe Podcast, alinearlo, masterizarlo con la
+cadena de Audio Pro— y lo junta con el video **copiado sin recodificar**: la
+imagen queda idéntica a la aprobada. El resultado va a `Audio process/`, con el
+mismo nombre del render, y aparece en la lista en su propio grupo.
+
+Cinco decisiones que explican el resto:
+
+- **El motor no se reescribió: se copia.** `engine/audiopro/` es el mismo
+  código del panel de Premiere, traído de un tag por `tools/sync-audiopro.sh`,
+  con la huella de cada archivo en `MANIFIESTO.json` y un test que la compara.
+  Editarlo a mano falla la suite; actualizarlo es subir el tag y correr el
+  script. Dos copias que divergen en silencio es cómo las dos herramientas
+  empiezan a sonar distinto, y el propio panel lo documenta con un de-esser
+  roto que sobrevivió meses.
+- **Lo que vuelve de Adobe se estira hasta el lapso del original, nunca al
+  revés.** Adobe recorta el silencio del principio, y el motor, por su cuenta,
+  arreglaría eso recortándole la cabeza al original. Para archivos sueltos está
+  bien; acá el original es el reloj del video, y recortarlo deja el master
+  adelantado contra la boca —suena perfecto aislado y se nota cuando la clase
+  ya está publicada—.
+- **Nada se publica sin pasar el control**: el masterizado tiene que haber
+  usado la voz de Adobe (`mode 2`), el audio tiene que durar lo que el video,
+  no haberse corrido más de medio cuadro y quedar en −16 LUFS con pico ≤ −2
+  dBTP. Lo que no pasa queda en error con el motivo y `Audio process/` no
+  recibe nada.
+- **Se retoma sin volver a pagar.** Cada etapa se anota, y la de Adobe guarda
+  el identificador de su trabajo: cerrar la app a mitad no vuelve a subir lo
+  que ya está del otro lado. Sin créditos o sin sesión, las clases que quedan
+  esperan en vez de fallar, y el lote sigue solo cuando se puede.
+- **La sesión de Adobe se comparte con el panel de Premiere**: el token y el
+  contador de créditos son los mismos archivos del home, así que iniciar sesión
+  en una herramienta sirve para la otra y un límite alcanzado en una se ve en
+  la otra. Es la única excepción a la regla de guardar los secretos en el
+  Llavero, y existe para que no haya dos logins; el token no pasa nunca a la
+  ventana, que solo recibe si hay sesión y de quién.
+
+Adobe borra todo lo que no sea voz, así que se usa con versiones sin música ni
+efectos: el orden es clase sin efectos, procesar, y después Claude le suma la
+música sobre esa voz (está en el skill).
+
 **El fondo detrás del video: negro, rojo o gris neutro.** Tres muestras arriba
 a la izquierda del visor. Rojo hace saltar un borde negro que sobre negro no se
 ve. Gris neutro es para juzgar el color, y con él la interfaz entera pierde el

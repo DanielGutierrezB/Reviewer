@@ -53,6 +53,19 @@ const REFERENCIAS_DIR = '_referencias';
 const PREVIAS_DIR = 'Pre versions';
 
 /**
+ * Donde quedan las clases que pasaron por Audio Pro.
+ *
+ * La carpeta ES la marca de «esta ya está procesada»: el archivo adentro se
+ * llama igual que el render del que salió. La alternativa era un sufijo en el
+ * nombre —`… v4 AudioPro.mp4`—, y eso rompe el agrupado por versión de
+ * `nombres.js`: la clase se partiría en dos en la lista.
+ */
+const AUDIO_DIR = 'Audio process';
+
+/** El trabajo intermedio del proceso de audio, adentro de `Audio process`. */
+const AUDIO_TRABAJO_DIR = '.audiopro';
+
+/**
  * Donde se deja el feedback del curso entero listo para pasárselo a Claude.
  *
  * Es lo único de todo esto que se genera y se puede borrar sin perder nada:
@@ -260,14 +273,14 @@ function cuantosComentarios(rutaVideo) {
 }
 
 /**
- * La carpeta de versiones anteriores de un curso, si está. `null` si no.
+ * Una subcarpeta del curso, buscada por nombre sin mirar mayúsculas.
  *
- * Se busca entre las entradas reales y sin mirar mayúsculas en vez de armar la
- * ruta con `path.join`: en un disco externo con formato sensible a mayúsculas
- * —los que usa el editor para los renders— un `Pre Versions` escrito con V
- * grande no abriría, y el síntoma sería que las versiones viejas no aparecen.
+ * Se busca entre las entradas reales y no se arma la ruta con `path.join`: en
+ * un disco externo con formato sensible a mayúsculas —los que usa el editor
+ * para los renders— un `Pre Versions` escrito con V grande no abriría, y el
+ * síntoma sería que las versiones viejas no aparecen.
  */
-function carpetaPrevias(raiz) {
+function subcarpeta(raiz, nombre) {
     let entradas;
     try {
         entradas = fs.readdirSync(raiz, { withFileTypes: true });
@@ -275,9 +288,19 @@ function carpetaPrevias(raiz) {
         return null;
     }
 
-    const buscado = PREVIAS_DIR.toLowerCase();
+    const buscado = nombre.toLowerCase();
     const hallada = entradas.find(e => e.isDirectory() && e.name.toLowerCase() === buscado);
     return hallada ? path.join(raiz, hallada.name) : null;
+}
+
+/** La carpeta de versiones anteriores de un curso, si está. `null` si no. */
+function carpetaPrevias(raiz) {
+    return subcarpeta(raiz, PREVIAS_DIR);
+}
+
+/** La carpeta de las clases con el audio procesado, si está. `null` si no. */
+function carpetaAudio(raiz) {
+    return subcarpeta(raiz, AUDIO_DIR);
 }
 
 // ─── Lo que es del curso entero ───────────────────────────────────────
@@ -359,6 +382,8 @@ module.exports = {
     GENERAL_DIR,
     REFERENCIAS_DIR,
     PREVIAS_DIR,
+    AUDIO_DIR,
+    AUDIO_TRABAJO_DIR,
     EXPORTACION_DIR,
     EDICION_ARCHIVO,
     EDICION_FEEDBACK_DIR,
@@ -377,6 +402,7 @@ module.exports = {
     tieneComentarios,
     cuantosComentarios,
     carpetaPrevias,
+    carpetaAudio,
     carpetaGeneral,
     archivosGenerales,
     dentroDe,

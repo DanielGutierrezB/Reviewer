@@ -8,7 +8,7 @@
  */
 
 import { $, anotar, avisar, enCampoDeTexto, escapar, nombreDe } from './chrome.js';
-import { estado, claseActual, comentarioPorId, fps, rutaActual } from './estado.js';
+import { estado, claseActual, comentarioPorId, fps, rutaActual, todasLasClases } from './estado.js';
 import * as fmt from './formato.js';
 import * as reproductor from './reproductor.js';
 import * as dibujo from './dibujo.js';
@@ -32,6 +32,7 @@ import * as dependencias from './dependencias.js';
 import * as onda from './onda.js';
 import * as encuadre from './encuadre.js';
 import * as fondo from './fondo.js';
+import * as audio from './audio.js';
 
 // ─── La carpeta ───────────────────────────────────────────────
 
@@ -83,6 +84,7 @@ async function abrirCarpeta(raiz) {
 
     estado.raiz = r.raiz;
     estado.clases = r.clases;
+    estado.procesadas = r.procesadas || [];
     estado.general = r.general;
     estado.nuevas.clear();
     estado.referencias = await window.rv.referenciasListar();
@@ -143,6 +145,7 @@ async function recargar() {
         const antes = claseActual();
         const estabaEnLaUltima = Boolean(antes && ruta && ultimaDe(antes) && ultimaDe(antes).ruta === ruta);
         estado.clases = r.clases;
+        estado.procesadas = r.procesadas || [];
         estado.general = r.general;
         general.pintar();
 
@@ -237,6 +240,7 @@ function volverAlInicio() {
     historial.abrir(null);
     estado.raiz = null;
     estado.clases = [];
+    estado.procesadas = [];
     estado.claseId = null;
     estado.version = null;
     estado.datos = null;
@@ -269,6 +273,7 @@ async function revisarEntrega(ruta) {
             const r = await window.rv.abrirCarpeta(estado.raiz);
             if (r.ok && r.clases.length) {
                 estado.clases = r.clases;
+                estado.procesadas = r.procesadas || [];
                 estado.general = r.general;
                 general.pintar();
             }
@@ -302,27 +307,95 @@ function pintarClases() {
     lista.textContent = '';
     $('#clases-cuenta').textContent = `${estado.clases.length}`;
 
-    for (const clase of estado.clases) {
-        const li = document.createElement('li');
-        const boton = document.createElement('button');
-        boton.type = 'button';
-        boton.className = 'clase'
-            + (clase.id === estado.claseId ? ' is-activa' : '')
-            + (estado.nuevas.has(clase.id) ? ' es-nueva' : '');
-        boton.title = estado.nuevas.has(clase.id)
-            ? `${clase.nombre} — entrega nueva sin ver`
-            : clase.nombre;
-        boton.innerHTML = `
-            <span class="clase-nombre">${escapar(clase.nombre)}</span>
-            ${extrasDeClase(clase)}
-            <span class="clase-vs">${cajitaDeVersion(clase)}</span>`;
-        boton.addEventListener('click', () => elegirClase(clase.id));
-        li.appendChild(boton);
-        lista.appendChild(li);
+    for (const clase of estado.clases) lista.appendChild(renglonDeClase(clase));
+
+    // Las que ya pasaron por Audio Pro van en su propio grupo, al final: son
+    // los mismos renders con otro audio, y en la lista de arriba se verían
+    // como clases repetidas.
+    if (estado.procesadas.length) {
+        const titulo = document.createElement('li');
+        titulo.className = 'clases-grupo';
+        titulo.innerHTML = `<span>Audio process</span><span class="clases-grupo-cuenta">${estado.procesadas.length}</span>`;
+        titulo.title = 'Clases con el audio pasado por Audio Pro. Se abren y se comentan como cualquier otra.';
+        lista.appendChild(titulo);
+        for (const clase of estado.procesadas) lista.appendChild(renglonDeClase(clase));
     }
 
     pintarTotal();
 }
+
+function renglonDeClase(clase) {
+    const li = document.createElement('li');
+    const boton = document.createElement('button');
+    boton.type = 'button';
+    boton.className = 'clase'
+        + (clase.id === estado.claseId ? ' is-activa' : '')
+        + (estado.nuevas.has(clase.id) ? ' es-nueva' : '');
+    boton.title = estado.nuevas.has(clase.id)
+        ? `${clase.nombre} — entrega nueva sin ver`
+        : clase.nombre;
+    boton.innerHTML = `
+        <span class="clase-nombre">${escapar(clase.nombre)}</span>
+        ${extrasDeClase(clase)}
+        <span class="clase-vs">${cajitaDeVersion(clase)}</span>`;
+    boton.addEventListener('click', () => elegirClase(clase.id));
+    li.appendChild(boton);
+
+    // Eligiendo qué procesar, el renglón lleva su casilla delante y, cuando
+    // el lote arranca, en qué anda. Va en el mismo renglón y no en una lista
+    // aparte: elegir clases es mirar la lista de clases.
+    if (audio.eligiendo() && !clase.procesada) li.prepend(casillaDeAudio(clase));
+    return li;
+}
+
+/** La casilla de «procesar el audio de esta», y su etapa mientras corre. */
+function casillaDeAudio(clase) {
+    const ultima = ultimaDe(clase);
+    const archivo = ultima ? ultima.archivo : null;
+    const paso = archivo ? audio.etapaDe(archivo) : null;
+
+    const caja = document.createElement('span');
+    caja.className = 'clase-audio';
+
+    if (paso) {
+        const texto = paso.etapa === 'error' ? paso.error : (ETAPAS_AUDIO[paso.etapa] || paso.etapa);
+        caja.innerHTML = `<span class="audio-paso es-${escapar(paso.etapa)}" title="${escapar(texto || '')}">`
+            + `${escapar(ETAPAS_AUDIO[paso.etapa] || paso.etapa)}</span>`;
+        return caja;
+    }
+
+    const sePuede = archivo && audio.sePuede(archivo);
+    const motivo = archivo && audio.motivoDe(archivo);
+    const marcada = archivo && audio.estaMarcado(archivo);
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `clase-casilla${marcada ? ' is-si' : ''}`;
+    b.disabled = !sePuede;
+    b.setAttribute('aria-pressed', String(Boolean(marcada)));
+    b.title = motivo || (marcada ? 'No procesar esta' : 'Procesar el audio de esta');
+    b.innerHTML = marcada ? iconos.hecho : '';
+    b.addEventListener('click', e => {
+        e.stopPropagation();
+        audio.alternar(archivo);
+    });
+    caja.appendChild(b);
+    return caja;
+}
+
+/** Cómo se llama cada etapa en el renglón de la clase. */
+const ETAPAS_AUDIO = {
+    'en espera': 'en espera',
+    extraer: 'sacando el audio',
+    adobe: 'en Adobe',
+    alinear: 'alineando',
+    masterizar: 'masterizando',
+    armar: 'armando',
+    verificar: 'revisando',
+    listo: 'listo',
+    error: 'error',
+    'sin-sesion': 'esperando la sesión',
+    'sin-creditos': 'esperando créditos'
+};
 
 /**
  * Lo que aparece en el renglón cuando la columna se ensancha: cuánto dura y
@@ -461,7 +534,7 @@ function pintarVersiones() {
 }
 
 async function elegirClase(id) {
-    const clase = estado.clases.find(c => c.id === id);
+    const clase = todasLasClases().find(c => c.id === id);
     if (!clase) return;
     // Tocar la clase que ya está abierta no abre nada: sería volver al
     // principio del render que estás mirando. Con una edición además cuesta
@@ -765,6 +838,10 @@ function wire() {
     encuadre.wire();
     fondo.al.cambio = onda.refrescarColores;
     fondo.wire();
+    $('#btn-audio').innerHTML = iconos.onda;
+    audio.al.cambio = pintarClases;
+    audio.al.recargar = recargar;
+    audio.wire();
     // El tramo arrastrado sobre la onda es lo mismo que Entrada y Salida: si
     // hay un comentario abierto pasa a ser el suyo, y si no queda marcado para
     // el próximo «Comentar».

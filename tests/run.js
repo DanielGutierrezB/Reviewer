@@ -43,6 +43,9 @@ const FILES = [
     'skill.test.js',
     'dependencias.test.js',
     'onda.test.js',
+    'audiopro.test.js',
+    'audio-proceso.test.js',
+    'audio-cadena.test.js',
     'modulos.test.js',
     'version.test.js'
 ];
