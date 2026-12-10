@@ -509,7 +509,8 @@ queda quieto en el centro y la onda corre debajo, que es como se mira un corte
 de cerca mientras suena. **⇧Z** alterna entre la clase entera y el último zoom.
 Un clic lleva el cabezal; **arrastrar elige un tramo**, como en Pro Tools, y ese
 tramo es el de Entrada y Salida: el del comentario abierto o el del próximo
-«Comentar». **⌘B** la esconde y la vuelve a mostrar —⌘W era la letra natural,
+«Comentar». **⌥X** lo quita, como «borrar entrada y salida» en Premiere —lo
+mismo que el botón Quitar tramo—. **⌘B** la esconde y la vuelve a mostrar —⌘W era la letra natural,
 pero en el menú que macOS le pone a la app es «Cerrar ventana»—. La calcula ffmpeg una vez, del
 original y no del proxy, resumida en baldes de 5 ms en decibeles
 (`engine/onda.js`), y queda en `~/Library/Caches/Reviewer/ondas`. La altura se

@@ -1,7 +1,7 @@
 {
   "name": "reviewer",
   "productName": "Reviewer",
-  "version": "0.1.31",
+  "version": "0.1.32",
   "description": "Interfaz de feedback para Claude: reproduce los renders de cada versión y escribe los comentarios como archivos que Claude puede leer",
   "main": "main.js",
   "author": "Daniel Gutiérrez",

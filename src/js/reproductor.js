@@ -846,6 +846,13 @@ export function wire() {
  */
 export function teclas(evento) {
     if (enCampoDeTexto(evento)) return false;
+    // ⌥X quita el tramo, como «borrar entrada y salida» en Premiere: lo mismo
+    // que el botón. Se mira la tecla física y no la letra porque en macOS ⌥X
+    // escribe «≈», y `key` llega con ese símbolo.
+    if (evento.altKey && !evento.metaKey && !evento.ctrlKey && !evento.shiftKey && evento.code === 'KeyX') {
+        al.quitarTramo(tramoActual());
+        return true;
+    }
     if (evento.metaKey || evento.ctrlKey || evento.altKey) return false;
 
     switch (evento.key) {
