@@ -71,7 +71,10 @@ function insertarMencion(token) {
     const abierto = !$('#redactor').hidden;
     const campo = abierto ? $('#redactor-texto') : document.activeElement;
 
-    if (campo && campo.tagName === 'TEXTAREA') {
+    // El del redactor no es un `<textarea>` pero contesta como uno —valor,
+    // cursor y selección en el texto guardado, ver `campo-pastillas.js`—, y es
+    // por ahí que el token llega a dibujarse como pastilla.
+    if (campo && (campo.tagName === 'TEXTAREA' || campo.id === 'redactor-texto')) {
         const i = campo.selectionStart == null ? campo.value.length : campo.selectionStart;
         const j = campo.selectionEnd == null ? i : campo.selectionEnd;
         const antes = campo.value.slice(0, i);

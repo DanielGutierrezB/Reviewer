@@ -60,12 +60,12 @@ export function estaAbierto() {
 /**
  * El texto y el cursor del campo que tenga el foco.
  *
- * El `<textarea>` del redactor y el `contenteditable` de una tarjeta se
- * preguntan distinto, pero la consulta del `@` **siempre cae adentro de un
- * solo nodo de texto**: no puede tener espacios ni corchetes, y los chips son
- * nodos aparte. Por eso en la tarjeta alcanza con mirar el nodo donde está el
- * cursor, y no hace falta traducir una posición global —que es justo la
- * aritmética que este diseño evita en todos lados.
+ * Un `<textarea>` y un `contenteditable` —el del redactor, con sus
+ * pastillas— se preguntan distinto, pero la consulta del `@` **siempre cae
+ * adentro de un solo nodo de texto**: no puede tener espacios ni corchetes, y
+ * las pastillas son nodos aparte. Por eso alcanza con mirar el nodo donde está
+ * el cursor, y la traducción a una posición del texto guardado la hace quien
+ * inserta (`redactor.elegirDelMenu`), una vez y al final.
  */
 function leer(campo) {
     if (campo.tagName === 'TEXTAREA') {
@@ -99,7 +99,7 @@ function pintar() {
     // Un recuadro en blanco parece que la app se colgó.
     if (!abierto.items.length) {
         c.innerHTML = '<p class="menu-arroba-vacio">No hay archivos en este comentario. '
-            + 'Soltá uno sobre la tarjeta, o pegá una imagen con ⌘V.</p>';
+            + 'Soltá uno sobre el texto, o pegá una imagen con ⌘V.</p>';
     } else {
         c.innerHTML = abierto.items.map((i, n) => `
             <button type="button" class="menu-arroba-fila${n === abierto.elegido ? ' is-elegida' : ''}"

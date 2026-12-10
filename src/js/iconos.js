@@ -151,7 +151,15 @@ export const PIEZAS = {
     // hacia afuera son lo contrario —pantalla completa— y confundirlas acá
     // sería ofrecer salir justo donde se ofrece volver.
     encajar: `<path ${LINEA} d="M6.25 10.25 V6.25 H10.25 M13.75 6.25 H17.75 V10.25`
-        + ` M17.75 13.75 V17.75 H13.75 M10.25 17.75 H6.25 V13.75"/>`
+        + ` M17.75 13.75 V17.75 H13.75 M10.25 17.75 H6.25 V13.75"/>`,
+    // Capturar el cuadro: una cámara de fotos y no un rectángulo con una
+    // esquina doblada, que es «archivo». La joroba del visor va arriba al
+    // medio, así que el cuerpo de 5.5 a 18.5 queda centrado en el 12.
+    camara: `<path ${LINEA} d="M4.5 9 A1.5 1.5 0 0 1 6 7.5 H8.5 L10 5.5 H14 L15.5 7.5 H18`
+        + ` A1.5 1.5 0 0 1 19.5 9 V17 A1.5 1.5 0 0 1 18 18.5 H6 A1.5 1.5 0 0 1 4.5 17 Z"/>`
+        + `<circle ${LINEA} cx="12" cy="12.75" r="3.25"/>`,
+    // Mandar el comentario: la flecha hacia arriba de cualquier chat.
+    enviar: `<path ${LINEA} d="M12 18.5 V5.5 M6.5 11 L12 5.5 L17.5 11"/>`
 };
 
 export const deshacer = svg(PIEZAS.deshacer);
@@ -163,6 +171,8 @@ export const limpiar = svg(PIEZAS.limpiar);
 export const onda = svg(PIEZAS.onda);
 export const mano = svg(PIEZAS.mano);
 export const encajar = svg(PIEZAS.encajar, 13);
+export const camara = svg(PIEZAS.camara);
+export const enviar = svg(PIEZAS.enviar, 14);
 export const lapices = {
     libre: svg(PIEZAS.libre),
     flecha: svg(PIEZAS.flecha),

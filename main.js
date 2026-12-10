@@ -214,14 +214,17 @@ app.whenReady().then(() => {
     taller.registrar({ ventanaPrincipal, mandar, anotar });
     // `taller.abrir` llega por el puente y no por un `require` cruzado, que es
     // la regla de esta partición: `main/carpeta.js` avisa que se abrió una
-    // carpeta sin tener que saber que existe un worker de render.
+    // carpeta sin tener que saber que existe un worker de render. Lo mismo
+    // `audio.ocupada`: el borrado tiene que saber qué renders está tocando
+    // Audio Pro, y el dueño del lote es el otro módulo.
     carpeta.registrar({
         ventanaPrincipal,
         mandar,
         anotar,
         permitir,
         olvidarPermitidas,
-        alAbrirCarpeta: raiz => taller.abrir(raiz)
+        alAbrirCarpeta: raiz => taller.abrir(raiz),
+        audioOcupado: audio.ocupada
     });
     comentarios.registrar({
         ventanaPrincipal,

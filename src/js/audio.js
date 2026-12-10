@@ -21,13 +21,14 @@
  * del nombre. Las que están andando se distinguen de un vistazo de las que
  * esperan turno porque son las únicas con la barra en movimiento.
  *
- * **Volver al audio original está en el menú «···»**, el de las cosas que se
- * hacen poco, y pide confirmación: reemplaza el render, y no puede quedar a un
- * clic corrido de nada que se apriete seguido.
+ * **Procesar y volver al audio original también se piden desde el clic
+ * derecho de la lista**, sobre una clase o varias, sin entrar a este modo: el
+ * menú lo arma `app.js` y acá están las dos acciones. Volver pide
+ * confirmación: reemplaza el render. Lo que queda en el «···» de esta barra
+ * es de la sesión de Adobe y nada más.
  */
 
 import { $, $$, avisar, escapar } from './chrome.js';
-import { estado } from './estado.js';
 
 /**
  * Quien escucha. Lo pone `app.js`.
@@ -35,9 +36,10 @@ import { estado } from './estado.js';
  * `cambio` repinta la lista de clases —las casillas y las etapas viven en sus
  * renglones— y `recargar` relee la carpeta cuando el lote terminó: los
  * renders procesados cambiaron en el disco y la lista tiene que leerlos de
- * nuevo.
+ * nuevo. `entra` avisa que se abrió el modo de las casillas, que es cuando la
+ * lista deja de tener selección múltiple.
  */
-export const al = { cambio: () => {}, recargar: () => {} };
+export const al = { cambio: () => {}, recargar: () => {}, entra: () => {} };
 
 /** La hora de un momento, para decir cuándo vuelven los créditos. */
 const hora = fecha => `${String(fecha.getHours()).padStart(2, '0')}:${String(fecha.getMinutes()).padStart(2, '0')}`;
@@ -202,6 +204,7 @@ async function entrar() {
         return;
     }
     sesion.eligiendo = true;
+    al.entra();
     sesion.candidatas = r.clases;
     sesion.marcados = new Set(r.clases.filter(c => c.marcada).map(c => c.archivo));
     sesion.adobe = await window.rv.adobeEstado();
@@ -222,41 +225,70 @@ function salir() {
 }
 
 /**
- * El «volver al audio original» del menú, para la versión abierta.
+ * Pide procesar estos archivos: el botón «Procesar» del modo y el clic derecho
+ * de la lista terminan acá.
  *
- * Nombra la clase y la versión porque actúa sobre lo que está en el visor y
- * no sobre un renglón tildado: en un menú que se abre desde la lista, sin el
- * nombre no se sabe a cuál le va a pasar.
+ * Fuera del modo no hay barra donde decir que falta la sesión o los créditos,
+ * así que se dice en el cartel. El login lo abre el proceso principal igual
+ * en los dos casos, y lo pedido arranca solo cuando se entre.
  */
-export function pintarVolver() {
-    const v = estado.version;
-    const se = Boolean(v && !v.edicion && !v.archivada && v.audioProcesado);
-    $('#audio-volver-caja').hidden = !se;
-    if (!se) return;
-    const clase = estado.clases.find(c => c.id === estado.claseId);
-    $('#audio-volver-nota').textContent = `De ${clase ? clase.nombre : 'la clase abierta'} · ${v.etiqueta}: `
-        + 'el audio con el que la entregó Claude. Lo de Adobe se guarda, y procesarla otra vez no lo vuelve a pagar.';
+export async function procesar(archivos) {
+    if (!archivos.length) return;
+    const r = await window.rv.audioProcesar(archivos);
+    if (r.ok) {
+        if (!sesion.eligiendo) avisar(r.cuantas === 1 ? 'Procesando el audio de 1 clase.' : `Procesando el audio de ${r.cuantas} clases.`, 'bien');
+        return;
+    }
+    // Sin sesión no es un error: el proceso principal abrió el login y lo
+    // pedido quedó guardado, así que arranca solo cuando se entre.
+    if (r.esperando === 'sin-sesion') {
+        sesion.lote = { ...sesion.lote, esperando: 'sin-sesion' };
+        if (sesion.eligiendo) pintarSesion();
+        else avisar('Iniciá sesión en Adobe en la ventana que se abrió: arranco solo con lo que pediste.');
+        return;
+    }
+    avisar(r.error, 'mal');
+    if (r.limite) {
+        sesion.adobe = { ...sesion.adobe, limite: r.limite };
+        if (sesion.eligiendo) pintarSesion();
+    }
 }
 
-async function volver() {
-    const v = estado.version;
-    if (!v || !v.audioProcesado) return;
-    const clase = estado.clases.find(c => c.id === estado.claseId);
+/**
+ * Vuelve al audio original estas versiones, una detrás de otra, con una sola
+ * confirmación que las nombra a todas.
+ *
+ * Una por vez y no todas juntas: cada una copia el render entero, y diez
+ * copias de gigas a la vez sobre el mismo disco tardan más que en fila. Si
+ * una falla, las demás siguen: son clases independientes, y la que falló se
+ * nombra al final.
+ *
+ * @param {Array<{clase: {nombre: string}, ultima: {ruta: string, etiqueta: string}}>} lista
+ */
+export async function volverAlOriginal(lista) {
+    if (!lista.length) return;
+    const nombre = x => `${x.clase.nombre} · ${x.ultima.etiqueta}`;
+    const una = lista.length === 1;
     const si = await window.rv.confirmar({
-        titulo: `¿Volver al audio original de ${clase ? clase.nombre : 'esta clase'} · ${v.etiqueta}?`,
-        detalle: 'El render vuelve a tener el audio con el que lo entregó Claude, y la clase figura otra vez sin procesar.',
+        titulo: una ? `¿Volver al audio original de ${nombre(lista[0])}?` : `¿Volver al audio original de ${lista.length} clases?`,
+        detalle: (una ? '' : `${lista.map(x => `• ${nombre(x)}`).join('\n')}\n\n`)
+            + `${una ? 'El render vuelve' : 'Cada render vuelve'} a tener el audio con el que lo entregó Claude, y la clase figura otra vez sin procesar. `
+            + 'Lo de Adobe se guarda, y procesarla otra vez no lo vuelve a pagar.',
         aceptar: 'Volver al original'
     });
     if (!si) return;
-    $('#audio-volver').disabled = true;
-    const r = await window.rv.audioVolver(v.ruta);
-    $('#audio-volver').disabled = false;
-    if (!r.ok) {
-        avisar(r.error, 'mal');
-        return;
+
+    const fallaron = [];
+    for (const x of lista) {
+        const r = await window.rv.audioVolver(x.ultima.ruta);
+        if (!r.ok) fallaron.push(`${nombre(x)}: ${r.error}`);
     }
-    $('#audio-menu').hidden = true;
-    avisar('La clase volvió a su audio original.', 'bien');
+    if (!fallaron.length) {
+        avisar(una ? 'La clase volvió a su audio original.' : `Las ${lista.length} clases volvieron a su audio original.`, 'bien');
+    } else {
+        const bien = lista.length - fallaron.length;
+        avisar(`${bien ? `${bien} volvieron a su audio original. ` : ''}No se pudo con ${fallaron.join(' · ')}`, 'mal');
+    }
 }
 
 export function wire() {
@@ -271,24 +303,7 @@ export function wire() {
         salir();
     });
 
-    $('#audio-procesar').addEventListener('click', async () => {
-        const archivos = [...sesion.marcados];
-        if (!archivos.length) return;
-        const r = await window.rv.audioProcesar(archivos);
-        if (r.ok) return;
-        // Sin sesión no es un error: el proceso principal abrió el login y lo
-        // pedido quedó guardado, así que arranca solo cuando se entre.
-        if (r.esperando === 'sin-sesion') {
-            sesion.lote = { ...sesion.lote, esperando: 'sin-sesion' };
-            pintarSesion();
-            return;
-        }
-        avisar(r.error, 'mal');
-        if (r.limite) {
-            sesion.adobe = { ...sesion.adobe, limite: r.limite };
-            pintarSesion();
-        }
-    });
+    $('#audio-procesar').addEventListener('click', () => procesar([...sesion.marcados]));
 
     $('#audio-entrar').addEventListener('click', async () => {
         $('#audio-entrar').disabled = true;
@@ -300,10 +315,7 @@ export function wire() {
     $('#audio-mas').addEventListener('click', () => {
         const menu = $('#audio-menu');
         menu.hidden = !menu.hidden;
-        if (!menu.hidden) pintarVolver();
     });
-
-    $('#audio-volver').addEventListener('click', volver);
 
     $('#audio-salir').addEventListener('click', async () => {
         sesion.adobe = await window.rv.adobeSalir();

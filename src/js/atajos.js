@@ -12,9 +12,13 @@
  * en Lightroom es `L`, que acá es el shuttle hacia adelante del reproductor y
  * no se puede tocar sin romper la mano de todo el que edita. `⇧L` tampoco
  * sirve, aunque lo parezca: el reproductor atiende `L` y `⇧L` por el mismo
- * lado (ver `DEL_REPRODUCTOR`). Sale `⌥L` de fábrica, que es lo más cerca que
- * se puede estar de la de Lightroom sin pisarle nada a nadie, y el que no la
- * quiera tiene dónde cambiarla.
+ * lado (ver `DEL_REPRODUCTOR`).
+ *
+ * Sale **`U`** de fábrica, que es la que eligió el editor probándola. Tiene un
+ * costo y conviene saberlo: al ser una letra sola, no corre mientras se
+ * escribe un comentario, cosa que una combinación con `⌥` sí haría. Se
+ * prefirió la tecla cómoda, que es la que se usa mirando, antes que la que
+ * también sirve tecleando.
  *
  * **Un atajo se guarda como texto normalizado**, `"f"`, `"shift+l"`,
  * `"meta+alt+f"`: los modificadores en un orden fijo y la tecla en minúscula.
@@ -48,7 +52,7 @@ export const ACCIONES = [
     {
         clave: 'foco',
         nombre: 'Oscurecer alrededor',
-        porDefecto: 'alt+l',
+        porDefecto: 'u',
         nota: 'Como las luces de Lightroom: una vez atenúa la interfaz, dos la apaga del todo, tres vuelve.'
     }
 ];

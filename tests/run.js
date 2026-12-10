@@ -49,6 +49,8 @@ const FILES = [
     'audio-lote.test.js',
     'audio-entrada.test.js',
     'audio-cadena.test.js',
+    'seleccion.test.js',
+    'borrado.test.js',
     'modulos.test.js',
     'version.test.js'
 ];

@@ -21,13 +21,17 @@
  * puede: la CSP de la ventana deja pasar `self`, `data:` y `reviewer:` y nada
  * más, y un `blob:` saldría como imagen rota sin decir por qué.
  *
- * **Las dos listas se pintan con la misma función.** El renglón del borrador y
- * el de un adjunto ya guardado se ven igual —miniatura, nombre, selector de
- * uso, ✕— porque son la misma cosa en dos momentos; que se vieran distinto
- * obligaría a aprender dos veces dónde está el selector que importa.
+ * **En el redactor todo lo que va adjunto es una ficha**, arriba del campo de
+ * texto: el cuadro, el dibujo, los archivos que el comentario ya tenía y los
+ * que se acaban de soltar. Se ven igual —miniatura con su número, nombre, ✕—
+ * porque para el que escribe son lo mismo: cosas que viajan con el comentario
+ * y que puede nombrar con `@`. Los archivos llevan además su uso, para mirar o
+ * para usar tal cual, en un botón que se toca para cambiarlo.
  */
 
 import { $, avisar, escapar } from './chrome.js';
+import * as iconos from './iconos.js';
+import { abreviar } from './menciones-campo.js';
 
 /**
  * Lo más pesado que puede cruzar el puente como bytes. **Son los mismos 64 MB
@@ -88,6 +92,24 @@ function porDefecto() {
     return usos().referencia ? 'referencia' : Object.keys(usos())[0];
 }
 
+/**
+ * «para mirar», «para usar»: lo que entra en una ficha.
+ *
+ * Sale del mismo rótulo que escribe el motor —la mitad de después de la raya—
+ * y no de una tabla aparte, por la misma razón por la que los rótulos viajan
+ * por el puente: dos textos para la misma elección terminan diciendo cosas
+ * distintas.
+ */
+function usoCorto(u) {
+    return String(u.rotulo || u.id).split('—').pop().trim();
+}
+
+/**
+ * Quién escucha las fichas. Lo pone `redactor.js`, que es el dueño del campo
+ * de texto: nombrar un archivo y sacarlo tocan el texto, y eso no es de acá.
+ */
+export const al = { nombrar: () => {}, quitado: () => {}, quitarCaptura: () => {} };
+
 // ─── Lo que se está redactando ────────────────────────────────────────
 
 /**
@@ -104,6 +126,25 @@ export function hayEnBorrador() {
 
 export function vaciarBorrador() {
     borrador.length = 0;
+    captura.cuadro = null;
+    captura.dibujo = null;
+}
+
+/**
+ * El cuadro y el dibujo del comentario que se está escribiendo: si van, con
+ * qué miniatura y qué pie. Lo pone `redactor.js`, que es el que sabe si hay
+ * trazos y qué cuadro se ve; acá se usa para numerar y para pintar sus fichas.
+ */
+const captura = { cuadro: null, dibujo: null };
+
+export function ponerCaptura({ cuadro, dibujo }) {
+    captura.cuadro = cuadro || null;
+    captura.dibujo = dibujo || null;
+}
+
+/** El token con el que se nombra un adjunto del borrador adentro del texto. */
+export function tokenDe(nombre) {
+    return `@[adjunto/${nombre}]`;
 }
 
 /** Lo que hay que mandarle al motor. Sin la miniatura, que era solo para mirar. */
@@ -137,27 +178,95 @@ export function cambiosGuardados() {
 const guardadosVivos = () => guardados.filter(a => !a.quitado);
 
 /**
+ * Los nombres que el cuadro y el dibujo ya tienen tomados en `@[adjunto/…]`.
+ * Los mismos dos que `NOMBRES_RESERVADOS` en el motor.
+ */
+const RESERVADOS = ['cuadro', 'dibujo'];
+
+/**
+ * Las capturas y grabaciones de pantalla de macOS, que llegan con la fecha y
+ * la hora en el nombre.
+ */
+const DEL_SISTEMA = /^(captura de pantalla|screenshot|screen shot|grabación de pantalla|screen recording)\b/i;
+
+/**
+ * El nombre con el que un archivo se va a nombrar en el texto, si el suyo es
+ * puro ruido.
+ *
+ * Al soltarlo, su referencia se escribe en el campo —`@[adjunto/nombre]`— y
+ * ese texto lo lee el editor en una columna de 300 px. «Captura de pantalla
+ * 2026-12-10 a la(s) 14.23.01.png» son cuarenta y siete letras para decir
+ * «captura», y la fecha no le dice nada a Claude. Solo se acortan esas: el
+ * nombre de un archivo que alguien eligió —`logo-blanco.svg`— es información,
+ * y se queda como está.
+ */
+export function nombreCorto(nombre) {
+    const base = String(nombre || 'adjunto');
+    const m = DEL_SISTEMA.exec(base);
+    if (!m) return base;
+    const punto = base.lastIndexOf('.');
+    const ext = punto > 0 ? base.slice(punto).toLowerCase() : '';
+    return `${/grabación|recording/i.test(m[1]) ? 'grabacion' : 'captura'}${ext}`;
+}
+
+/**
+ * Un nombre que no choque con los que ya tiene el comentario: `captura.png`,
+ * `captura (2).png`, como el Finder al duplicar.
+ *
+ * Se desempata ACÁ, al soltar, y no recién en el motor al guardar: la
+ * referencia se escribe en el texto en el momento, y si el motor renombrara
+ * después el segundo `captura.png`, las dos menciones del texto apuntarían al
+ * primero. El motor vuelve a pasar todo por su `nombreUnico`, y con los
+ * nombres ya distintos los deja como llegaron.
+ */
+export function nombreLibre(tomados, deseado) {
+    const usados = new Set(tomados || []);
+    if (!usados.has(deseado)) return deseado;
+    const punto = deseado.lastIndexOf('.');
+    const cuerpo = punto > 0 ? deseado.slice(0, punto) : deseado;
+    const ext = punto > 0 ? deseado.slice(punto) : '';
+    for (let i = 2; ; i++) {
+        const prueba = `${cuerpo} (${i})${ext}`;
+        if (!usados.has(prueba)) return prueba;
+    }
+}
+
+/**
  * Suma archivos al borrador y repinta.
  *
- * Devuelve cuántos entraron, que es lo que el que llama necesita para decir
- * algo: un ⌘V sobre un portapapeles con texto no tiene que hacer nada y
- * tampoco tiene que mentir diciendo que adjuntó.
+ * Devuelve los que entraron, con el nombre que les quedó, que es lo que el que
+ * llama necesita para escribir su referencia en el texto. Un ⌘V sobre un
+ * portapapeles con texto devuelve una lista vacía y no tiene que hacer nada.
  */
 export function sumarAlBorrador(entradas) {
-    for (const entrada of entradas) borrador.push({ ...entrada, uso: entrada.uso || porDefecto() });
+    // Los quitados de un comentario guardado también cuentan: todavía están
+    // en el disco hasta que se guarde, y el motor los ve.
+    const tomados = [...RESERVADOS, ...guardados.map(a => a.nombre), ...borrador.map(a => a.nombre)];
+    const puestos = [];
+    for (const entrada of entradas) {
+        const nombre = nombreLibre(tomados, nombreCorto(entrada.nombre));
+        tomados.push(nombre);
+        const puesto = { ...entrada, nombre, uso: entrada.uso || porDefecto() };
+        borrador.push(puesto);
+        puestos.push(puesto);
+    }
     pintarBorrador();
-    return entradas.length;
+    return puestos;
 }
 
 // ─── Qué llegó: del portapapeles, de un arrastre o del diálogo ────────
 
-/** El nombre de una imagen pegada, que viene sin ninguno. */
+/**
+ * El nombre de una imagen pegada, que viene sin ninguno.
+ *
+ * `imagen.png` a secas, sin la fecha que llevaba: el nombre en el disco ya lo
+ * hace único el motor —con el id del comentario adelante y su desempate—, y
+ * este es el que se lee en el texto del comentario. Dos pegadas seguidas
+ * quedan `imagen.png` e `imagen (2).png` (ver `nombreLibre`).
+ */
 function nombrePegado(tipo) {
     const ext = (String(tipo || '').split('/')[1] || 'png').replace(/[^a-z0-9]/g, '').slice(0, 5);
-    const ahora = new Date();
-    const dos = n => String(n).padStart(2, '0');
-    return `pegado-${ahora.getFullYear()}${dos(ahora.getMonth() + 1)}${dos(ahora.getDate())}`
-        + `-${dos(ahora.getHours())}${dos(ahora.getMinutes())}${dos(ahora.getSeconds())}.${ext}`;
+    return `imagen.${ext}`;
 }
 
 /**
@@ -288,11 +397,6 @@ export function extensionDe(nombre) {
     return punto > 0 ? nombre.slice(punto + 1).toUpperCase().slice(0, 4) : 'ARCH';
 }
 
-/** El icono de lo que no es una imagen. */
-function iconoDe(nombre) {
-    return `<span class="adj-icono">${escapar(extensionDe(nombre))}</span>`;
-}
-
 /**
  * Un cuadrito de la tira numerada: la miniatura (o la extensión) con su número
  * encima y, al tocarlo, su mención en el texto.
@@ -331,34 +435,53 @@ export function cuadrito(item) {
 }
 
 /**
- * Un renglón de adjunto.
+ * Una ficha de lo que va adjunto, arriba del campo de texto.
  *
- * `donde` separa los dos contextos sin duplicar el HTML: `borrador` numera por
- * posición en la lista en memoria, `guardado` identifica por la ruta relativa
- * que está en el JSON.
+ * La miniatura es el mismo botón que el cuadrito de una tarjeta: lleva el
+ * número del `@` en la esquina y tocarla nombra ese adjunto en el texto. Al
+ * lado, el nombre, y debajo lo que ese adjunto necesita decir: el timecode del
+ * cuadro, cuántos trazos tiene el dibujo, o —para un archivo— si es para mirar
+ * o para usar tal cual. Ese último es un botón y no un desplegable porque son
+ * dos opciones y en una ficha de 130 px un `<select>` no entra; tocarlo pasa
+ * a la otra, y su `title` dice qué quiere decir cada una.
+ *
+ * El «para usar» va en color: es el error caro de esta pantalla —un logo de
+ * referencia pegado adentro del video— y tiene que leerse distinto sin abrir
+ * nada.
  */
-function renglon(a, donde, clave, numero) {
-    const mini = a.vista || a.url
-        ? `<img class="adj-mini" src="${escapar(a.vista || a.url)}" alt="">`
-        : iconoDe(a.nombre);
-    // El número del renglón es el mismo que el del badge de la tira y el mismo
-    // que muestra el chip en el texto: el editor tiene que poder leer «3» en
-    // la lista y escribir «@3» sin volver a contar.
-    const badge = numero ? `<span class="adj-num">${numero}</span>` : '';
-    const opciones = Object.values(usos()).map(u =>
-        `<option value="${escapar(u.id)}"${u.id === a.uso ? ' selected' : ''}>${escapar(u.rotulo)}</option>`
-    ).join('');
+function ficha(item) {
+    const que = item.clave === 'cuadro' ? 'El cuadro'
+        : item.clave === 'dibujo' ? 'El cuadro con el dibujo encima'
+            : `«${item.nombre}»`;
+    // Cortado al medio como la pastilla del texto, y no con los puntos del
+    // final: en una ficha de media columna, `logo-pl…` no distingue al logo
+    // final del borrador.
+    const nombre = item.clave === 'cuadro' ? 'Cuadro' : item.clave === 'dibujo' ? 'Dibujo' : abreviar(item.nombre, 12);
+    const dentro = item.vista
+        ? `<img src="${escapar(item.vista)}" alt="">`
+        : item.clave === 'cuadro' || item.clave === 'dibujo'
+            ? iconos.camara
+            : `<span class="ficha-ext">${escapar(extensionDe(item.nombre))}</span>`;
 
-    return `
-        <li class="adj" data-donde="${donde}" data-clave="${escapar(clave)}" title="${escapar(a.ruta || a.origen || a.nombre)}">
-            <span class="adj-mini-caja">${mini}${badge}</span>
-            <span class="adj-cuerpo">
-                <span class="adj-nombre">${escapar(a.nombre)}</span>
-                <select class="adj-uso" data-accion="adjunto-uso" aria-label="Para qué sirve ${escapar(a.nombre)}">${opciones}</select>
-                <span class="adj-ayuda">${escapar(usoDe(a.uso).ayuda)}</span>
-            </span>
-            <button type="button" class="icono icono-chico" data-accion="adjunto-quitar" title="Quitarlo">✕</button>
-        </li>`;
+    let pie;
+    if (item.uso) {
+        const u = usoDe(item.uso);
+        pie = `<button type="button" class="ficha-uso${u.id === 'insumo' ? ' es-insumo' : ''}"`
+            + ` data-accion="adjunto-uso" title="${escapar(`${u.rotulo}: ${u.ayuda} Tocalo para cambiarlo.`)}">`
+            + `${escapar(usoCorto(u))}</button>`;
+    } else {
+        pie = item.pie ? `<span class="ficha-pie">${escapar(item.pie)}</span>` : '';
+    }
+
+    return `<div class="ficha" data-donde="${item.donde}" data-id="${escapar(String(item.id))}"`
+        + ` title="${escapar(item.ruta || item.nombre)}">`
+        + `<button type="button" class="ficha-mini" data-accion="nombrar" data-token="${escapar(item.token)}"`
+        + ` title="${escapar(`${item.numero}. ${que} · Tocalo para nombrarlo en el texto`)}">`
+        + `${dentro}<span class="ficha-num">${item.numero}</span></button>`
+        + `<span class="ficha-cuerpo"><span class="ficha-nombre">${escapar(nombre)}</span>${pie}</span>`
+        + `<button type="button" class="ficha-quitar" data-accion="adjunto-quitar"`
+        + ` title="Sacarlo" aria-label="Sacar ${escapar(nombre)}">✕</button>`
+        + '</div>';
 }
 
 /**
@@ -374,92 +497,89 @@ function renglon(a, donde, clave, numero) {
  * simple porque nada puede faltar: todavía no se copió nada que se pueda
  * borrar por detrás. Si allá cambiara el orden, tiene que cambiar acá.
  *
- * @param {{conCuadro:boolean, conDibujo:boolean}} que qué casillas están tildadas
+ * Cada ítem dice además `donde` está y su `id` ahí —la ruta en el JSON para
+ * uno guardado, la posición en memoria para uno nuevo—, que es lo que la ficha
+ * necesita para sacarlo o cambiarle el uso.
+ *
+ * @param {{conCuadro:boolean, conDibujo:boolean, cuadroUrl?:string, dibujoUrl?:string}} que
  */
 export function tiraBorrador(que) {
     const items = [];
-    if (que.conCuadro) items.push({ clave: 'cuadro', nombre: 'cuadro', tipo: 'imagen', uso: null, vista: que.cuadroUrl });
-    if (que.conDibujo) items.push({ clave: 'dibujo', nombre: 'dibujo', tipo: 'imagen', uso: null, vista: null });
+    if (que.conCuadro) items.push({ donde: 'cuadro', id: 'cuadro', clave: 'cuadro', nombre: 'cuadro', tipo: 'imagen', uso: null, vista: que.cuadroUrl || null, pie: que.cuadroPie });
+    if (que.conDibujo) items.push({ donde: 'dibujo', id: 'dibujo', clave: 'dibujo', nombre: 'dibujo', tipo: 'imagen', uso: null, vista: que.dibujoUrl || null, pie: que.dibujoPie });
     // Los que ya tenía, antes de los nuevos: es el orden en que los va a contar
     // el motor cuando estén todos en el disco.
-    for (const a of guardadosVivos()) items.push({ clave: a.nombre, nombre: a.nombre, tipo: a.tipo, uso: a.uso, vista: a.url });
-    for (const a of borrador) items.push({ clave: a.nombre, nombre: a.nombre, tipo: /^data:image\//.test(a.vista || '') || /\.(png|jpe?g|webp|gif)$/i.test(a.nombre) ? 'imagen' : 'documento', uso: a.uso, vista: a.vista });
+    for (const a of guardadosVivos()) items.push({ donde: 'guardado', id: a.archivo, clave: a.nombre, nombre: a.nombre, tipo: a.tipo, uso: a.uso, vista: a.url, ruta: a.ruta });
+    borrador.forEach((a, i) => items.push({ donde: 'borrador', id: i, clave: a.nombre, nombre: a.nombre, tipo: /^data:image\//.test(a.vista || '') || /\.(png|jpe?g|webp|gif)$/i.test(a.nombre) ? 'imagen' : 'documento', uso: a.uso, vista: a.vista, ruta: a.origen }));
 
     return items.map((item, i) => ({
         ...item,
         numero: i + 1,
         falta: false,
-        token: `@[adjunto/${item.clave}]`,
+        token: tokenDe(item.clave),
         etiqueta: `@${i + 1}`
     }));
 }
 
 export function pintarBorrador() {
-    const lista = $('#redactor-adjuntos-lista');
-    if (!lista) return;
+    const caja = $('#redactor-fichas');
+    if (!caja) return;
     const tira = tiraBorrador(estadoDelBorrador());
-    const numero = nombre => {
-        const item = tira.find(t => t.clave === nombre);
-        return item && item.numero;
-    };
-    lista.innerHTML = guardadosVivos().map(a => renglon(a, 'guardado', a.archivo, numero(a.nombre))).join('')
-        + borrador.map((a, i) => renglon(a, 'borrador', String(i), numero(a.nombre))).join('');
-    $('#redactor-adjuntos-nota').hidden = borrador.length + guardadosVivos().length > 0;
-
-    $('#redactor-tira').innerHTML = tira.map(cuadrito).join('');
-    $('#redactor-tira-nota').hidden = tira.length === 0;
+    caja.innerHTML = tira.map(ficha).join('');
+    caja.hidden = tira.length === 0;
 }
 
 /**
  * Qué va a llevar el comentario que se está escribiendo, para poder numerarlo.
  *
- * Lo lee del DOM y no de `redactor.js` para no cruzar los dos módulos en los
- * dos sentidos: el redactor ya importa esto, y que esto importara al redactor
- * sería un ciclo.
+ * Es la única fuente: la usan las fichas y también el menú del `@` (desde
+ * `redactor.candidatosDelBorrador`), así que el número de la esquina de una
+ * ficha y el que ofrece el menú no pueden diferir.
  */
-function estadoDelBorrador() {
-    const cuadro = $('#redactor-cuadro');
-    const dibujo = $('#redactor-dibujo');
-    const mini = $('#redactor-cuadro-mini');
+export function estadoDelBorrador() {
     return {
-        conCuadro: Boolean(cuadro && cuadro.checked),
-        conDibujo: Boolean(dibujo && dibujo.checked && !$('#adjunto-dibujo').hidden),
-        cuadroUrl: mini && !mini.hidden ? mini.src : null
+        conCuadro: Boolean(captura.cuadro),
+        conDibujo: Boolean(captura.dibujo),
+        cuadroUrl: captura.cuadro && captura.cuadro.url,
+        cuadroPie: captura.cuadro && captura.cuadro.pie,
+        dibujoUrl: captura.dibujo && captura.dibujo.url,
+        dibujoPie: captura.dibujo && captura.dibujo.pie
     };
 }
 
 /**
- * El cambio de uso y el ✕ de los archivos del redactor, que no pasan por el
- * disco: los nuevos esperan en el borrador y los que ya tenía un comentario
- * guardado se anotan en `guardados`. Todo va al motor recién al guardar.
+ * Lo que se toca en una ficha: la miniatura, el uso y la ✕.
+ *
+ * Nada de esto pasa por el disco: los archivos nuevos esperan en el borrador y
+ * los que ya tenía un comentario guardado se anotan en `guardados`. Todo va al
+ * motor recién al guardar. El cuadro y el dibujo no son archivos de esta
+ * lista sino dos casillas del redactor, así que su ✕ se le pasa a él.
  */
 export function wire() {
-    const caja = $('#redactor-adjuntos-caja');
+    $('#redactor-fichas').addEventListener('click', e => {
+        const boton = e.target.closest('[data-accion]');
+        const fila = e.target.closest('.ficha');
+        if (!boton || !fila) return;
+        const { donde, id } = fila.dataset;
+        const a = donde === 'guardado' ? guardados.find(x => x.archivo === id)
+            : donde === 'borrador' ? borrador[Number(id)] : null;
 
-    // El renglón dice con `data-donde` si es del borrador —se lo ubica por su
-    // posición— o uno que el comentario ya tenía —por su ruta en el JSON—.
-    const delRenglon = fila => (fila.dataset.donde === 'guardado'
-        ? guardados.find(a => a.archivo === fila.dataset.clave)
-        : borrador[Number(fila.dataset.clave)]);
-
-    caja.addEventListener('click', e => {
-        const fila = e.target.closest('.adj');
-        if (!fila || !e.target.closest('[data-accion="adjunto-quitar"]')) return;
-        if (fila.dataset.donde === 'guardado') delRenglon(fila).quitado = true;
-        else borrador.splice(Number(fila.dataset.clave), 1);
-        pintarBorrador();
-    });
-
-    caja.addEventListener('change', e => {
-        const fila = e.target.closest('.adj');
-        if (!fila || e.target.dataset.accion !== 'adjunto-uso') return;
-        const a = delRenglon(fila);
-        if (a) a.uso = e.target.value;
-        pintarBorrador();
-    });
-
-    $('#redactor-adjuntar').addEventListener('click', async () => {
-        sumarAlBorrador(await delDialogo());
+        if (boton.dataset.accion === 'nombrar') {
+            al.nombrar(boton.dataset.token);
+        } else if (boton.dataset.accion === 'adjunto-quitar') {
+            if (!a) {
+                al.quitarCaptura(donde);
+                return;
+            }
+            if (donde === 'guardado') a.quitado = true;
+            else borrador.splice(Number(id), 1);
+            pintarBorrador();
+            al.quitado(tokenDe(a.nombre));
+        } else if (boton.dataset.accion === 'adjunto-uso' && a) {
+            const ids = Object.keys(usos());
+            a.uso = ids[(ids.indexOf(a.uso) + 1) % ids.length];
+            pintarBorrador();
+        }
     });
 }
 

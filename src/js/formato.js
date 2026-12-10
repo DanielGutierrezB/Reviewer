@@ -101,6 +101,19 @@ export function ficha(media) {
     return partes.filter(Boolean).join(' · ');
 }
 
+/**
+ * Cómo se llama una versión donde hay poco lugar: los botones del visor, la
+ * cajita de la barra lateral, el título y el menú de clic derecho.
+ *
+ * Una edición no lleva número propio: es una propuesta de cambio SOBRE la v3,
+ * no una v4. Escribirle «v4» prometería un render que no existe, y escribirle
+ * «v3» la haría indistinguible del render que está al lado. Donde sí hay lugar
+ * —un tooltip, el export— va `version.etiqueta`, que dice de cuál.
+ */
+export function nombreCorto(version) {
+    return version.edicion ? 'edición' : version.etiqueta;
+}
+
 /** Cuánto pesa algo, para la caché de Ajustes. */
 export function pesa(bytes) {
     const n = Number(bytes) || 0;

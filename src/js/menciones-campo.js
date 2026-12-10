@@ -80,6 +80,44 @@ export function etiquetaDe(crudo, tira) {
     return `@${crudo.includes('/') ? crudo.slice(crudo.indexOf('/') + 1) : crudo}`;
 }
 
+/**
+ * Un nombre de archivo cortado al medio para que entre en una pastilla.
+ *
+ * Se guarda el principio, que es lo que lo distingue —«logo-platzi»—, y el
+ * final con la extensión, que dice qué es: `logo-platzi…final.png`. Cortar
+ * solo la cola dejaría a dos versiones del mismo archivo con la misma pastilla
+ * y sin extensión, que son justo los dos datos que se usan para reconocerlo.
+ * El nombre entero va en el `title`, y lo que se guarda es el token, así que
+ * esto es solo cómo se ve.
+ */
+export function abreviar(nombre, tope = 20) {
+    const base = String(nombre == null ? '' : nombre);
+    if (base.length <= tope) return base;
+    const punto = base.lastIndexOf('.');
+    const ext = punto > 0 && base.length - punto <= 6 ? base.slice(punto) : '';
+    const cola = Math.min(base.length - ext.length, Math.max(3, Math.floor((tope - ext.length) / 3)));
+    const cabeza = Math.max(1, tope - 1 - cola - ext.length);
+    return `${base.slice(0, cabeza)}…${base.slice(base.length - ext.length - cola)}`;
+}
+
+/**
+ * La etiqueta de una pastilla adentro del texto: el principio del nombre, sin
+ * extensión, en doce letras como mucho.
+ *
+ * Más corta que `abreviar` a propósito. La pastilla va en el medio de una
+ * frase y tiene que decir CUÁL es, no el nombre: con veinte letras ocupaba
+ * medio renglón de la columna angosta y empujaba lo que venía. El principio es
+ * lo que lo distingue —«logo-platzi», «referencia»—, la extensión ya la dice
+ * la ficha de arriba, y el nombre entero va en el `title`.
+ */
+export function cortito(nombre, tope = 12) {
+    const base = String(nombre == null ? '' : nombre);
+    const punto = base.lastIndexOf('.');
+    const sin = punto > 0 && base.length - punto <= 6 ? base.slice(0, punto) : base;
+    if (sin.length <= tope) return sin;
+    return `${sin.slice(0, tope - 1).replace(/[\s._-]+$/, '')}…`;
+}
+
 /** Si una mención apunta a algo que está. Decide el color del chip. */
 export function estaColgada(crudo, tira, referencias) {
     if ((tira || []).some(i => i.token === `@[${crudo}]` && !i.falta)) return false;
@@ -122,6 +160,31 @@ export function insertar(texto, posicion, token) {
         texto: `${antes}${izq}${token}${der}${despues}`,
         cursor: (antes + izq + token + der).length
     };
+}
+
+/**
+ * Saca un token del texto, todas las veces que esté, sin dejar el hueco.
+ *
+ * Es la vuelta de `insertar`, y por eso devuelve los espacios que esa puso: si
+ * el token estaba entre dos palabras se lleva uno de los dos espacios, y si
+ * estaba antes de una coma o al final se lleva el de la izquierda. Lo que no
+ * hace es tocar el resto del texto —nada de colapsar todos los dobles
+ * espacios—, porque uno que el editor escribió a propósito no es asunto de
+ * esta función.
+ */
+export function quitar(texto, token) {
+    let salida = String(texto == null ? '' : texto);
+    if (!token) return salida;
+    let i = salida.indexOf(token);
+    while (i >= 0) {
+        let antes = salida.slice(0, i);
+        let despues = salida.slice(i + token.length);
+        if (/ $/.test(antes) && (!despues || /^[ .,;:)\]\n]/.test(despues))) antes = antes.slice(0, -1);
+        else if ((!antes || /\n$/.test(antes)) && / /.test(despues[0] || '')) despues = despues.slice(1);
+        salida = antes + despues;
+        i = salida.indexOf(token, antes.length);
+    }
+    return salida;
 }
 
 /**
@@ -169,8 +232,12 @@ export function disparo(texto, cursor) {
     const arroba = base.lastIndexOf('@', i - 1);
     if (arroba < desde) return null;
 
+    // El espacio de ancho cero cuenta como espacio: es el que el campo del
+    // redactor pone al lado de una pastilla para que el cursor pueda pararse
+    // ahí (ver `campo-pastillas.js`), y un `@` escrito justo después tiene que
+    // abrir el menú igual que después de un espacio de verdad.
     const anterior = arroba > 0 ? base[arroba - 1] : '';
-    if (anterior && !/\s/.test(anterior)) return null;
+    if (anterior && !/[\s\u200B]/.test(anterior)) return null;
 
     const consulta = base.slice(arroba + 1, i);
     if (/[\s[\]]/.test(consulta)) return null;

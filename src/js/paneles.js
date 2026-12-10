@@ -102,8 +102,8 @@ const CLAVE_ANCHO = { clases: 'anchoClases', comentarios: 'anchoComentarios' };
  *
  * **Es el MISMO nodo en los dos lados.** No hay un segundo redactor compacto:
  * se mueve el `#redactor` de siempre de un padre al otro, así que lo escrito,
- * las dos casillas, los archivos pegados, la miniatura del cuadro y los
- * escuchadores de soltar archivos viajan con él porque son él. Dos redactores
+ * las fichas de lo adjunto, el cuadro capturado y los escuchadores de soltar
+ * archivos viajan con él porque son él. Dos redactores
  * en paralelo serían dos textos distintos para el mismo comentario, y el que
  * perdiera la carrera se guardaría sin que nadie lo haya escrito.
  *

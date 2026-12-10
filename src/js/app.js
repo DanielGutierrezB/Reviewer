@@ -10,6 +10,7 @@
 import { $, anotar, avisar, enCampoDeTexto, escapar, nombreDe } from './chrome.js';
 import { estado, claseActual, comentarioPorId, fps, rutaActual } from './estado.js';
 import * as fmt from './formato.js';
+import { nombreCorto } from './formato.js';
 import * as reproductor from './reproductor.js';
 import * as dibujo from './dibujo.js';
 import * as panel from './comentarios.js';
@@ -37,6 +38,8 @@ import * as antesDespues from './antes-despues.js';
 import * as cine from './cine.js';
 import * as foco from './foco.js';
 import * as atajos from './atajos.js';
+import * as seleccion from './seleccion.js';
+import * as menuClases from './menu-clases.js';
 
 // ─── La carpeta ───────────────────────────────────────────────
 
@@ -90,6 +93,7 @@ async function abrirCarpeta(raiz) {
     estado.clases = r.clases;
     estado.general = r.general;
     estado.nuevas.clear();
+    estado.seleccion = seleccion.sola(r.clases[0].id);
     estado.referencias = await window.rv.referenciasListar();
 
     vistas.ver('revision');
@@ -272,7 +276,6 @@ async function cambioElAudio({ ruta, procesado, ficha }) {
     if (cambioLaMarca) {
         pintarClases();
         pintarVersiones();
-        audio.pintarVolver();
     }
 
     const version = estado.version;
@@ -313,6 +316,8 @@ function volverAlInicio() {
     estado.version = null;
     estado.datos = null;
     estado.nuevas.clear();
+    estado.seleccion = seleccion.vacia();
+    menuClases.cerrar();
     // Las pestañas se quedan: el render no depende de la carpeta abierta, y
     // volver al inicio no tiene por qué esconder lo que el Mac está haciendo.
     vistas.ver('revision');
@@ -358,6 +363,9 @@ async function revisarEntrega(ruta) {
 
     estado.claseId = clase.id;
     estado.nuevas.delete(clase.id);
+    // Venir desde la pestaña de Render es otro clic simple, y la selección de
+    // antes se queda en la otra punta de la lista sin que nadie la mire.
+    estado.seleccion = seleccion.sola(clase.id);
     pintarClases();
     await elegirVersion(clase.versiones.find(v => v.ruta === ruta));
 }
@@ -369,37 +377,203 @@ function ultimaDe(clase) {
     return clase.versiones[clase.versiones.length - 1] || null;
 }
 
+/** Los ids de la lista, en el orden en que se ven: el del rango del ⇧. */
+const idsDeLaLista = () => estado.clases.map(c => c.id);
+
+/**
+ * La lista entera.
+ *
+ * La selección se poda acá y no en cada lugar que relee la carpeta: recargar,
+ * revisar una entrega o borrar pueden dejar elegida una clase que ya no está,
+ * y un clic derecho que actúa sobre una fila invisible es lo último que tiene
+ * que poder pasar. Pintar es el único paso por el que pasan todos.
+ */
 function pintarClases() {
     const lista = $('#clases-lista');
     lista.textContent = '';
     $('#clases-cuenta').textContent = `${estado.clases.length}`;
+    estado.seleccion = seleccion.podar(estado.seleccion, idsDeLaLista());
 
     for (const clase of estado.clases) lista.appendChild(renglonDeClase(clase));
     pintarTotal();
 }
 
+/**
+ * Un renglón.
+ *
+ * **Abierta y elegida van por dos canales distintos**, porque son dos
+ * preguntas que se contestan a la vez y por separado. La abierta en el visor
+ * es la de siempre —el fondo gris y el marco—; las elegidas llevan un relleno
+ * azul y una barra de acento a la izquierda. Que una clase sea las dos cosas
+ * se ve como las dos: el relleno de elegida con el marco de abierta, que ahí
+ * pasa a azul para no perderse contra el relleno. Con un solo canal —un
+ * color para cada estado— la abierta y elegida tendría que ser un tercer
+ * color, y tres azules parecidos no se leen.
+ *
+ * La selección se pinta solo cuando dice algo (`seleccion.seVe`): elegida
+ * nada más que la que está abierta es lo de siempre después de un clic, y la
+ * lista se ve como se vio siempre. Mientras se eligen clases para Audio Pro
+ * no se pinta nunca: las casillas son la única selección en pantalla.
+ */
 function renglonDeClase(clase) {
     const li = document.createElement('li');
     const boton = document.createElement('button');
     boton.type = 'button';
+    const elegida = !audio.eligiendo()
+        && seleccion.seVe(estado.seleccion, estado.claseId)
+        && estado.seleccion.elegidas.has(clase.id);
     boton.className = 'clase'
         + (clase.id === estado.claseId ? ' is-activa' : '')
+        + (elegida ? ' is-elegida' : '')
         + (estado.nuevas.has(clase.id) ? ' es-nueva' : '');
-    boton.title = estado.nuevas.has(clase.id)
-        ? `${clase.nombre} — entrega nueva sin ver`
-        : clase.nombre;
+    if (clase.id === estado.claseId) boton.setAttribute('aria-current', 'true');
+    boton.setAttribute('aria-selected', String(elegida));
+    // La segunda línea es la única pista de que ⌘ y ⇧ eligen: sin ella, la
+    // selección múltiple es algo que solo encuentra quien ya lo sabía.
+    boton.title = (estado.nuevas.has(clase.id) ? `${clase.nombre} — entrega nueva sin ver` : clase.nombre)
+        + (audio.eligiendo() ? '' : '\n⌘ o ⇧ clic para elegir varias · clic derecho para más');
     boton.innerHTML = `
         <span class="clase-nombre">${escapar(clase.nombre)}${audio.barraDe(clase)}</span>
         ${extrasDeClase(clase)}
         <span class="clase-vs">${cajitaDeVersion(clase)}</span>`;
-    boton.addEventListener('click', () => elegirClase(clase.id));
+    boton.addEventListener('click', e => clicEnClase(clase.id, e));
+    boton.addEventListener('contextmenu', e => menuDeClase(clase.id, e));
     li.appendChild(boton);
 
     // Eligiendo qué procesar, el renglón lleva su casilla delante y, cuando
     // el lote arranca, en qué anda. Va en el mismo renglón y no en una lista
-    // aparte: elegir clases es mirar la lista de clases.
-    if (audio.eligiendo()) li.prepend(casillaDeAudio(clase));
+    // aparte: elegir clases es mirar la lista de clases. La etapa se ve
+    // también fuera del modo, porque el lote se puede pedir desde el clic
+    // derecho sin entrar a él, y una clase en Adobe tiene que decirlo igual.
+    const ultima = ultimaDe(clase);
+    if (audio.eligiendo() || (ultima && audio.etapaDe(ultima.archivo))) li.prepend(casillaDeAudio(clase));
     return li;
+}
+
+/**
+ * Un clic en un renglón, con lo que diga el teclado.
+ *
+ * Mientras se eligen clases para Audio Pro, ⌘ y ⇧ no eligen: las casillas ya
+ * son una selección con otro significado —«procesar estas»—, y dos
+ * selecciones a la vez en la misma lista dejarían renglones tildados y no
+ * elegidos, elegidos y no tildados, y un clic derecho que actúa sobre una de
+ * las dos sin decir cuál. Ahí todo clic es el clic simple.
+ */
+function clicEnClase(id, e) {
+    menuClases.cerrar();
+    if (audio.eligiendo()) return elegirClase(id);
+    const r = seleccion.clic(estado.seleccion, idsDeLaLista(), id, {
+        meta: e.metaKey,
+        shift: e.shiftKey,
+        abierta: estado.claseId
+    });
+    estado.seleccion = r.sel;
+    pintarClases();
+    if (r.abrir) elegirClase(id);
+}
+
+/**
+ * El clic derecho: sobre qué actúa, qué se puede hacer, y el menú.
+ *
+ * Pide las candidatas de Audio Pro en el momento en vez de deducirlas acá: qué
+ * clase se puede procesar lo decide `audio-proceso.candidatas` mirando el
+ * disco, y una segunda copia de esa regla en la ventana es la que un día
+ * ofrece procesar algo que el proceso principal después rechaza.
+ */
+async function menuDeClase(id, e) {
+    e.preventDefault();
+    let ids;
+    if (audio.eligiendo()) {
+        ids = [id];
+    } else {
+        const r = seleccion.objetivo(estado.seleccion, idsDeLaLista(), id);
+        estado.seleccion = r.sel;
+        ids = r.ids;
+        pintarClases();
+    }
+    const clases = ids.map(i => estado.clases.find(c => c.id === i)).filter(Boolean);
+    if (!clases.length) return;
+
+    const r = await window.rv.audioCandidatas();
+    const opciones = seleccion.opciones(clases, {
+        ocupada: archivo => Boolean(audio.etapaDe(archivo)),
+        loteCorriendo: audio.corriendo(),
+        eligiendoAudio: audio.eligiendo(),
+        candidatas: r.ok ? r.clases : null,
+        errorCandidatas: r.ok ? null : r.error,
+        redactandoEn: redactor.abierto() ? rutaActual() : null
+    });
+    const titulo = clases.length === 1 ? clases[0].nombre : `${clases.length} clases elegidas`;
+    menuClases.abrir(e.clientX, e.clientY, { titulo, opciones }, op => hacerDelMenu(op));
+}
+
+/** Lo que hace cada opción del menú. Qué datos lleva cada una lo arma `seleccion.opciones`. */
+async function hacerDelMenu(op) {
+    switch (op.accion) {
+    case 'volver':
+        return audio.volverAlOriginal(op.datos);
+    case 'procesar':
+        return audio.procesar(op.datos);
+    case 'finder':
+        for (const ruta of op.datos) window.rv.abrirEnFinder(ruta);
+        return undefined;
+    case 'copiar': {
+        await window.rv.copiar(op.datos);
+        const n = op.datos.split('\n').length;
+        avisar(n === 1 ? 'Ruta copiada.' : `${n} rutas copiadas.`, 'bien');
+        return undefined;
+    }
+    case 'borrar-ultima':
+        return borrarClases(op.datos, 'ultima');
+    case 'borrar-clase':
+        return borrarClases(op.datos, 'clase');
+    default:
+        return undefined;
+    }
+}
+
+/**
+ * Manda a la papelera la última versión de estas clases, o las clases enteras.
+ *
+ * El proceso principal arma la lista de lo que se va y el texto del diálogo,
+ * y acá se pregunta. Recién con el sí se suelta el video si lo que se va es lo
+ * que está sonando —antes no: cancelar no puede cerrar la clase que se estaba
+ * mirando—, y se tira con la firma de lo confirmado. Salga bien o a medias, la
+ * carpeta se vuelve a leer: la lista dice lo que hay en el disco y no lo que se
+ * pidió.
+ *
+ * El historial de la versión que se va no se suelta acá: soltarlo vacía su
+ * `.papelera`, y esos PNG tienen que irse a la papelera del Mac con el resto de
+ * la carpeta, no borrarse de verdad un segundo antes.
+ */
+async function borrarClases(ids, alcance) {
+    const p = await window.rv.borrarPlan(ids, alcance);
+    if (!p.ok) {
+        avisar(p.error, 'mal');
+        return;
+    }
+    const vaLaAbierta = Boolean(estado.version && p.versiones.includes(estado.version.ruta));
+    if (vaLaAbierta && redactor.abierto()) {
+        avisar('Estás escribiendo un comentario en esa versión: guardalo o cancelalo antes de borrarla.', 'mal');
+        return;
+    }
+    if (!await window.rv.confirmar(p.texto)) return;
+
+    const rutaAbierta = vaLaAbierta ? estado.version.ruta : null;
+    if (vaLaAbierta) {
+        reproductor.cerrar();
+        onda.cerrar();
+        antesDespues.cerrar();
+        dibujo.activar(false);
+        pantalla.mostrar(null, null);
+    }
+    const r = await window.rv.borrarEjecutar(ids, alcance, p.firma);
+    avisar(r.ok ? r.mensaje : (r.mensaje || r.error), r.ok ? 'bien' : 'mal');
+    await recargar();
+    // El video se soltó pero el render no se fue —la carpeta cambió y no se
+    // tiró nada, o falló justo ese—: `recargar` lo encuentra donde estaba y no
+    // lo reabre, porque para él nada cambió.
+    if (rutaAbierta && estado.version && estado.version.ruta === rutaAbierta) await elegirVersion(estado.version);
 }
 
 /** La casilla de «procesar el audio de esta», y su etapa mientras corre. */
@@ -567,19 +741,6 @@ function marcaDeAudio(version) {
     return version.audioProcesado ? `<span class="marca-audio" aria-hidden="true">${iconos.audioProcesado}</span>` : '';
 }
 
-/**
- * Cómo se llama una versión donde hay poco lugar: los botones del visor, la
- * cajita de la barra lateral y el título.
- *
- * Una edición no lleva número propio: es una propuesta de cambio SOBRE la v3,
- * no una v4. Escribirle «v4» prometería un render que no existe, y escribirle
- * «v3» la haría indistinguible del render que está al lado. Donde sí hay lugar
- * —un tooltip, el export— va `version.etiqueta`, que dice de cuál.
- */
-function nombreCorto(version) {
-    return version.edicion ? 'edición' : version.etiqueta;
-}
-
 function pintarVersiones() {
     const caja = $('#versiones');
     caja.textContent = '';
@@ -641,7 +802,6 @@ async function elegirVersion(version) {
     dibujo.activar(false);
     onda.cerrar();
     antesDespues.cerrar();
-    audio.pintarVolver();
     encuadre.encajar();
     await redactor.cerrar();
     // El historial es de una versión sola: un ⌘Z que cruzara de render
@@ -923,6 +1083,13 @@ function wire() {
     $('#btn-audio').innerHTML = iconos.onda;
     audio.al.cambio = pintarClases;
     audio.al.recargar = recargar;
+    // Entrar al modo de las casillas suelta la selección en vez de esconderla:
+    // al salir, una selección vieja reapareciendo sola sería un clic derecho
+    // que actúa sobre algo que el editor ya no tiene en la cabeza.
+    audio.al.entra = () => {
+        estado.seleccion = seleccion.vacia();
+        menuClases.cerrar();
+    };
     audio.wire();
     antesDespues.wire();
     window.rv.alReemplazarAudio(cambioElAudio);
@@ -1026,6 +1193,8 @@ function wire() {
         redactor.pintarAdjuntos();
         pintarHistorial();
         pantalla.mandarTrazos();
+        // A pantalla completa, la paleta se queda mientras haya trazos.
+        cine.refrescar();
     };
     // Elegir herramienta o color no cambia ningún trazo, pero sí cambia con qué
     // va a salir el próximo del Pencil: la paleta del iPad tiene que enterarse,
@@ -1034,9 +1203,6 @@ function wire() {
     dibujo.al.eleccion = () => {
         encuadre.alternarMano(false);
         pantalla.mandarTrazos();
-        // Tomar un lápiz es empezar a dibujar: a pantalla completa, la paleta
-        // se queda puesta mientras lo esté.
-        cine.refrescar();
     };
 
     $('#btn-deshacer-todo').innerHTML = iconos.deshacer;
@@ -1049,8 +1215,10 @@ function wire() {
     // quién hace qué se cablea acá y el módulo de atajos solo reparte.
     atajos.al.cine = () => cine.alternar();
     atajos.al.foco = () => foco.alternar();
-    cine.al.dibujando = () => dibujo.activo();
+    cine.al.dibujando = () => dibujo.hayTrazos();
     cine.al.redactando = () => redactor.abierto();
+    cine.al.pausado = () => !reproductor.andando();
+    reproductor.al.cambiarMarcha = () => cine.refrescar();
     // Entrar o salir de pantalla completa no cambia ninguna preferencia, pero
     // sí cambia dónde se dibuja el redactor: sin columna, va abajo.
     cine.al.cambio = () => paneles.refrescar();
@@ -1069,6 +1237,13 @@ function wire() {
             // querer, y después la pantalla completa.
             if (foco.encender(true)) return;
             if (cine.activo()) return void cine.salir();
+            // Como en el Finder, Escape suelta la selección. Queda elegida la
+            // abierta, que es el estado de siempre después de un clic.
+            if (seleccion.seVe(estado.seleccion, estado.claseId)) {
+                estado.seleccion = estado.claseId ? seleccion.sola(estado.claseId) : seleccion.vacia();
+                pintarClases();
+                return;
+            }
             if (estado.mirado) {
                 estado.mirado = null;
                 reproductor.mostrarDibujo(null);

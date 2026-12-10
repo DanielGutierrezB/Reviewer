@@ -27,6 +27,15 @@ export const estado = {
      * renglón significa «esta no la viste», y recargar no cambia eso.
      */
     nuevas: new Set(),
+    /**
+     * Las clases elegidas en la lista con ⌘ y ⇧, por id, que es sobre lo que
+     * actúa el clic derecho. Las arma `seleccion.js`.
+     *
+     * No es `claseId`: esa es la que está abierta en el visor, y puede estar
+     * entre las elegidas o no. Un solo campo para las dos cosas obligaría a
+     * abrir una clase para poder elegirla, que es justo lo que ⌘ clic evita.
+     */
+    seleccion: { elegidas: new Set(), ancla: null, base: new Set() },
     /** El tramo marcado con ⇧I y ⇧O, si hay. */
     rango: { desde: null, hasta: null },
     /** Qué comentario está resaltado (y mostrando su dibujo sobre el video). */

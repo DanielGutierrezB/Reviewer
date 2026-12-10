@@ -23,27 +23,46 @@
  * borrador— no sabe en qué lado de la pantalla está dibujado, y no tiene que
  * saberlo.
  *
- * **El cuadro se captura explícitamente, y viene destildado.** Hay una casilla
- * con la miniatura de lo que se va a guardar y el timecode debajo, en vez de
- * que el cuadro aparezca después sin que nadie lo haya pedido. Es la diferencia
- * entre adjuntar algo y descubrir que la app adjuntó algo.
+ * **Tiene la forma de un compositor de chat**: arriba, en fichas chicas, lo
+ * que va adjunto; abajo, el campo, que crece con el texto, con lo justo al
+ * lado —la cámara, dictar, mejorar la redacción y mandar—. Fue una caja de casi
+ * 700 px con una sección «Archivos para Claude» que explicaba en un párrafo
+ * cómo adjuntar; ahora vacía es un renglón, y crece solo cuando hay algo.
  *
- * Empezó tildada y se apagó: el comentario ya viaja con su timecode, y del
- * timecode Claude saca qué está pasando ahí mirando el plan, sin gastar la
- * lectura de una imagen en cada comentario. La captura queda para cuando el
- * cuadro ES el comentario —un encuadre, un color, algo que hay que señalar—, y
- * se tilda sola en el único caso donde no tiene alternativa: si hay un dibujo
- * encima, porque un trazo sin la imagen debajo no se entiende.
+ * **Adjuntar es soltar encima del texto, o pegar.** Al entrar un archivo se
+ * escriben dos cosas que son la misma: su referencia en el texto, donde está
+ * el cursor —es el mismo token que deja el menú del `@`—, y su ficha arriba.
+ * Una dice de cuál se habla y dónde; la otra, qué viaja.
+ *
+ * Las dos mitades NO se atan en el otro sentido: borrar la referencia del
+ * texto deja el archivo adjunto. Lo que reescribe el texto entero —el dictado,
+ * «Mejorar la redacción»— no puede llevarse un archivo de rebote porque el
+ * modelo cambió una frase de lugar, y adjuntar algo sin nombrarlo también es
+ * un comentario válido («mirá la referencia»). Sacar la FICHA sí se lleva su
+ * referencia del texto: una mención a un archivo que ya no va le llegaría a
+ * Claude como «una referencia que ya no está adjunta» en una frase que el
+ * editor cree haber dejado bien.
+ *
+ * **El cuadro se captura con la cámara, y no viene puesto.** El comentario ya
+ * viaja con su timecode, y del timecode Claude saca qué está pasando ahí
+ * mirando el plan, sin gastar la lectura de una imagen en cada comentario. La
+ * captura queda para cuando el cuadro ES el comentario —un encuadre, un color,
+ * algo que hay que señalar—, y se pone sola en el único caso donde no tiene
+ * alternativa: si hay un dibujo encima, porque un trazo sin la imagen debajo
+ * no se entiende. Su ficha aparece arriba, que es como se ve que pasó, y la ✕
+ * la saca.
  */
 
 import { $ } from './chrome.js';
 import { estado, fps } from './estado.js';
 import * as fmt from './formato.js';
+import * as iconos from './iconos.js';
 import * as reproductor from './reproductor.js';
 import * as dibujo from './dibujo.js';
 import * as dictado from './dictado.js';
 import * as adjuntos from './adjuntos.js';
 import * as campoMenciones from './menciones-campo.js';
+import * as campoPastillas from './campo-pastillas.js';
 import * as menu from './menu-arroba.js';
 import * as paneles from './paneles.js';
 
@@ -107,44 +126,93 @@ function pintarCuando() {
         ? `${fmt.timecode(sesion.t, fps())} → ${fmt.timecode(sesion.tHasta, fps())}`
         : fmt.timecode(sesion.t, fps());
     $('#redactor-cuando').textContent = estado.editando ? `${estado.editando} · ${tc}` : tc;
+    // La flecha de mandar no dice qué hace, así que lo dicen la etiqueta y el
+    // globito: con uno guardado abierto, mandar es reemplazarlo.
     const guardar = $('#redactor-guardar');
-    guardar.textContent = estado.editando ? 'Guardar' : 'Comentar';
+    guardar.setAttribute('aria-label', estado.editando ? 'Guardar' : 'Comentar');
     guardar.title = estado.editando
         ? 'Guardar los cambios (↵). Salto de línea: ⇧↵'
-        : 'Guardar el comentario (↵). Salto de línea: ⇧↵';
+        : 'Comentar (↵). Salto de línea: ⇧↵';
 }
 
 /**
  * Lo que el menú del `@` ofrece mientras se redacta: la tira del borrador.
  *
- * **DEUDA: estas tres líneas son una copia de `estadoDelBorrador()`**, la
- * privada de `src/js/adjuntos.js` que lee del DOM lo mismo —los mismos tres
- * ids, incluido el `&& !$('#adjunto-dibujo').hidden`, que no es obvio—. Hoy
- * los dos números coinciden de casualidad; el día que la condición cambie de
- * un lado, el menú del `@` va a ofrecer «3» para lo que el badge de la tarjeta
- * dice «2», que es exactamente el modo de falla que toda la numeración vino a
- * matar, y que ni `engine/adjuntos.tira` ni `adjuntos.tiraBorrador` pueden
- * detectar porque las dos reciben el descriptor ya armado.
- *
- * El movimiento es chico: exportar `estadoDelBorrador` desde
- * `src/js/adjuntos.js` y llamarla desde acá. La única diferencia real entre
- * los dos usos es `cuadroUrl`, que el menú no necesita, y eso se resuelve
- * ignorándolo. No se hizo en esta pasada porque `src/js/adjuntos.js` lo estaba
- * reescribiendo otro cambio a la vez.
+ * Desde el mismo `estadoDelBorrador` que numera las fichas, a propósito: si
+ * cada lado armara el suyo, el menú podría ofrecer «3» para lo que la ficha
+ * dice «2», que es el modo de falla que toda la numeración vino a matar.
  */
 export function candidatosDelBorrador() {
-    return adjuntos.tiraBorrador({
-        conCuadro: $('#redactor-cuadro').checked,
-        conDibujo: $('#redactor-dibujo').checked && !$('#adjunto-dibujo').hidden,
-        cuadroUrl: null
-    }).map(i => ({ ...i, detalle: i.uso ? (adjuntos.usos()[i.uso] || {}).corto : 'de este comentario' }));
+    return adjuntos.tiraBorrador(adjuntos.estadoDelBorrador())
+        .map(i => ({ ...i, detalle: i.uso ? (adjuntos.usos()[i.uso] || {}).corto : 'de este comentario' }));
 }
 
-/** Mete el token elegido en el menú, reemplazando lo que se tecleó (`@2`). */
+/**
+ * Escribe referencias en el texto, donde está el cursor, y deja el cursor
+ * después de la última para seguir la frase.
+ *
+ * Si el campo no tiene el foco —se soltó un archivo, se tocó una ficha— va
+ * donde había quedado el cursor la última vez, y si nunca se tocó, al final.
+ */
+function nombrar(tokens) {
+    const campo = $('#redactor-texto');
+    let donde = document.activeElement === campo
+        ? campo.selectionStart
+        : campoMenciones.dondeCae(campo.value.length, cursorRecordado);
+    let texto = campo.value;
+    for (const token of tokens) {
+        const r = campoMenciones.insertar(texto, donde, token);
+        texto = r.texto;
+        donde = r.cursor;
+    }
+    campo.value = texto;
+    campo.focus();
+    campo.setSelectionRange(donde, donde);
+    cursorRecordado = donde;
+}
+
+/** Saca del texto las referencias a algo que dejó de ir adjunto. */
+function desnombrar(tokens) {
+    const campo = $('#redactor-texto');
+    let texto = campo.value;
+    for (const token of tokens) texto = campoMenciones.quitar(texto, token);
+    if (texto !== campo.value) campo.value = texto;
+}
+
+/**
+ * Cómo se ve cada referencia adentro del campo.
+ *
+ * Las de un adjunto, en su pastilla violeta con el principio del nombre; el
+ * cuadro y el dibujo, con su nombre a secas. Las del curso usan el chip de
+ * mención de siempre, el mismo de las tarjetas. El número va en el `title`:
+ * es el de la esquina de la ficha, y lo que se teclea con `@`.
+ */
+function comoSeVe(crudo) {
+    if (!crudo.startsWith('adjunto/')) {
+        return { etiqueta: campoMenciones.abreviar(campoMenciones.etiquetaDe(crudo, [])), clase: 'mencion', title: crudo };
+    }
+    const nombre = crudo.slice('adjunto/'.length);
+    const item = candidatosDelBorrador().find(i => i.token === `@[${crudo}]`);
+    if (!item) {
+        return { etiqueta: campoMenciones.cortito(nombre), clase: 'pastilla-adjunto is-colgada', title: `${nombre} — ya no va adjunto` };
+    }
+    const que = item.clave === 'cuadro' ? 'el cuadro' : item.clave === 'dibujo' ? 'el cuadro con el dibujo' : nombre;
+    return { etiqueta: campoMenciones.cortito(nombre), clase: 'pastilla-adjunto', title: `${item.numero}. ${que}` };
+}
+
+/**
+ * Mete el token elegido en el menú, reemplazando lo que se tecleó (`@2`).
+ *
+ * El menú dice dónde estaba la consulta adentro de UN nodo de texto (ver
+ * `menu-arroba.leer`); acá se lleva a posiciones del texto guardado y el resto
+ * es la misma aritmética de string de siempre.
+ */
 export function elegirDelMenu(item, donde) {
     const campo = $('#redactor-texto');
-    const sinConsulta = campo.value.slice(0, donde.desde) + campo.value.slice(donde.hasta);
-    const r = campoMenciones.insertar(sinConsulta, donde.desde, item.token);
+    const desde = donde.nodoTexto ? campoPastillas.posicionDe(campo, donde.nodoTexto, donde.desde) : donde.desde;
+    const hasta = donde.nodoTexto ? campoPastillas.posicionDe(campo, donde.nodoTexto, donde.hasta) : donde.hasta;
+    const sinConsulta = campo.value.slice(0, desde) + campo.value.slice(hasta);
+    const r = campoMenciones.insertar(sinConsulta, desde, item.token);
     campo.value = r.texto;
     campo.focus();
     campo.setSelectionRange(r.cursor, r.cursor);
@@ -161,10 +229,13 @@ export function elegirDelMenu(item, donde) {
  * Puede salir en blanco —`drawImage` sobre un `<video>` devuelve transparente
  * cuando la ventana no está componiendo, sin tirar ningún error—, así que se
  * mira una esquina del resultado y, si no hay nada, se devuelve `null` y la
- * casilla se queda con el timecode solo. Una miniatura negra miente más que
+ * ficha se queda con el ícono de la cámara. Una miniatura negra miente más que
  * ninguna miniatura.
+ *
+ * La del dibujo es la misma con los trazos encima, pintados por `pintarEn`, el
+ * mismo que los pinta en la pizarra y en el PNG que recibe Claude.
  */
-function miniatura() {
+function miniatura(conDibujo = false) {
     const { el, ancho, alto } = reproductor.imagen();
     if (!ancho) return null;
     try {
@@ -174,47 +245,86 @@ function miniatura() {
         const ctx = c.getContext('2d');
         ctx.drawImage(el, 0, 0, c.width, c.height);
         if (!ctx.getImageData(0, 0, 1, 1).data[3]) return null;
+        if (conDibujo) dibujo.pintarEn(ctx, dibujo.trazos(), c.width, c.height);
         return c.toDataURL('image/jpeg', 0.7);
     } catch (e) {
         return null;
     }
 }
 
-/** Repinta las dos casillas de adjuntos con lo que hay ahora mismo. */
+/** Repinta la cámara y las fichas del cuadro y del dibujo con lo que hay ahora. */
 export function pintarAdjuntos() {
     if (!sesion.abierto) return;
 
-    const mini = $('#redactor-cuadro-mini');
-    const url = miniatura();
-    mini.hidden = !url;
-    if (url) mini.src = url;
-    $('#redactor-cuadro-pie').textContent = fmt.timecode(sesion.t, fps());
-
-    const hay = dibujo.hayTrazos();
-    $('#adjunto-dibujo').hidden = !hay;
-    if (hay) {
-        const n = dibujo.cuantos();
-        $('#redactor-dibujo-pie').textContent = n === 1 ? '1 trazo' : `${n} trazos`;
+    const cuadro = $('#redactor-cuadro');
+    const conTrazos = dibujo.hayTrazos();
+    if (conTrazos) {
         // Dibujar encima SÍ es pedir el cuadro: un trazo sin la imagen debajo
-        // no se entiende. Es la única vez que la casilla se tilda sola.
-        if ($('#redactor-dibujo').checked && !$('#redactor-cuadro').checked) {
-            $('#redactor-cuadro').checked = true;
+        // no se entiende. Es la única vez que se captura solo.
+        if ($('#redactor-dibujo').checked && !cuadro.checked) {
+            cuadro.checked = true;
             sesion.cuadroAuto = true;
         }
     } else {
-        // Si se limpió el dibujo, la casilla vuelve tildada para la próxima: el
-        // estado apagado era de un dibujo que ya no existe.
+        // Si se limpió el dibujo, el próximo vuelve a ir con su cuadro: el
+        // «sin dibujo» era de un dibujo que ya no existe.
         $('#redactor-dibujo').checked = true;
         if (sesion.cuadroAuto) {
-            $('#redactor-cuadro').checked = false;
+            cuadro.checked = false;
             sesion.cuadroAuto = false;
         }
     }
 
-    // La tira numerada cuenta el cuadro y el dibujo, así que destildar una
-    // casilla corre los números de los adjuntos que siguen. Tiene que
-    // repintarse acá o el badge diría «3» para lo que ya es «2».
+    // La ficha del cuadro no repite su timecode: es el del comentario, que ya
+    // está escrito encima, y en la columna angosta es lo que no deja entrar
+    // dos fichas por renglón.
+    const conDibujo = conTrazos && $('#redactor-dibujo').checked;
+    const n = dibujo.cuantos();
+    adjuntos.ponerCaptura({
+        cuadro: cuadro.checked ? { url: miniatura(), pie: null } : null,
+        dibujo: conDibujo ? { url: miniatura(true), pie: n === 1 ? '1 trazo' : `${n} trazos` } : null
+    });
+
+    const camara = $('#redactor-camara');
+    camara.setAttribute('aria-pressed', String(cuadro.checked));
+    camara.title = cuadro.checked ? 'Sacar el cuadro' : 'Capturar este cuadro';
+
+    // La tira numerada cuenta el cuadro y el dibujo, así que sacar uno corre
+    // los números de los adjuntos que siguen. Tiene que repintarse acá o la
+    // ficha diría «3» para lo que ya es «2». Y las pastillas del texto miran
+    // la misma tira para saber si lo que nombran sigue adjunto.
     adjuntos.pintarBorrador();
+    campoPastillas.refrescar($('#redactor-texto'));
+}
+
+/**
+ * La cámara: el cuadro va o no va.
+ *
+ * El dibujo se mueve con él en los dos sentidos. Sin cuadro no hay dónde
+ * pegarlo, y capturar el cuadro con trazos encima es capturar lo que se ve,
+ * que es el cuadro dibujado: si el editor había sacado el dibujo, la cámara es
+ * cómo lo vuelve a poner.
+ */
+function ponerCuadro(si) {
+    if (!si) desnombrar([adjuntos.tokenDe('cuadro'), adjuntos.tokenDe('dibujo')]);
+    $('#redactor-cuadro').checked = si;
+    $('#redactor-dibujo').checked = si;
+    sesion.cuadroAuto = false;
+    pintarAdjuntos();
+}
+
+/** La ✕ de la ficha del cuadro o del dibujo. */
+function quitarCaptura(cual) {
+    if (cual === 'cuadro') {
+        ponerCuadro(false);
+        return;
+    }
+    desnombrar([adjuntos.tokenDe('dibujo')]);
+    $('#redactor-dibujo').checked = false;
+    // El cuadro se queda: tiene su propia ficha y su propia ✕. Deja de ser
+    // «del dibujo», así que limpiar la pizarra después ya no se lo lleva.
+    sesion.cuadroAuto = false;
+    pintarAdjuntos();
 }
 
 /**
@@ -373,14 +483,23 @@ export async function cerrar() {
     paneles.ubicarRedactor();
 }
 
-/** Suma archivos al comentario que se está escribiendo, y lo dice. */
+/**
+ * Suma archivos al comentario que se está escribiendo: su ficha arriba y su
+ * referencia en el texto, donde está el cursor.
+ *
+ * El aviso dice el uso con el que entraron porque es el que nadie eligió: «para
+ * mirar» es el error barato (ver `USO_PORDEFECTO` en el motor), pero si el
+ * archivo es el logo que va adentro, el editor tiene que enterarse de que hay
+ * que tocarlo.
+ */
 export function recibir(entradas) {
-    const cuantos = adjuntos.sumarAlBorrador(entradas);
-    if (!cuantos) return 0;
-    dictado.decir('redactor', cuantos === 1
-        ? 'Un archivo más. Decí abajo si es para mirar o para usar.'
-        : `${cuantos} archivos más. Decí abajo cuál es para mirar y cuál para usar.`);
-    return cuantos;
+    const puestos = adjuntos.sumarAlBorrador(entradas);
+    if (!puestos.length) return 0;
+    nombrar(puestos.map(a => adjuntos.tokenDe(a.nombre)));
+    dictado.decir('redactor', puestos.length === 1
+        ? 'Adjunto para mirar. Si va tal cual, tocá «para mirar» en su ficha.'
+        : `${puestos.length} adjuntos para mirar. Si alguno va tal cual, tocá «para mirar» en su ficha.`);
+    return puestos.length;
 }
 
 /**
@@ -413,32 +532,23 @@ export async function recoger() {
 }
 
 export function wire() {
+    campoPastillas.preparar($('#redactor-texto'), comoSeVe);
     $('#redactor-cerrar').addEventListener('click', cerrar);
-    $('#redactor-cancelar').addEventListener('click', cerrar);
+    $('#redactor-guardar').innerHTML = iconos.enviar;
     $('#redactor-guardar').addEventListener('click', () => al.guardar());
+    $('#redactor-refinar').innerHTML = iconos.refinar;
+    $('#redactor-camara').innerHTML = iconos.camara;
+    $('#redactor-camara').addEventListener('click', () => ponerCuadro(!$('#redactor-cuadro').checked));
 
+    // Tocar la miniatura de una ficha nombra ese adjunto en el texto, y su ✕
+    // lo saca del texto también. El campo contesta como un `<textarea>` (ver
+    // `campo-pastillas.js`), así que las dos cosas son aritmética de string
+    // sobre el texto guardado, y la parte difícil vive en `menciones-campo.js`
+    // como funciones puras con sus tests.
+    adjuntos.al.nombrar = token => nombrar([token]);
+    adjuntos.al.quitado = token => desnombrar([token]);
+    adjuntos.al.quitarCaptura = quitarCaptura;
     adjuntos.wire();
-
-    // Tocar un cuadrito de la tira nombra ese archivo en el texto.
-    //
-    // Acá el campo es un `<textarea>`, así que la inserción es aritmética de
-    // string y no de nodos: `selectionStart` existe y dice la verdad. La
-    // diferencia con la tarjeta —que tiene chips adentro y necesita rangos—
-    // es la que justifica que la parte difícil viva en `menciones-campo.js`
-    // como función pura y no duplicada en los dos lados.
-    $('#redactor-tira').addEventListener('click', evento => {
-        const boton = evento.target.closest('[data-accion="nombrar"]');
-        if (!boton) return;
-        const campo = $('#redactor-texto');
-        const donde = document.activeElement === campo
-            ? campo.selectionStart
-            : campoMenciones.dondeCae(campo.value.length, cursorRecordado);
-        const r = campoMenciones.insertar(campo.value, donde, boton.dataset.token);
-        campo.value = r.texto;
-        campo.focus();
-        campo.setSelectionRange(r.cursor, r.cursor);
-        cursorRecordado = r.cursor;
-    });
 
     // Dónde había quedado el cursor: para tocar un cuadrito hay que sacarle el
     // foco al campo, y para entonces `selectionStart` ya no dice nada útil.
@@ -448,9 +558,10 @@ export function wire() {
         });
     }
 
-    // Soltar sobre CUALQUIER punto del redactor, no solo sobre la caja de
-    // archivos: uno suelta donde está mirando, y donde está mirando es el campo
-    // de texto que estaba escribiendo.
+    // El gesto es soltar sobre el campo, y el que se ilumina es el campo (ver
+    // `.redactor.is-soltando` en `comentarios.css`). Pero la zona es el
+    // redactor entero: soltar un pelo más arriba, sobre las fichas, también es
+    // querer adjuntarlo a este comentario, y no tiene por qué rebotar.
     adjuntos.zonaDeSoltar($('#redactor'), entradas => recibir(entradas));
 
     /**
@@ -470,20 +581,6 @@ export function wire() {
         if (!hayImagen) return;
         e.preventDefault();
         recibir(await adjuntos.delPortapapeles(e.clipboardData));
-    });
-
-    // Sin cuadro no hay dónde pegar el dibujo: las dos casillas se mueven
-    // juntas en ese sentido y no en el otro.
-    $('#redactor-cuadro').addEventListener('change', e => {
-        if (!e.target.checked) $('#redactor-dibujo').checked = false;
-        // La tocó el editor, así que ya no es del dibujo: destildarla sola
-        // después de esto sería moverle una casilla que acaba de elegir.
-        sesion.cuadroAuto = false;
-        pintarAdjuntos();
-    });
-    $('#redactor-dibujo').addEventListener('change', e => {
-        if (e.target.checked) $('#redactor-cuadro').checked = true;
-        pintarAdjuntos();
     });
 
     // El menú del `@`. `keydown` primero para que las flechas y el Enter sean

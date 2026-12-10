@@ -127,7 +127,7 @@
                     <span class="audio-quien" id="audio-quien">Desconectado</span>
                     <button type="button" class="btn btn-ghost btn-chico" id="audio-entrar">Conectar con Adobe</button>
                     <button type="button" class="icono icono-chico" id="audio-mas"
-                            title="Cerrar sesión, pegar el token a mano o volver al audio original">···</button>
+                            title="Cerrar sesión o pegar el token a mano">···</button>
                 </div>
                 <div class="audio-menu" id="audio-menu" hidden>
                     <button type="button" class="btn btn-ghost btn-chico btn-ancho" id="audio-salir">Cerrar sesión de Adobe</button>
@@ -137,14 +137,6 @@
                         <input type="password" id="audio-token" spellcheck="false" autocomplete="off" placeholder="Pegá el token (eyJ…)">
                     </label>
                     <button type="button" class="btn btn-ghost btn-chico btn-ancho" id="audio-usar-token">Usar este token</button>
-                    <!-- Deshacer el proceso vive acá, dos clics adentro del
-                         modo de Audio Pro y con confirmación, y no al lado del
-                         botón de antes y después: ese se aprieta muchas veces
-                         seguidas, y un clic corrido reemplazaría el render. -->
-                    <div class="audio-volver" id="audio-volver-caja" hidden>
-                        <button type="button" class="btn btn-ghost btn-chico btn-ancho" id="audio-volver">Volver al original…</button>
-                        <p class="audio-nota" id="audio-volver-nota"></p>
-                    </div>
                 </div>
                 <p class="audio-aviso" id="audio-aviso"></p>
                 <p class="audio-cuidado" id="audio-cuidado">Adobe borra lo que no sea voz: procesá versiones sin música ni efectos.</p>
@@ -422,71 +414,42 @@
                             <span class="redactor-cuando mono" id="redactor-cuando">—</span>
                             <button class="icono icono-chico" id="redactor-cerrar" title="Cancelar (Esc)">✕</button>
                         </div>
-                        <textarea id="redactor-texto" rows="3"
-                                  placeholder="Qué cambiar acá. Podés dictarlo."></textarea>
-                        <div class="campo-barra">
-                            <button class="icono icono-mic" data-dictar="redactor" title="Dictar"></button>
-                            <button class="btn btn-ghost btn-chico" data-refinar="redactor">Mejorar redacción</button>
-                            <button class="btn btn-ghost btn-chico" data-volver="redactor" hidden>Texto original</button>
-                            <span class="campo-aviso" data-aviso="redactor"></span>
-                        </div>
-                        <div class="redactor-adjuntos">
-                            <label class="adjunto" id="adjunto-cuadro">
-                                <input type="checkbox" id="redactor-cuadro">
-                                <img class="adjunto-mini" id="redactor-cuadro-mini" alt="">
-                                <span class="adjunto-texto">
-                                    <strong>Capturar este cuadro</strong>
-                                    <span class="adjunto-pie mono" id="redactor-cuadro-pie"></span>
-                                </span>
-                            </label>
-                            <label class="adjunto" id="adjunto-dibujo" hidden>
-                                <input type="checkbox" id="redactor-dibujo" checked>
-                                <span class="adjunto-texto">
-                                    <strong>Con el dibujo encima</strong>
-                                    <span class="adjunto-pie" id="redactor-dibujo-pie"></span>
-                                </span>
-                            </label>
-                        </div>
-                        <!-- Los archivos que se le cuelgan al comentario. Van
-                             DEBAJO de las dos casillas del cuadro y no
-                             mezclados con ellas: el cuadro y el dibujo los saca
-                             la app del video, esto lo trae el editor de afuera,
-                             y meterlos en la misma lista haría pensar que
-                             «Capturar este cuadro» también se puede marcar como
-                             de referencia o tal cual. -->
-                        <div class="adj-caja" id="redactor-adjuntos-caja">
-                            <div class="adj-cabecera">
-                                <span>Archivos para Claude</span>
-                                <button class="btn btn-ghost btn-chico" id="redactor-adjuntar">Elegir…</button>
+                        <!-- Arriba lo que va adjunto, abajo lo que se escribe:
+                             la forma de un compositor de chat. Las fichas las
+                             pinta `adjuntos.js` —el cuadro, el dibujo y los
+                             archivos, cada uno con su número para el `@`— y sin
+                             ninguna la fila no existe: la caja vacía es el
+                             campo y nada más. -->
+                        <div class="redactor-fichas" id="redactor-fichas" hidden></div>
+                        <!-- Soltar archivos encima del campo los adjunta, y el
+                             campo se ilumina mientras están encima: es todo el
+                             cartel que hace falta. Es un editable y no un
+                             `<textarea>` porque las referencias a archivos se
+                             ven como pastillas (ver `js/campo-pastillas.js`). -->
+                        <div class="redactor-campo">
+                            <div class="redactor-texto" id="redactor-texto" contenteditable="plaintext-only"
+                                 role="textbox" aria-multiline="true" spellcheck="true"
+                                 data-placeholder="Qué cambiar acá. Podés dictarlo."></div>
+                            <div class="redactor-acciones">
+                                <button type="button" class="icono icono-dibujo" id="redactor-camara"
+                                        aria-pressed="false" title="Capturar este cuadro"></button>
+                                <button class="icono icono-mic" data-dictar="redactor" title="Dictar"></button>
+                                <button type="button" class="icono icono-dibujo" id="redactor-refinar"
+                                        data-refinar="redactor" title="Mejorar la redacción"
+                                        aria-label="Mejorar la redacción"></button>
+                                <button class="btn btn-ghost btn-chico" data-volver="redactor" hidden>Texto original</button>
+                                <button type="button" class="redactor-enviar" id="redactor-guardar"
+                                        title="Guardar el comentario (↵). Salto de línea: ⇧↵"
+                                        aria-label="Comentar"></button>
                             </div>
-                            <ul class="adj-lista" id="redactor-adjuntos-lista"></ul>
-                            <p class="adj-nota" id="redactor-adjuntos-nota">
-                                Pegá una imagen con <kbd>⌘V</kbd> o soltá archivos acá. De cada uno
-                                vas a poder decir si es para mirar o para usar tal cual.
-                            </p>
-                            <!-- La tira numerada, igual que en una tarjeta ya
-                                 guardada: cada archivo con su número, y tocarlo
-                                 lo nombra en el texto. Va acá abajo y no sobre
-                                 las casillas porque el cuadro y el dibujo
-                                 también entran en la cuenta. -->
-                            <div class="comentario-tira" id="redactor-tira"></div>
-                            <p class="adj-nota adj-nota-numeros" id="redactor-tira-nota" hidden>
-                                Tocá un número para nombrarlo en el texto, o escribí
-                                <kbd>@</kbd> y elegilo.
-                            </p>
                         </div>
-                        <footer class="redactor-pie">
-                            <span class="redactor-ayuda">↵ para guardarlo · ⇧↵ salto de línea</span>
-                            <!-- Los dos atajos también en el `title` de los
-                                 botones: en modo compacto el renglón de ayuda
-                                 de al lado no entra, y un atajo que solo está
-                                 escrito en el sitio donde no se ve es un atajo
-                                 que nadie aprende. -->
-                            <button class="btn btn-ghost btn-chico" id="redactor-cancelar"
-                                    title="Cancelar (Esc)">Cancelar</button>
-                            <button class="btn btn-primario btn-chico" id="redactor-guardar"
-                                    title="Guardar el comentario (↵). Salto de línea: ⇧↵">Comentar</button>
-                        </footer>
+                        <span class="campo-aviso" data-aviso="redactor"></span>
+                        <!-- Si va el cuadro y si va el dibujo. Son casillas sin
+                             mostrar porque las leen dos módulos —el redactor y
+                             la numeración de `adjuntos.js`— y lo que se ve de
+                             ellas son la cámara y las dos fichas. -->
+                        <input type="checkbox" id="redactor-cuadro" hidden>
+                        <input type="checkbox" id="redactor-dibujo" checked hidden>
                     </div>
 
                     <ul class="comentarios" id="comentarios"></ul>

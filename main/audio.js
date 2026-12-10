@@ -847,6 +847,9 @@ async function armarAntes(ruta) {
     return { ok: true, url: puente.permitir(destino) };
 }
 
+/** Los renders que están volviendo a su audio original ahora mismo, por nombre. */
+const volviendo = new Set();
+
 /**
  * Deshace el proceso de una clase: el render vuelve a tener su audio original.
  *
@@ -864,6 +867,8 @@ async function volverAlOriginal(ruta) {
         return { ok: false, error: 'Esa versión está guardada en Pre versions: no se toca.' };
     }
 
+    const archivo = path.basename(ruta);
+    volviendo.add(archivo);
     try {
         await aTemporal(rutas.vuelta, tmp => proceso.comandos.volver(rutas.render, rutas.vozOriginal, tmp),
             { timeout: 30 * 60 * 1000 });
@@ -872,8 +877,25 @@ async function volverAlOriginal(ruta) {
         try { fs.rmSync(rutas.vuelta, { force: true }); } catch (err) { /* ya no estaba */ }
         puente.anotar('audio.vuelve-falla', { error: e.message });
         return { ok: false, error: `No se pudo volver al audio original: ${e.message}` };
+    } finally {
+        volviendo.delete(archivo);
     }
     return { ok: true };
+}
+
+/**
+ * Si Audio Pro está trabajando sobre este render: en el lote —andando,
+ * esperando turno o ya listo, mientras el lote siga abierto—, pedido y
+ * esperando el login, o volviendo a su audio original.
+ *
+ * Lo pregunta el borrado. Mandar a la papelera un render que el lote va a
+ * reemplazar con un `rename` deja al lote escribiendo en un lugar vacío, y la
+ * clase reaparece sola en la lista con el audio procesado.
+ */
+function ocupada(archivo) {
+    return Boolean(lote && lote.clases.some(c => c.archivo === archivo))
+        || Boolean(pendiente && pendiente.archivos.includes(archivo))
+        || volviendo.has(archivo);
 }
 
 // ─── Los canales ──────────────────────────────────────────────────────
@@ -974,4 +996,4 @@ function registrar(dependencias) {
     ipcMain.handle('audio-volver', (e, ruta) => volverAlOriginal(String(ruta || '')));
 }
 
-module.exports = { registrar };
+module.exports = { registrar, ocupada };

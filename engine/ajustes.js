@@ -163,7 +163,7 @@ const DEFAULTS = {
      * mantener dos listas para que el motor pudiera rechazar en silencio algo
      * que el editor ya eligió a sabiendas.
      */
-    atajos: { cine: 'f', foco: 'alt+l' },
+    atajos: { cine: 'f', foco: 'u' },
     pantalla: {
         /**
          * A qué pantalla se mandó el render la última vez, por NOMBRE.

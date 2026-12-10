@@ -343,6 +343,73 @@ module.exports = async function (t) {
         t.eq(r.texto.slice(0, r.cursor), 'poné el logo @[adjunto/x.png]');
     });
 
+    t.test('sacar un adjunto se lleva su mención y el espacio que había puesto', () => {
+        // Sacar la ficha de arriba sin tocar el texto dejaría una mención
+        // colgada: Claude leería «una referencia que ya no está adjunta» en una
+        // frase que el editor cree haber dejado bien.
+        const x = '@[adjunto/x.png]';
+        t.eq(campo.quitar(`poné el ${x} acá`, x), 'poné el acá');
+        t.eq(campo.quitar(`poné el logo ${x}`, x), 'poné el logo', 'al final no deja el espacio colgando');
+        t.eq(campo.quitar(`mirá ${x}, ahí`, x), 'mirá, ahí', 'antes de una coma tampoco');
+        t.eq(campo.quitar(`${x} va arriba`, x), 'va arriba', 'al principio se lleva el de la derecha');
+        t.eq(campo.quitar(`${x} y ${x}`, x), 'y', 'todas las veces que esté');
+        t.eq(campo.quitar(`dos  espacios ${x}`, x), 'dos  espacios', 'y el resto del texto no se toca');
+        t.eq(campo.quitar('nada que ver', x), 'nada que ver');
+    });
+
+    t.test('lo que se suelta se nombra corto, y dos con el mismo nombre no se pisan', async () => {
+        // Al soltarlo, su referencia se escribe en el texto en el momento: si el
+        // motor desempatara recién al guardar, dos `captura.png` quedarían
+        // nombrados igual en la frase y los dos apuntarían al primero.
+        const adj = await import(path.join(__dirname, '..', 'src', 'js', 'adjuntos.js'));
+        t.eq(adj.nombreCorto('Captura de pantalla 2026-12-10 a la(s) 14.23.01.png'), 'captura.png');
+        t.eq(adj.nombreCorto('Screenshot 2026-12-10 at 14.23.01.PNG'), 'captura.png');
+        t.eq(adj.nombreCorto('Grabación de pantalla 2026-12-10 a la(s) 14.23.01.mov'), 'grabacion.mov');
+        t.eq(adj.nombreCorto('logo-blanco.svg'), 'logo-blanco.svg', 'un nombre elegido por alguien se queda');
+        t.eq(adj.nombreLibre(['cuadro', 'dibujo'], 'captura.png'), 'captura.png');
+        t.eq(adj.nombreLibre(['captura.png'], 'captura.png'), 'captura (2).png', 'como el Finder');
+        t.eq(adj.nombreLibre(['captura.png', 'captura (2).png'], 'captura.png'), 'captura (3).png');
+        t.eq(adj.nombreLibre(['cuadro'], 'cuadro'), 'cuadro (2)', 'y los nombres del cuadro y el dibujo están tomados');
+    });
+
+    t.test('la pastilla abrevia al medio y se queda con el principio y la extensión', () => {
+        // Cortar solo la cola dejaría dos versiones del mismo archivo con la
+        // misma pastilla y sin decir qué son.
+        const largo = 'logo-platzi-fondo-transparente-2026-final.png';
+        const corto = campo.abreviar(largo);
+        t.ok(corto.length <= 20, `entra: «${corto}»`);
+        t.ok(corto.startsWith('logo-platz'), 'con el principio, que lo distingue');
+        t.ok(corto.endsWith('final.png'), 'y el final con la extensión, que dice qué es');
+        t.eq(campo.abreviar('logo.png'), 'logo.png', 'lo que ya entra no se toca');
+        t.eq(campo.abreviar('cuadro'), 'cuadro');
+        t.ok(campo.abreviar('un-nombre-sin-extension-larguisimo').length <= 20);
+    });
+
+    t.test('la pastilla del texto dice cuál es en doce letras, no el nombre', () => {
+        // Con veinte letras ocupaba medio renglón de la columna angosta y
+        // empujaba la frase; el nombre entero vive en el `title` y en la ficha.
+        t.eq(campo.cortito('logo-platzi-fondo-transparente-2026-final.png'), 'logo-platzi…');
+        t.eq(campo.cortito('referencia-color-paleta-otono-version-final-aprobada.png'), 'referencia…',
+            'sin el guion colgando antes de los puntos');
+        t.eq(campo.cortito('captura.png'), 'captura', 'la extensión la dice la ficha');
+        t.eq(campo.cortito('dibujo'), 'dibujo');
+        t.ok(campo.cortito('x'.repeat(40)).length <= 12);
+    });
+
+    t.test('un @ pegado a una pastilla también abre el menú', () => {
+        // El campo pone un espacio de ancho cero al lado de cada pastilla para
+        // que el cursor pueda pararse ahí; para el menú es un espacio más.
+        t.ok(campo.disparo('\u200B@lo', 4), 'después del espacio de ancho cero');
+        t.ok(!campo.disparo('dani@lo', 7), 'y pegado a una letra sigue sin abrirse');
+    });
+
+    t.test('insertar y quitar son ida y vuelta', () => {
+        const x = '@[adjunto/x.png]';
+        for (const [texto, donde] of [['poné el logo', 12], ['poné el logo', 5], ['poné el logo', 0], ['', 0]]) {
+            t.eq(campo.quitar(campo.insertar(texto, donde, x).texto, x), texto, `vuelve igual: «${texto}» en ${donde}`);
+        }
+    });
+
     t.test('sin cursor recordado la mención va al FINAL, nunca al principio', () => {
         // El caso más común es leer una tarjeta vieja y tocarle la miniatura;
         // poner el token antes de la primera palabra parte la frase que estaba.

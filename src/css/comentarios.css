@@ -135,122 +135,243 @@
 
 /* ── Redactar un comentario ─────────────────────────────────── */
 
-/* Vive entre las tarjetas, con su mismo ancho, porque es lo que va a ser en un
-   segundo —o lo que era, si se está editando uno—. Lo separa de la lista el
-   recuadro entero y el fondo un punto más claro, no un filete de color. */
+/* La forma de un compositor de chat: arriba lo adjunto, en fichas; abajo el
+   campo, con sus botones adentro del mismo recuadro. Vive entre las tarjetas
+   porque es lo que va a ser en un segundo —o lo que era, si se está editando
+   uno—, y no lleva recuadro propio: el recuadro que se ve es el del campo, que
+   es donde se escribe. Así vacía es un renglón con un timecode encima, y no
+   una caja que anuncia todo lo que se le podría hacer.
+
+   El fondo es el del panel, que no se nota en la columna ni en la franja, y
+   está para las luces bajas: la caja se enciende sola por encima del telón
+   (ver `cine.css`), y sin fondo serían letras sueltas sobre negro. Por lo
+   mismo va posicionada: es lo que deja que su `z-index` cuente. */
 .redactor {
-    background: var(--surface-2);
-    border: 1px solid var(--accent-dim);
-    border-radius: 8px;
-    padding: 10px 11px;
+    position: relative;
+    background: var(--surface);
+    border-radius: 10px;
     margin-bottom: 9px;
 }
-.redactor-cabecera { display: flex; align-items: center; gap: 6px; margin-bottom: 7px; }
-.redactor-cuando { flex: 1; font-size: 11.5px; color: var(--text-dim); font-family: "SF Mono", ui-monospace, Menlo, monospace; }
-.redactor textarea { min-height: 62px; }
+.redactor-cabecera { display: flex; align-items: center; gap: 6px; min-height: 22px; margin-bottom: 3px; }
+.redactor-cuando { flex: 1; font-size: 11px; color: var(--text-mute); font-family: "SF Mono", ui-monospace, Menlo, monospace; }
+.redactor-cabecera .icono-chico { padding: 1px 5px; }
 
-.redactor-adjuntos { display: flex; flex-direction: column; gap: 5px; margin-top: 9px; }
-.adjunto {
+/* Las fichas: una fila que se parte en renglones si no entra. Cada una mide lo
+   que pide su nombre pero nunca más de media fila, así que en los 300 px de la
+   columna angosta entran de a dos —el nombre se corta con puntos— y en la
+   franja de abajo entran todas en un renglón. */
+.redactor-fichas { display: flex; flex-wrap: wrap; gap: 8px 10px; padding-top: 5px; margin-bottom: 6px; }
+.ficha {
     display: flex;
     align-items: center;
-    gap: 8px;
-    font-size: 11.5px;
-    cursor: pointer;
-    color: var(--text-dim);
-}
-.adjunto input { flex: none; }
-.adjunto-mini {
-    width: 52px;
-    height: 30px;
-    object-fit: cover;
-    border-radius: 3px;
-    border: 1px solid var(--border);
-    background: #000;
-    flex: none;
-}
-.adjunto-texto { display: flex; flex-direction: column; min-width: 0; }
-.adjunto-texto strong { font-weight: 500; color: var(--text); }
-.adjunto-pie { font-size: 10.5px; color: var(--text-mute); }
-/* Sin tilde no hay nada que adjuntar, y el renglón se apaga para decirlo. */
-.adjunto:has(input:not(:checked)) .adjunto-texto strong { color: var(--text-mute); }
-.adjunto:has(input:not(:checked)) .adjunto-mini { opacity: .35; }
-
-/* ── Los archivos colgados de un comentario ─────────────────── */
-
-/* El mismo renglón en los dos sitios donde aparece —el redactor y una tarjeta
-   ya guardada—, porque es la misma cosa en dos momentos. Lo que ocupa el ancho
-   no es la miniatura sino el SELECTOR DE USO: elegir mal entre mirar y usar es
-   el error caro de esta pantalla, así que el control que lo evita está siempre
-   a la vista y no detrás de un menú contextual. */
-
-.adj-caja { margin-top: 10px; border-top: 1px solid var(--border-soft); padding-top: 9px; }
-.adj-cabecera {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: .06em;
-    color: var(--text-mute);
-    margin-bottom: 7px;
-}
-.adj-nota { font-size: 11px; color: var(--text-mute); line-height: 1.5; }
-.adj-nota kbd {
-    font-family: "SF Mono", ui-monospace, Menlo, monospace;
-    font-size: 10.5px;
+    gap: 5px;
+    min-width: 0;
+    max-width: calc(50% - 5px);
+    padding: 3px;
     background: var(--surface-2);
     border: 1px solid var(--border);
-    border-radius: 3px;
-    padding: 0 3px;
+    border-radius: 8px;
 }
-
-.adj-lista { list-style: none; display: flex; flex-direction: column; gap: 5px; }
-.adj-lista:not(:empty) + .adj-nota { margin-top: 7px; }
-.adj {
-    display: flex;
-    align-items: flex-start;
-    gap: 8px;
-    background: var(--surface-2);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    padding: 5px 6px;
-}
-.adj-mini {
-    width: 38px;
-    height: 38px;
-    object-fit: cover;
-    border-radius: 3px;
-    border: 1px solid var(--border);
-    background: #000;
+.redactor-compacto .ficha { max-width: 220px; }
+/* La miniatura es el botón de nombrar, como el cuadrito de una tarjeta, y
+   lleva el mismo número en la misma esquina: es lo que se escribe con `@`. */
+.ficha-mini {
+    position: relative;
     flex: none;
-}
-/* Un icono con la extensión escrita y no un clip: «WAV» dice qué es el archivo,
-   un clip dice que es un archivo, que es lo único que ya se sabía. */
-.adj-icono {
-    width: 38px;
-    height: 38px;
-    flex: none;
+    width: 36px;
+    height: 26px;
+    padding: 0;
     display: flex;
     align-items: center;
     justify-content: center;
-    border-radius: 3px;
-    border: 1px solid var(--border);
-    background: var(--bg);
+    border: 1px solid transparent;
+    border-radius: 5px;
+    overflow: hidden;
+    background: #000;
     color: var(--text-mute);
+    cursor: pointer;
+}
+.ficha-mini img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ficha-mini svg { display: block; }
+.ficha-mini:hover { border-color: var(--accent); }
+/* Un archivo que no es imagen dice su extensión y no muestra un clip: «WAV»
+   dice qué es, un clip dice que es un archivo, que ya se sabía. */
+.ficha-ext {
     font-family: "SF Mono", ui-monospace, Menlo, monospace;
     font-size: 9px;
     letter-spacing: .04em;
 }
-.adj-cuerpo { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.adj-nombre {
+.ficha-num {
+    position: absolute;
+    top: 1px;
+    left: 1px;
+    min-width: 14px;
+    height: 14px;
+    padding: 0 3px;
+    line-height: 14px;
+    text-align: center;
+    font-size: 10px;
+    font-weight: 600;
+    color: #fff;
+    background: rgba(0, 0, 0, .74);
+    border-radius: 3px;
+    pointer-events: none;
+}
+.ficha-cuerpo { flex: 0 1 auto; display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.ficha-nombre {
+    max-width: 130px;
     font-size: 11.5px;
     color: var(--text);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-.adj-uso { font-size: 11px; padding: 1px 4px; width: 100%; }
-.adj-ayuda { font-size: 10.5px; color: var(--text-mute); line-height: 1.4; }
+.ficha-pie { font-size: 10.5px; color: var(--text-mute); white-space: nowrap; }
+/* El uso, subrayado de puntos como un texto que se puede tocar: es un botón,
+   pero vestido de botón no entra en la ficha. */
+.ficha-uso {
+    align-self: flex-start;
+    font: inherit;
+    font-size: 10.5px;
+    color: var(--text-mute);
+    background: none;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+    text-decoration: underline dotted;
+    text-underline-offset: 2px;
+}
+.ficha-uso:hover { color: var(--text); }
+.ficha-uso.es-insumo { color: var(--accent); }
+/* La ✕ colgada de la esquina, como en los adjuntos de un chat, y no en fila:
+   en la columna angosta los 20 px que ocupaba eran la mitad del nombre. */
+.ficha { position: relative; padding-right: 8px; }
+.ficha-quitar {
+    position: absolute;
+    top: -6px;
+    right: -6px;
+    width: 17px;
+    height: 17px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 50%;
+    background: var(--surface-3);
+    color: var(--text-dim);
+    font-size: 9px;
+    line-height: 15px;
+    cursor: pointer;
+}
+.ficha-quitar:hover { background: var(--err); border-color: var(--err); color: #fff; }
+
+/* El campo. Crece con lo que se escribe y no es una caja fija de tres
+   renglones: vacío mide uno, y un comentario largo empuja hasta un tope a
+   partir del cual aparece la barra. */
+.redactor-campo {
+    display: flex;
+    flex-direction: column;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    transition: border-color .12s, background-color .12s;
+}
+.redactor-campo:focus-within { border-color: var(--accent-dim); }
+.redactor-texto {
+    min-height: calc(1.55em + 9px);
+    max-height: 40vh;
+    overflow-y: auto;
+    padding: 7px 10px 2px;
+    line-height: 1.55;
+    color: var(--text);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    outline: none;
+    cursor: text;
+}
+/* El texto de ayuda de un editable no existe: se pinta cuando está vacío. */
+.redactor-texto:empty::before {
+    content: attr(data-placeholder);
+    color: var(--text-mute);
+    pointer-events: none;
+}
+
+/* La referencia a un archivo adjunto, adentro del texto: una pastilla y no
+   texto común. La pastilla es cómo se ve; lo que se guarda sigue siendo el
+   token `@[adjunto/…]`, que es lo que lee Claude.
+
+   Violeta, y no el azul de las menciones del curso: son dos cosas distintas
+   —una nombra una referencia que vale para todas las clases, la otra señala
+   un archivo que viaja con ESTE comentario— y si se vieran igual, en una frase
+   con las dos no se sabría cuál es cuál. El violeta es el único tono libre de
+   la paleta: el azul es el acento y las menciones, el verde es «hecho», el
+   ámbar es «por hacer» y el rojo es error, y una pastilla de cualquiera de
+   esos se leería como un estado. Con el fondo gris neutro pierde el croma
+   como toda la interfaz y se distingue por el borde punteado. */
+.redactor-texto { --pastilla: #b9a0ff; --pastilla-rgb: 185, 160, 255; }
+:root[data-fondo="gris"] .redactor-texto { --pastilla: #d6d6d6; --pastilla-rgb: 214, 214, 214; }
+/* Va EN LÍNEA, como una palabra más, y no como caja (`inline-block`). Una caja
+   indivisible que no entra en lo que queda del renglón salta entera al de
+   abajo y deja un hueco atrás, y su borde y su `line-height` propios volvían
+   más alto cada renglón que tenía una: el párrafo quedaba desparejo y cortado
+   antes de tiempo, en la columna y en la franja. En línea, el borde y el
+   relleno de arriba y de abajo se dibujan pero no cuentan para el alto del
+   renglón, y con `line-height: 1` tampoco el texto.
+
+   No se parte entre renglones (`nowrap`), aunque se podía con
+   `box-decoration-break: clone`: una pastilla en dos pedazos se lee como dos
+   referencias, y no hace falta. Con la etiqueta de doce letras como mucho
+   (`menciones-campo.cortito`) mide lo que una palabra larga, y salta de
+   renglón como salta una palabra larga, sin dejar más hueco que ella. */
+.pastilla-adjunto {
+    margin: 0 1px;
+    padding: 1px 5px;
+    line-height: 1;
+    font-size: 12px;
+    color: var(--pastilla);
+    background: rgba(var(--pastilla-rgb), .14);
+    border: 1px solid rgba(var(--pastilla-rgb), .35);
+    border-radius: 4px;
+    white-space: nowrap;
+    cursor: default;
+}
+:root[data-fondo="gris"] .pastilla-adjunto { border-style: dashed; }
+.pastilla-adjunto.is-apuntado { background: rgba(var(--pastilla-rgb), .3); }
+.pastilla-adjunto.is-colgada {
+    color: var(--warn);
+    background: rgba(245, 181, 68, .14);
+    border-color: rgba(245, 181, 68, .35);
+}
+.redactor-acciones { display: flex; align-items: center; gap: 2px; padding: 2px 4px 4px; }
+.redactor-acciones .icono { width: 28px; height: 28px; padding: 0; display: flex; align-items: center; justify-content: center; }
+.redactor-acciones .icono svg { display: block; }
+/* La cámara hundida mientras el cuadro va: el mismo estado que dice su ficha,
+   en el botón que lo cambia. */
+#redactor-camara[aria-pressed="true"] { color: var(--accent); background: rgba(var(--accent-rgb), .14); }
+.redactor-enviar {
+    flex: none;
+    margin-left: auto;
+    width: 28px;
+    height: 28px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: 50%;
+    background: var(--accent);
+    color: #06111f;
+    cursor: pointer;
+}
+.redactor-enviar:hover { background: var(--accent-hover); }
+.redactor-enviar svg { display: block; }
+.redactor > .campo-aviso { display: block; margin-top: 4px; }
+.redactor > .campo-aviso:empty { display: none; }
+
+/* Soltando encima se ilumina el campo y no se marca el redactor entero: el
+   gesto que se enseña es «soltalo sobre el texto». */
+.redactor.is-soltando { outline: none; }
+.redactor.is-soltando .redactor-campo {
+    border-color: var(--accent);
+    background: rgba(var(--accent-rgb), .1);
+}
 
 /* Mientras hay un archivo encima, la zona que lo va a recibir se marca entera.
    Sin esto no se sabe si el archivo va a caer en la tarjeta de c03 o en el
@@ -259,14 +380,12 @@
 
 .comentario-pie { display: flex; justify-content: flex-end; margin-top: 6px; }
 
-.redactor-pie { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
-.redactor-ayuda { flex: 1; font-size: 10.5px; color: var(--text-mute); }
-
 /* ── El redactor compacto, encima de la línea de tiempo ─────── */
 
-/* Con el panel de la derecha plegado (⌘E) el redactor se muda a una franja
-   sobre la línea de tiempo. No es otro redactor: es ESTE nodo, movido de padre
-   por `paneles.js`, y todo lo de acá abajo es CSS que lo acuesta.
+/* Con el panel de la derecha plegado (⌘E) o a pantalla completa, el redactor
+   se muda a una franja sobre la línea de tiempo. No es otro redactor: es ESTE
+   nodo, movido de padre por `paneles.js`, y todo lo de acá abajo es CSS que lo
+   acuesta.
 
    Sigue sin tapar el video —que es la regla que explica la cabecera de
    `redactor.js`— porque le roba alto a la imagen en vez de ponerse encima: se
@@ -275,55 +394,37 @@
 
 .redactor-compacto {
     padding-bottom: 4px;
-    /* Tope de alto, porque adentro hay una lista de archivos que crece: sin
-       esto, cinco adjuntos le comen al video la mitad de la pantalla justo en
-       el modo que existe para verla grande. */
+    /* Tope de alto, porque las fichas y el texto crecen: sin esto, un
+       comentario largo le come al video la mitad de la pantalla justo en el
+       modo que existe para verla grande. */
     max-height: 34vh;
     overflow-y: auto;
 }
 
-/* En los 376 px del panel el redactor se lee de arriba abajo; acá tiene el
-   ancho entero del visor y el alto es lo caro, así que la pila se abre en tres
-   columnas: lo que se escribe, lo que se saca del video y lo que se adjunta.
-   Los botones cruzan abajo.
-
-   Tres y no dos porque dos dan 210 px de franja y tres dan 130: los 80 de
-   diferencia son los que este modo existe para devolverle a la imagen.
+/* Acá sobra ancho y el alto es lo caro, así que lo mismo se acuesta: el campo
+   pone sus botones a la derecha del texto, en el mismo renglón, y el timecode
+   con su ✕ sube al renglón de las fichas, contra el borde de la derecha. Vacía
+   son dos renglones finos: el timecode y el campo.
 
    Las posiciones se asignan una por una, con el orden del DOM intacto: lo que
    cambia es dónde cae cada pieza, no el HTML — el mismo nodo tiene que poder
    volver al panel sin que nadie reordene nada. */
 .redactor-compacto .redactor {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto minmax(220px, 300px);
-    column-gap: 16px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 12px;
     margin-bottom: 0;
 }
-.redactor-compacto .redactor-cabecera { grid-area: 1 / 1; margin-bottom: 4px; }
-.redactor-compacto .redactor textarea { grid-area: 2 / 1; min-height: 44px; }
-.redactor-compacto .campo-barra { grid-area: 3 / 1; margin-top: 4px; }
-.redactor-compacto .redactor-adjuntos { grid-area: 1 / 2 / 3 / 3; margin-top: 0; }
-.redactor-compacto .adj-caja { grid-area: 1 / 3 / 3 / 4; margin-top: 0; border-top: 0; padding-top: 0; }
-.redactor-compacto .redactor-pie { grid-area: 3 / 2 / 4 / 4; margin-top: 4px; justify-content: flex-end; }
-/* La ✕ pegada al timecode y no al final del renglón: en el panel el renglón
-   mide 350 px y la esquina queda a la vista, acá mediría 700 y el botón de
-   cerrar terminaría en el medio de la pantalla, lejos de lo que cierra. */
+.redactor-compacto .redactor-fichas { grid-area: 1 / 1; }
+.redactor-compacto .redactor-cabecera { grid-area: 1 / 2; align-self: start; }
+/* La ✕ pegada al timecode y no al final del renglón: acá el renglón mide 700
+   px y el botón de cerrar terminaría en el medio de la pantalla, lejos de lo
+   que cierra. */
 .redactor-compacto .redactor-cuando { flex: none; }
-
-/* Lo único que se esconde acá es TEXTO DE AYUDA, nunca un control: las dos
-   notas de la caja de archivos, el renglón del «↵ para guardarlo» —que se
-   mudó al `title` del botón— y el «Cancelar», que es el mismo gesto que la ✕ de
-   la cabecera, a dos centímetros.
-
-   Siguen estando, y en el mismo sitio: dictar, «Mejorar redacción», «Texto
-   original», la miniatura del cuadro con su timecode, las dos casillas,
-   «Elegir…», la tira numerada y «Comentar». Soltar y pegar archivos también,
-   porque los escuchadores están colgados del nodo que se mudó. «Más compacto»
-   no puede querer decir «te faltan la mitad de las funciones y nadie te
-   avisó». */
-.redactor-compacto .adj-nota,
-.redactor-compacto .redactor-ayuda,
-.redactor-compacto #redactor-cancelar { display: none; }
+.redactor-compacto .redactor-campo { grid-area: 2 / 1 / 3 / 3; flex-direction: row; align-items: flex-end; }
+.redactor-compacto .redactor-texto { flex: 1; min-width: 0; max-height: 20vh; padding: 7px 10px; }
+.redactor-compacto .redactor-acciones { padding: 4px 6px 4px 0; }
+.redactor-compacto .redactor > .campo-aviso { grid-area: 3 / 1 / 4 / 3; }
 
 /* ── Las tarjetas de comentario ─────────────────────────────── */
 
@@ -449,7 +550,7 @@
     font-size: 10px;
     letter-spacing: .04em;
 }
-.cuadrito-num, .adj-num {
+.cuadrito-num {
     position: absolute;
     top: 2px;
     left: 2px;
@@ -466,7 +567,6 @@
     /* El clic es de la miniatura entera: el badge no puede comerse una esquina. */
     pointer-events: none;
 }
-.adj-mini-caja { position: relative; flex: none; display: block; }
 
 /* La mención adentro del texto. Es un chip atómico —`contenteditable=false`—
    así que el cursor no entra y Backspace se lo lleva entero; sin eso, editar
@@ -487,8 +587,6 @@
     color: var(--warn);
     background: rgba(245, 181, 68, .14);
 }
-
-.adj-nota-numeros { margin-top: 6px; }
 
 /* ── El menú del `@` ────────────────────────────────────────── */
 

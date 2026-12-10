@@ -99,6 +99,11 @@ contextBridge.exposeInMainWorld('rv', {
     audioAntes: ruta => ipcRenderer.invoke('audio-antes', ruta),
     audioVolver: ruta => ipcRenderer.invoke('audio-volver', ruta),
     alReemplazarAudio: escuchar('audio-reemplazado'),
+    // Mandar clases a la papelera del Mac. La ventana manda qué renglones y
+    // con qué alcance, nunca rutas: lo que se tira lo arma el main con la
+    // carpeta que él escaneó. `firma` es lo que se confirmó en el diálogo.
+    borrarPlan: (ids, alcance) => ipcRenderer.invoke('borrar-plan', { ids, alcance }),
+    borrarEjecutar: (ids, alcance, firma) => ipcRenderer.invoke('borrar-ejecutar', { ids, alcance, firma }),
     abrirEdicion: ruta => ipcRenderer.invoke('abrir-edicion', ruta),
     exportarFeedback: clase => ipcRenderer.invoke('exportar-feedback', { clase }),
 

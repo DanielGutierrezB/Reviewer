@@ -4,7 +4,7 @@
 
 /* ── Oscurecer alrededor ─────────────────────────────────────────────
 
-   Un solo nodo negro encima de todo, y el escenario levantado por arriba de
+   Un solo nodo negro encima de todo, y el cuadro levantado por arriba de
    él. El porqué de hacerlo así —y no bajándole la opacidad a cada columna—
    está en `foco.js`: con opacidades sueltas, el fondo de la app se queda
    claro entre medio y lo que se ve es una interfaz desvaída, no una sala a
@@ -26,25 +26,41 @@
 body[data-foco="1"] .foco-telon { opacity: .76; }
 body[data-foco="2"] .foco-telon { opacity: 1; }
 
-/* El agujero del telón. `.escenario` ya es `position: relative`, y ninguno de
-   sus padres crea contexto de apilado —`.vista-revision` es `relative` con
-   `z-index: auto`, que no lo crea— así que este número se compara contra el
-   del telón y no contra el de la columna. */
-body[data-foco="1"] .escenario,
-body[data-foco="2"] .escenario { z-index: 31; }
+/* Lo que queda encendido. Es la lista entera, y está acá sola para que se lea
+   de un vistazo qué atraviesa el telón:
 
-body[data-foco="2"] .escenario { box-shadow: 0 0 80px 20px rgba(0, 0, 0, .9); }
+   - el cuadro, y solo el cuadro: `.lienzo`, que mide exactamente lo que mide
+     la imagen. El fondo del escenario alrededor —negro, rojo o gris neutro—
+     se apaga con todo lo demás. El rojo y el gris son herramientas para mirar
+     CON luz, buscando bordes negros o juzgando el color; bajar las luces es
+     querer el cuadro solo, como la foto en Lightroom. Cuando se encendía el
+     escenario entero, con el rojo o el gris quedaba una superficie enorme
+     iluminada al lado de la imagen y apagar no cambiaba nada que se viera;
+   - la forma de onda, cuando está prendida: es parte de lo que se mira, no del
+     decorado, y con la sala a oscuras es justo cuando se escucha fino;
+   - la caja del comentario, mientras está abierta. Sin ella, `M` dejaba el
+     marcador y abría el redactor debajo del telón: se escribía a ciegas.
 
-/* Con el fondo negro y las luces del todo apagadas, el escenario se funde con
-   el telón. El «negro» del visor es `#0a0c10` y no `#000` —un azul casi negro
-   que le sienta mejor a la interfaz encendida—, y contra el telón se recorta
-   como un rectángulo perfectamente visible alrededor del cuadro, que es
-   justamente lo que se vino a sacar del medio.
+   Acercada la imagen, el lienzo sigue siendo el mismo y lo que se transforma
+   son sus capas, que se salen de su caja y ocupan el escenario entero: se
+   encienden con él —son sus hijas— y las recorta el `overflow: hidden` del
+   escenario, igual que con las luces prendidas.
 
-   El rojo y el gris no se tocan: esos dos están elegidos para ver algo
-   —bordes negros, color— y apagarlos sería apagar la herramienta que se está
-   usando en el momento de usarla. */
-html[data-fondo="negro"] body[data-foco="2"] .escenario { background: #000; }
+   El redactor se enciende SOLO, sin su columna, porque `z-index` sube a cada
+   uno contra el telón y no a sus padres: el panel se queda apagado con las
+   tarjetas de los demás comentarios y lo único que se ve es la caja que se
+   está escribiendo, en la columna o en la franja de abajo. Las luces no se
+   prenden solas al abrirlo: comentar con la sala a oscuras es el caso, porque
+   es cuando se está mirando fino.
+
+   Para que esto funcione cada uno tiene que estar posicionado —lo están, en su
+   hoja— y ningún padre puede crear un contexto de apilado, o el número se
+   compararía adentro de ese padre y no contra el telón. Hoy no lo crea ninguno
+   en la ventana normal (`.vista-revision`, `.escenario`, `.panel` y
+   `.controles` no tienen ni `z-index` ni opacidad ni filtros), y a pantalla
+   completa `.controles` se queda sin `z-index` y sin `backdrop-filter` por
+   esto mismo: ver más abajo. */
+body:is([data-foco="1"], [data-foco="2"]) :is(.lienzo, .onda, .redactor) { z-index: 31; }
 
 /* ── Pantalla completa ───────────────────────────────────────────────
 
@@ -81,66 +97,124 @@ body.es-cine .vista-revision.sin-panel #franja-panel { display: none; }
    encima. Sacarlo del flujo es lo que deja que aparezcan y desaparezcan sin
    mover la imagen ni un píxel: con las barras en flujo, cada vez que el
    transporte apareciera el video se achicaría para hacerle sitio, y el cuadro
-   que se está juzgando cambiaría de tamaño cada dos segundos. */
-body.es-cine .visor { position: relative; }
+   que se está juzgando cambiaría de tamaño cada dos segundos.
+
+   Lo único que sí le quita alto es la forma de onda, y es la pedida: prendida,
+   está siempre, a todo lo ancho y en su franja propia debajo del video, sin
+   taparlo. `--cine-onda` vale su alto solo cuando está a la vista —ni con ⌘B
+   ni sin audio— y de ese número cuelgan las tres cosas que se corren: el piso
+   del escenario, el de las barras y la onda misma. Sale del CSS y no de JS
+   para que prenderla o apagarla cambie el escenario UNA vez, en el mismo
+   cuadro, y el canvas de dibujo se remida una sola vez y no en una animación.
+
+   El padding de arriba y de abajo es el de los bordes sin imagen: lo calcula
+   `cine.acomodar` y vale cero cuando las barras no entran ahí. Sin `z-index`
+   propio, a diferencia de antes: el escenario va antes que las barras en el
+   HTML, así que ya queda debajo de ellas, y un número acá lo volvería un
+   contexto de apilado que dejaría al cuadro encerrado debajo del telón (ver
+   la regla de lo que queda encendido, arriba). */
+body.es-cine .visor {
+    position: relative;
+    flex-direction: row;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 8px;
+    padding: 0 28px calc(var(--cine-onda, 0px) + 12px);
+}
+body.es-cine .vista-revision:not(.sin-onda) .visor:has(> .onda:not([hidden])) { --cine-onda: 72px; }
 body.es-cine .escenario {
     position: absolute;
-    inset: 0;
-    padding: 0;
-    z-index: 0;
+    inset: 0 0 var(--cine-onda, 0px);
+    padding: var(--cine-arriba, 0px) 0 var(--cine-abajo, 0px);
+}
+body.es-cine .onda {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: var(--cine-onda, 72px);
+    border-top: 0;
 }
 
-/* Lo que queda en flujo son las barras. La cabecera arriba, y el `auto` de
-   abajo empuja a las otras tres contra el borde inferior sin tener que saber
-   cuántas hay a la vista: la forma de onda puede estar escondida con ⌘B y las
-   herramientas de dibujo aparecen y se van. */
-body.es-cine .visor-cabecera { margin-bottom: auto; }
+/* La cabecera arriba, fuera del flujo. Lo único que queda en flujo son la
+   paleta y el transporte, y van UNO AL LADO DEL OTRO, apoyados en el piso: el
+   visor pasa a fila. Apilados medían 130 px, y una pantalla 16:10 con un
+   render 16:9 deja 90 de borde; lado a lado, el alto es el del transporte
+   solo y entran. */
+body.es-cine .visor-cabecera {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 2;
+}
 
 body.es-cine .visor-cabecera,
-body.es-cine .onda,
 body.es-cine .herramientas,
 body.es-cine .controles {
-    position: relative;
-    z-index: 2;
     border: 0;
     opacity: 0;
     pointer-events: none;
     transition: opacity .2s ease;
 }
 
-/* Flotando, no pegadas: en un monitor de 27" una barra de transporte de 2500
-   px de ancho deja los botones a medio metro del cabezal. */
-body.es-cine .onda,
+/* Se ven IGUAL en el borde y encima de la imagen —el mismo velo, la misma
+   sombra—, que es lo que evita el salto entre los dos casos: en el borde el
+   velo cae sobre el fondo y no se nota; encima, despega la barra del cuadro.
+
+   `position: relative` las pinta por encima del escenario, que está
+   posicionado. Y NI `z-index` NI `backdrop-filter` en `.controles`: los dos
+   crean un contexto de apilado, y adentro de `.controles` vive la caja del
+   comentario, que con las luces bajas tiene que poder subir sola por encima
+   del telón (ver la regla de lo que queda encendido, arriba). Por eso el
+   velo de esa barra es más opaco que el de la paleta, en vez de desenfocado. */
 body.es-cine .herramientas,
 body.es-cine .controles {
-    align-self: center;
-    width: min(1180px, 100% - 56px);
-    background: color-mix(in srgb, #05070b 76%, transparent);
-    backdrop-filter: blur(16px);
+    position: relative;
+    border-radius: 12px;
     box-shadow: 0 18px 50px rgba(0, 0, 0, .5);
 }
-body.es-cine .herramientas { border-radius: 12px 12px 0 0; }
-body.es-cine .controles {
-    border-radius: 0 0 12px 12px;
-    margin-bottom: 18px;
-    padding: 8px 14px 10px;
+body.es-cine .herramientas {
+    flex: none;
+    background: color-mix(in srgb, #05070b 76%, transparent);
+    backdrop-filter: blur(16px);
+    padding: 6px 10px;
 }
-/* Sin la paleta en medio, el transporte cierra arriba también. */
-body.es-cine:not(.muestra-dibujo) .controles { border-radius: 12px; }
-body.es-cine .onda { border-radius: 12px 12px 0 0; }
+/* El transporte se lleva el resto, hasta 900 px: en un monitor de 27" una
+   barra de 2500 px deja los botones a medio metro del cabezal. */
+body.es-cine .controles {
+    flex: 0 1 900px;
+    min-width: 0;
+    background: color-mix(in srgb, #05070b 90%, transparent);
+    padding: 4px 14px 8px;
+}
+body.es-cine .linea { padding: 6px 0 8px; }
 
-/* La cabecera flotante: el título de la clase y las versiones, sobre un velo
-   que las despega de la imagen sin taparla. */
+/* De la fila de herramientas, a pantalla completa queda la paleta de dibujo y
+   nada más. Lo que se saca tiene todo su tecla y casi todo otro camino:
+
+   - el botón de la onda: es ⌘B, y la onda prendida ya se ve abajo;
+   - deshacer y rehacer: ⌘Z y ⇧⌘Z;
+   - entrada, salida y quitar el tramo: I, O y ⌥X, y arrastrar sobre la onda;
+   - «Comentar»: M o C, y el primer trazo abre la caja solo.
+
+   La paleta se queda porque no tiene teclas: el color y la forma se eligen con
+   el mouse. Sin video la pizarra no se prende y la fila entera se va: una
+   barra vacía con su velo sería un rectángulo flotando sobre nada. */
+body.es-cine .herramientas > :not(.grupo-dibujo) { display: none; }
+body.es-cine .herramientas:has(> .grupo-dibujo[hidden]) { display: none; }
+
+/* La cabecera: el título de la clase y las versiones, sobre un velo que las
+   despega de la imagen sin taparla. */
 body.es-cine .visor-cabecera {
     background: linear-gradient(to bottom, rgba(5, 7, 11, .78), transparent);
     padding-top: 14px;
     padding-bottom: 26px;
 }
 
-/* Quién se ve y cuándo. Los tres grupos y sus tres motivos están explicados en
-   `cine.js`; acá solo se obedece. */
+/* Quién se ve y cuándo. Los motivos están explicados en `cine.js`; acá solo
+   se obedece. */
 body.es-cine.muestra-barra .visor-cabecera,
-body.es-cine.muestra-barra .onda,
 body.es-cine.muestra-barra .controles {
     opacity: 1;
     pointer-events: auto;
@@ -149,8 +223,8 @@ body.es-cine.muestra-dibujo .herramientas {
     opacity: 1;
     pointer-events: auto;
 }
-/* El cursor se va con los controles, y vuelve en cuanto hay un lápiz tomado:
-   dibujar sin ver el cursor es dibujar a ciegas. */
+/* El cursor se va con los controles, y vuelve en cuanto hay trazos en la
+   pizarra: seguir un dibujo sin ver el cursor es dibujar a ciegas. */
 body.es-cine.sin-cursor,
 body.es-cine.sin-cursor .escenario,
 body.es-cine.sin-cursor video { cursor: none; }
@@ -163,16 +237,15 @@ body.es-cine .zoom-pastilla { top: 104px; }
    cuando aparece, que es cuando más hace falta leerlo. */
 body.es-cine .antes-cartel { top: 104px; }
 
-/* El redactor compacto, a pantalla completa, flota con las demás: `paneles.js`
-   lo manda a `#redactor-compacto` porque la columna de comentarios no está. */
-body.es-cine .redactor-compacto {
-    align-self: center;
-    width: min(1180px, 100% - 56px);
-    z-index: 2;
-    background: color-mix(in srgb, #05070b 82%, transparent);
-    backdrop-filter: blur(16px);
-    border-radius: 12px 12px 0 0;
-}
+/* La caja del comentario, a pantalla completa, va adentro de la barra del
+   transporte: `paneles.js` la manda a `#redactor-compacto` porque la columna
+   de comentarios no está. No se reserva su alto en el borde —crece con cada
+   renglón, y la imagen se movería con él—, así que cuando el borde no alcanza
+   flota encima del pie del cuadro, como todo lo demás. */
+body.es-cine .redactor-compacto { padding: 2px 0 8px; }
+/* Sin el fondo del panel: acá el fondo es el velo oscuro de la barra, y un
+   rectángulo gris encima se vería como otra caja. */
+body.es-cine .redactor { background: transparent; }
 
 /* ── El campo de Ajustes que graba una tecla ─────────────────────── */
 

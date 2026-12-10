@@ -6,7 +6,8 @@
  * la carpeta escaneada y medida— y un estado compartido necesita un dueño. Lo
  * que está acá es exactamente lo que lo toca: elegirla y escanearla, la lista
  * de recientes, dejar un video listo para reproducir, el comentario general
- * del curso y las referencias que lo acompañan.
+ * del curso y las referencias que lo acompañan, y mandar clases a la papelera
+ * —que cambia `abierta` tanto como escanearla—.
  *
  * Los comentarios de una versión NO están acá aunque también necesiten saber
  * en qué carpeta estamos: lo que necesitan es `contextoDe`, que se exporta, y
@@ -14,11 +15,12 @@
  * y es la que mantiene a `main/comentarios.js` sin estado propio.
  */
 
-const { dialog, ipcMain } = require('electron');
+const { dialog, ipcMain, shell } = require('electron');
 const fs = require('fs');
 const path = require('path');
 
 const ajustesLib = require('../engine/ajustes');
+const borrado = require('../engine/borrado');
 const edicionLib = require('../engine/edicion');
 const entregaLib = require('../engine/entrega');
 const exportarLib = require('../engine/exportar');
@@ -54,7 +56,10 @@ let puente = {
     olvidarPermitidas: () => {},
     // Quién más quiere enterarse de que se abrió una carpeta. Hoy es el worker
     // de render, que busca ahí el taller de Claude.
-    alAbrirCarpeta: () => {}
+    alAbrirCarpeta: () => {},
+    // Si Audio Pro está trabajando sobre un render, por su nombre de archivo.
+    // Lo sabe `main/audio.js`, que es el dueño del lote.
+    audioOcupado: () => false
 };
 
 /** Una versión de la carpeta abierta, con su clase, o `null`. */
@@ -435,6 +440,82 @@ function registrar(dependencias) {
             message: 'Imágenes, PDF o notas que Claude tenga que mirar'
         });
         return r.canceled ? [] : r.filePaths;
+    });
+
+    // ─── Mandar clases a la papelera ──────────────────────────────────
+    //
+    // Dos canales y no uno: entre preguntar y tirar, la ventana tiene que
+    // soltar el video si lo que se va es lo que está reproduciendo, y eso solo
+    // se puede hacer después del sí. Lo que se confirmó viaja como firma, y si
+    // el disco cambió en el medio no se tira nada.
+
+    const planDe = ({ ids, alcance } = {}) => borrado.plan(abierta.raiz, abierta.clases, {
+        ids,
+        alcance,
+        ocupada: archivo => puente.audioOcupado(archivo)
+    });
+
+    ipcMain.handle('borrar-plan', (e, pedido) => {
+        if (!abierta) return { ok: false, error: 'No hay ninguna carpeta abierta.' };
+        const p = planDe(pedido);
+        if (p.problemas.length) return { ok: false, error: p.problemas.join(' ') };
+        return {
+            ok: true,
+            texto: borrado.texto(p),
+            firma: borrado.firma(p),
+            versiones: p.clases.flatMap(c => c.versiones.map(v => v.ruta))
+        };
+    });
+
+    ipcMain.handle('borrar-ejecutar', async (e, { firma, ...pedido } = {}) => {
+        if (!abierta) return { ok: false, error: 'No hay ninguna carpeta abierta.' };
+        const p = planDe(pedido);
+        if (p.problemas.length) return { ok: false, error: p.problemas.join(' ') };
+        if (borrado.firma(p) !== firma) {
+            return { ok: false, error: 'La carpeta cambió mientras confirmabas: no se tiró nada. Volvé a intentarlo y mirá la lista de nuevo.' };
+        }
+
+        // Las copias de la caché llevan en la clave el tamaño y la fecha del
+        // render, así que se calculan antes de que el render se vaya. Se
+        // borran de verdad y no van a la papelera: son de la app, se rehacen
+        // solas, y en la papelera del editor solo ocuparían gigas sin
+        // devolverle nada.
+        const caches = new Map();
+        for (const c of p.clases) {
+            for (const v of c.versiones) {
+                if (!v.edicion) caches.set(v.ruta, [proxy.rutaDeProxy(v.ruta), proxy.rutaDeAntes(v.ruta), onda.rutaDeCache(v.ruta)].filter(Boolean));
+            }
+        }
+
+        const r = await borrado.ejecutar(p, ruta => shell.trashItem(ruta));
+        const idas = new Set(r.versionesIdas);
+        for (const ruta of idas) {
+            for (const f of caches.get(ruta) || []) {
+                try { fs.rmSync(f, { force: true }); } catch (err) { /* ya no estaba */ }
+            }
+        }
+        // La carpeta abierta deja de nombrar lo que se fue en el acto, sin
+        // esperar a que la ventana recargue: el vigía la compara contra el
+        // disco y, si no, avisaría de «renders que ya no están» que se fueron
+        // a propósito.
+        if (idas.size) {
+            for (const c of abierta.clases) {
+                c.versiones = c.versiones.filter(v => !idas.has(v.ruta));
+                c.ultima = c.versiones[c.versiones.length - 1];
+            }
+            abierta.clases = abierta.clases.filter(c => c.versiones.length);
+        }
+
+        puente.anotar('clases.borra', {
+            alcance: p.alcance,
+            clases: p.clases.length,
+            versiones: idas.size,
+            piezas: r.tiradas.length,
+            comentarios: p.comentarios,
+            ok: r.ok,
+            error: r.fallo ? r.fallo.error : undefined
+        });
+        return { ok: r.ok, mensaje: borrado.resumen(r) };
     });
 }
 

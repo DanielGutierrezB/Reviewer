@@ -50,6 +50,39 @@ cualquier otro cambio, y la próxima exportación lo lleva.
 Para instalarlo como skill de Claude va en `~/.claude/skills/reviewer/SKILL.md`;
 para pasárselo en un chat, alcanza con dejarlo al lado del curso y nombrarlo.
 
+### Elegir varias clases y el clic derecho
+
+La lista elige como el Finder: el clic simple elige una y la abre, como
+siempre; **⌘ clic** suma o saca una, y **⇧ clic** toma el rango desde la última
+tocada, los dos sin cambiar lo que está en el visor. `Esc` suelta la
+selección.
+
+Son dos estados y se ven por dos canales: la clase **abierta** en el visor es
+la de siempre, fondo gris con marco; las **elegidas** llevan relleno azul y una
+barra de acento a la izquierda. Una que es las dos cosas tiene el relleno y el
+marco, que ahí pasa a azul. Elegida solo la abierta no se pinta distinto: es
+lo de siempre después de un clic.
+
+El **clic derecho** actúa sobre toda la selección si se hizo sobre una
+elegida, y si no, esa pasa a ser la única elegida. Cada opción dice sobre
+cuántas actúa, y la que no aplica queda gris con el motivo al pasar el mouse:
+volver al audio original, procesar el audio, mostrar en Finder, copiar la
+ruta, y borrar.
+
+**Borrar tiene dos opciones porque un renglón son varias versiones**: «Borrar
+solo la v4» deshace la última entrega y la clase sigue con la anterior;
+«Borrar la clase y sus 4 versiones» la saca del curso, también lo de
+`Pre versions/`. Todo va a la **papelera del Mac** y se recupera desde el
+Finder. Con el render se van su carpeta —comentarios, cuadros, dibujos,
+adjuntos— y su trabajo de Audio Pro, y el diálogo lo dice por nombre, con
+cuántos archivos, cuánto pesan y cuántos comentarios. No se borra lo que
+Audio Pro está procesando ni la versión donde hay un comentario a medio
+escribir.
+
+Mientras está abierto el modo de Audio Pro, ⌘ y ⇧ no eligen: las casillas
+—«procesar estas»— son la única selección en pantalla, y el clic derecho
+actúa sobre el renglón tocado.
+
 ### Teclas
 
 | | |
@@ -146,19 +179,17 @@ franja **encima de la línea de tiempo**, para comentar rápido sin perder la
 imagen en grande. Con la columna abierta todo sigue como siempre, en el panel.
 
 **No es un segundo redactor: es el mismo.** El nodo se muda de padre y lo
-acuesta el CSS, así que lo escrito, las casillas, los archivos pegados y la
-miniatura del cuadro viajan con él. Plegar el panel a mitad de una frase no
-pierde la frase ni el cursor. Dos redactores capaces de tener texto distinto
-para el mismo comentario sería el peor resultado posible: el que pierde la
-carrera se guardaría sin que nadie haya escrito eso.
+acuesta el CSS, así que lo escrito, las fichas de lo adjunto y el cuadro
+capturado viajan con él. Plegar el panel a mitad de una frase no pierde la
+frase ni el cursor. Dos redactores capaces de tener texto distinto para el
+mismo comentario sería el peor resultado posible: el que pierde la carrera se
+guardaría sin que nadie haya escrito eso.
 
-Lo único que el modo compacto esconde es **texto de ayuda** —las dos notas de la
-caja de archivos, el renglón del `⌘↵` y el botón «Cancelar», que es el mismo
-gesto que la ✕ de la cabecera a dos centímetros—. Siguen estando el dictado,
-«Mejorar redacción», «Texto original», la miniatura del cuadro con su timecode,
-las dos casillas, «Elegir…», la tira numerada, soltar y pegar archivos, y
-«Comentar». Más compacto no puede querer decir «te faltan la mitad de las
-funciones y nadie te avisó».
+La caja tiene la forma de un compositor de chat, en los dos sitios: arriba las
+fichas de lo que va adjunto, abajo el campo —que crece con el texto— con la
+cámara, dictar, mejorar la redacción y mandar adentro del mismo recuadro. En la
+franja se acuesta: los botones van a la derecha del texto y el timecode sube
+al renglón de las fichas. Nada se esconde en un sitio y se ve en el otro.
 
 ### Tableta y Sidecar
 
@@ -344,18 +375,37 @@ a promediar.
 ### Adjuntarle archivos a un comentario
 
 Un comentario puede llevar archivos colgados: una captura de otra pieza, el logo
-que va en el video, la pista de música, el texto corregido. Se agregan de tres
-maneras, y las tres hacen lo mismo:
+que va en el video, la pista de música, el texto corregido. Se agregan de dos
+maneras, y las dos hacen lo mismo:
 
-- **⌘V** adentro del campo de texto pega una imagen del portapapeles. La
-  miniatura aparece al instante. Un ⌘V con texto adentro sigue pegando el texto.
-- **Arrastrar** archivos sobre el redactor, sobre una tarjeta ya guardada o
-  sobre el panel. Si se sueltan en el panel con el redactor cerrado, se abre uno
-  en el cabezal.
-- El botón **Elegir…**, que abre el diálogo del sistema.
+- **Soltarlos sobre el texto** del comentario: el campo se ilumina mientras
+  están encima. También sobre una tarjeta ya guardada o sobre el panel; si se
+  sueltan en el panel con el redactor cerrado, se abre uno en el cabezal.
+- **⌘V** adentro del campo pega una imagen del portapapeles. Un ⌘V con texto
+  adentro sigue pegando el texto.
 
-Vale cualquier tipo de archivo. De los que no son imagen se muestra un icono con
-la extensión y el nombre, en vez de una miniatura rota.
+Al entrar, cada archivo deja dos cosas: su **ficha** arriba del campo, con la
+miniatura, su número y una ✕, y su **referencia** en el texto, donde estaba el
+cursor. La referencia se ve como una pastilla violeta con el nombre abreviado
+al medio —`logo-platz…final.png`—, como las de Cursor: el violeta la separa del
+azul de las menciones del curso, y abreviada no se come el renglón. Por dentro
+sigue siendo el mismo `@[adjunto/…]` que deja el menú del `@`, que es lo que se
+guarda y lo que lee Claude. Backspace la borra entera y el cursor se para a
+los dos costados. Las capturas de pantalla de macOS y las imágenes pegadas se
+nombran `captura.png` e `imagen.png` en vez de con la fecha. Sacar la ficha se
+lleva su referencia del texto; borrar la referencia deja el archivo adjunto,
+porque el dictado y «Mejorar la redacción» reescriben el texto entero y no
+pueden llevarse un archivo de rebote.
+
+El campo es un editable y no un `<textarea>`, pero contesta como uno —valor,
+cursor, selección— en el texto con tokens (`src/js/campo-pastillas.js`), así
+que el dictado y el refinador no se enteraron del cambio.
+
+El cuadro se captura con el **botón de la cámara**, y solo cuando hay un dibujo
+encima: dibujar adjunta el cuadro sin pedirlo, y su ficha aparece arriba.
+
+Vale cualquier tipo de archivo. De los que no son imagen la ficha muestra la
+extensión, en vez de una miniatura rota.
 
 #### Para mirar o para usar
 
@@ -374,7 +424,8 @@ dice, se arregla en una vuelta—. Tratar una referencia como insumo da un rende
 con el logo de otro adentro, y eso no se ve mirándolo: se ve cuando ya salió.
 
 Los dos rótulos se escriben una sola vez, en `engine/adjuntos.js`, y de ahí
-salen tanto el selector que ve el editor como la frase que va al `feedback.md`.
+salen tanto el botón de la ficha que toca el editor como la frase que va al
+`feedback.md`.
 Dos copias de ese texto es cómo se consigue que el editor elija una cosa y
 Claude lea otra.
 
@@ -499,11 +550,13 @@ pantalla completa. El antes se arma la primera vez que se pide —un remux de
 segundos, sin recodificar— y queda en la caché, de modo que «Vaciar los videos
 preparados» se lo lleva con los proxies.
 
-**Volver al audio original** deshace el proceso de la clase abierta. Está en
-el menú «···» del modo de Audio Pro, con confirmación, y no al lado del botón
-de antes y después: ese se aprieta muchas veces seguidas, y un clic corrido
+**Volver al audio original** deshace el proceso, y se pide con el clic
+derecho sobre la clase en la lista —sobre una o sobre varias elegidas, con una
+sola confirmación que las nombra a todas—. No está al lado del botón de antes
+y después: ese se aprieta muchas veces seguidas, y un clic corrido
 reemplazaría el render. Lo de Adobe se conserva, así que procesarla otra vez
-no lo vuelve a pagar.
+no lo vuelve a pagar. El clic derecho también procesa, sin entrar al modo de
+las casillas, y la etapa de cada clase se ve en su renglón igual.
 
 ```
 Renders de Claude/
@@ -604,18 +657,30 @@ distintas de lo mismo, y las dos con la tecla que el editor elija en Ajustes
 Pantalla completa es la del sistema: la ventana toma el monitor y lo que queda
 es el cuadro. Los controles aparecen por lo que se está haciendo, que es la
 parte que importa y la que no es un temporizador: mover el mouse trae el
-transporte y el título por dos segundos y medio, tener un lápiz tomado deja la
-paleta puesta mientras dure, y redactar deja la caja del comentario hasta
-guardarla. Sin nada de eso no queda nada en pantalla, ni el cursor. Entrar y
-salir no cambia ninguna preferencia —las columnas se esconden por CSS, no
-plegando `paneles`— así que al volver está la postura que había.
+transporte y el título por dos segundos y medio, **pausar los deja puestos**
+mientras siga en pausa, tener trazos en la pizarra deja la paleta, y redactar
+deja la caja del comentario hasta guardarla. Sin nada de eso no queda nada en
+pantalla, ni el cursor. Entrar y salir no cambia ninguna preferencia —las
+columnas se esconden por CSS, no plegando `paneles`— así que al volver está la
+postura que había.
 
-Las luces son las de Lightroom, en rueda: atenuado, apagado, encendido. Lo que
-se apaga es todo **menos el escenario**, y el límite está ahí a propósito: el
-fondo rojo y el gris neutro son decisiones de quien mira —encontrar bordes
-negros, juzgar color— y apagarlos sería apagar la herramienta en el momento de
-usarla. Con el fondo negro sí se funde del todo, porque ahí no hay nada que
-preservar. Es un telón negro con el escenario levantado por arriba, y no
+El video llena la pantalla —y también el escenario en la ventana normal—: se
+escala hasta el borde conservando su proporción, como lo va a ver el alumno.
+Con la forma de onda prendida, a pantalla completa tiene su franja propia abajo
+a todo lo ancho y el video usa lo que queda, sin que nada lo tape. Si la imagen
+deja bordes sin usar arriba y abajo, el transporte y la paleta se acomodan en
+el de abajo y el título en el de arriba; si no sobra lugar, flotan encima como
+siempre. De la fila de herramientas solo queda la paleta: lo demás tiene tecla
+(⌘B, ⌘Z, I, O, ⌥X, M).
+
+Las luces son las de Lightroom, en rueda: atenuado, apagado, encendido. Quedan
+encendidos **el cuadro, la forma de onda y la caja del comentario mientras
+está abierta**, y nada más. El fondo del escenario se apaga con el resto, sea
+negro, rojo o gris: esos fondos son herramientas para mirar con luz, y bajar
+las luces es querer el cuadro solo, como la foto en Lightroom. La onda es parte
+de lo que se mira, y sin la caja `M` abría el comentario debajo del telón. Las
+luces no se prenden solas al comentar: comentar a oscuras es cuando se mira
+fino. Es un telón negro con el cuadro levantado por arriba, y no
 opacidades sueltas: con opacidades, el fondo de la app se queda claro entre
 medio y lo que se ve es una interfaz desvaída, no una sala a oscuras. No se
 guarda, y es la única postura que no se guarda: abrir la app en negro y sin un

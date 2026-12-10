@@ -51,7 +51,9 @@ export const al = {
     /** Soltar el borde de una marca arrastrado con Opt. */
     ajustar: () => {},
     cambiarTiempo: () => {},
-    cambiarVelocidad: () => {}
+    cambiarVelocidad: () => {},
+    /** Arrancó o se pausó, por la vía que sea: tecla, botón, clic o el final. */
+    cambiarMarcha: () => {}
 };
 
 let arrastrando = false;
@@ -305,7 +307,9 @@ async function abrirRender(version, mia) {
     // El tamaño real del render y no el del elemento: el canvas de dibujo se
     // estira sobre el lienzo, y el lienzo tiene que tener la proporción del
     // video desde antes de que cargue el primer cuadro, o la pantalla salta.
-    $('#lienzo').style.aspectRatio = `${version.media.anchoReal} / ${version.media.alto}`;
+    // Va como un número y no como `ancho / alto` porque el CSS lo multiplica
+    // para llenar el escenario (ver `.lienzo` en `reproductor.css`).
+    $('#lienzo').style.setProperty('--proporcion', String(version.media.anchoReal / version.media.alto));
     pintar();
     return { ok: true, proxy: r.proxy, url: r.url };
 }
@@ -434,7 +438,7 @@ function montarMotor(m, edicion) {
     const destino = $('#lienzo-preview');
     destino.hidden = false;
     video().hidden = true;
-    $('#lienzo').style.aspectRatio = `${m.videoWidth} / ${m.videoHeight}`;
+    $('#lienzo').style.setProperty('--proporcion', String(m.videoWidth / m.videoHeight));
 
     escuchar(m);
     destino.addEventListener('click', alternar);
@@ -770,8 +774,11 @@ function escuchar(v) {
     const mapa = {
         timeupdate: () => { repintar(); al.cambiarTiempo(tiempo()); },
         seeked: () => { pintar(); al.cambiarTiempo(tiempo()); },
-        play: pintar,
-        pause: pintar,
+        // Desde los eventos y no desde `alternar` o `pausar`: al video lo
+        // pausan también el final de la clase, cargar otra fuente y el iPad,
+        // y quien escucha tiene que enterarse de todos.
+        play: () => { pintar(); al.cambiarMarcha(); },
+        pause: () => { pintar(); al.cambiarMarcha(); },
         // Llegar al final tiene que dejar la velocidad en normal: si no, el
         // play siguiente arranca a 2.5× sin que nadie lo haya pedido.
         ended: parar,

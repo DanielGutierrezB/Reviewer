@@ -137,16 +137,43 @@
     /* Acercada, la imagen ocupa el escenario entero y no solo el recuadro del
        video: el recorte va acá y no en el lienzo. */
     overflow: hidden;
+    /* Contenedor de tamaño para que el lienzo pueda medirse contra él con
+       `cqw` y `cqh`. Es seguro porque el escenario nunca toma el tamaño de lo
+       que tiene adentro: lo reparte la columna (`flex: 1`) o, a pantalla
+       completa, el `inset` del visor. */
+    container-type: size;
 }
 
 /* El lienzo mide exactamente lo que mide la imagen: así el canvas de dibujo se
    puede estirar al 100% y coincidir con el video sin calcular nada. Un
    `object-fit: contain` sobre un video dentro de una caja más grande deja franjas
-   negras que el canvas cubriría, y el trazo caería corrido. */
+   negras que el canvas cubriría, y el trazo caería corrido.
+
+   Y la imagen LLENA el escenario, no solo cabe en él. Con `max-width` y
+   `max-height` el lienzo tomaba el tamaño del `<video>`, que es el del archivo:
+   un render de 1080p en un monitor de 4K se quedaba en 1920 px con un marco
+   negro alrededor. Ahora el lienzo es la caja más grande con la proporción del
+   render que entra en el escenario —el ancho entero, o el alto entero por esa
+   proporción, el que sea menor— y el video se estira adentro.
+
+   La proporción la escribe `reproductor.js` en `--proporcion` al abrir, desde
+   el tamaño real del render y no desde el elemento, así que la caja existe con
+   su forma desde antes del primer cuadro. Que el navegador haga la cuenta en
+   vez de medir con JS es lo que cuida los dibujos: los trazos se guardan de 0
+   a 1 sobre esta caja, la caja nunca deja de tener la proporción del render, y
+   cualquier cambio de tamaño pasa por el `ResizeObserver` de `paneles.js` igual
+   que plegar una columna.
+
+   Vale también en la ventana normal y no solo a pantalla completa. Un render
+   chico agrandado se ve más blando, pero es como lo va a ver el alumno: el
+   reproductor del curso lo estira hasta su ancho, y juzgar si un texto se lee
+   en un tamaño distinto del que va a tener es juzgar otra cosa. Para mirar
+   píxel a píxel está el zoom. */
 .lienzo {
     position: relative;
-    max-width: 100%;
-    max-height: 100%;
+    flex: none;
+    width: min(100cqw, 100cqh * var(--proporcion, 1.7778));
+    aspect-ratio: var(--proporcion, 1.7778);
     line-height: 0;
 }
 /* El encuadre (ver `encuadre.js`): las cuatro capas de la imagen se acercan y
@@ -163,8 +190,8 @@
 .escenario.arrastrando, .escenario.arrastrando .lienzo canvas, .escenario.arrastrando video { cursor: grabbing; }
 .lienzo video {
     display: block;
-    max-width: 100%;
-    max-height: 100%;
+    width: 100%;
+    height: 100%;
     background: #000;
 }
 .lienzo canvas {
@@ -176,21 +203,19 @@
     touch-action: none;
 }
 /* El preview es la imagen, no una capa encima: se comporta como el `<video>`
-   —en flujo, con su proporción— para que el lienzo tenga tamaño cuando no hay
-   ningún render cargado. El cursor es de puntero y no de cruz porque sobre el
-   preview se hace clic para reproducir, igual que sobre el video.
+   —en flujo, llenando el lienzo— y el lienzo toma la proporción del motor. El
+   cursor es de puntero y no de cruz porque sobre el preview se hace clic para
+   reproducir, igual que sobre el video.
 
    El selector lleva `.lienzo` adelante para ganarle en especificidad a la
    regla de arriba, que es la del canvas de dibujar: sin eso el preview
-   heredaba `position:absolute` y se quedaba sin tamaño, porque el lienzo no
-   tiene ninguno propio cuando no hay un `<video>` adentro sosteniéndolo. */
+   heredaba `position:absolute` y la pizarra y la imagen pasaban a ser dos
+   capas sueltas en vez de una imagen con una capa encima. */
 .lienzo canvas.lienzo-preview {
     position: static;
     display: block;
-    max-width: 100%;
-    max-height: 100%;
-    width: auto;
-    height: auto;
+    width: 100%;
+    height: 100%;
     background: #000;
     cursor: pointer;
 }

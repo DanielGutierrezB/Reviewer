@@ -388,11 +388,6 @@ kbd {
 .clase-avance.is-listo > span { background: var(--ok); }
 .clase-avance.is-error > span { background: var(--err); }
 .clase-avance.is-esperando > span { background: var(--warn); }
-
-/* «Volver al audio original», al final del menú y separado de lo de la
-   sesión: es de la clase abierta, no de la cuenta de Adobe. */
-.audio-volver { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
-
 .recientes { margin-top: 30px; text-align: left; border-top: 1px solid var(--border-soft); padding-top: 18px; }
 .recientes h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--text-mute); margin-bottom: 8px; }
 .recientes ul { list-style: none; }
@@ -615,7 +610,9 @@ kbd {
 .clases-recargar.hay-nuevo { color: var(--ok); border-color: var(--ok); }
 .clases-recargar.is-girando .recargar-icono { animation: girar .7s linear infinite; }
 @keyframes girar { to { transform: rotate(360deg); } }
-.clases-lista { list-style: none; overflow-y: auto; padding: 0 8px 14px; flex: 1; }
+/* Sin selección de texto: ⇧ clic para tomar un rango de clases pintaría de
+   azul los nombres que cruza, que se confunde con las elegidas. */
+.clases-lista { list-style: none; overflow-y: auto; padding: 0 8px 14px; flex: 1; user-select: none; }
 /* El renglón es el botón de la clase; eligiendo qué procesar, al lado hay una
    casilla que es otro botón, así que el `li` los pone en fila. */
 .clases-lista li { display: flex; align-items: center; gap: 6px; }
@@ -648,6 +645,28 @@ kbd {
 }
 .clase:hover { background: var(--surface-2); color: var(--text); }
 .clase.is-activa { background: var(--surface-3); border-color: var(--border); color: var(--text); }
+
+/* Elegidas con ⌘ o ⇧: relleno azul y una barra de acento a la izquierda.
+   Abierta en el visor sigue siendo lo de siempre, el fondo gris con su marco.
+   Son dos canales —relleno para «elegida», marco para «abierta»— porque las
+   dos cosas pasan a la vez y por separado: la abierta puede no estar elegida,
+   y una elegida puede no ser la abierta. Siendo las dos, el marco pasa a azul,
+   que sobre el relleno se pierde si es gris (ver `renglonDeClase`).
+
+   La barra está para que no dependa solo del color —el relleno al 18 % es
+   suave, y en el fondo gris neutro el acento es gris—. El relleno es opaco, y
+   no una transparencia sobre la columna, para que el aro de la marca de audio
+   pueda tomar exactamente el mismo color. */
+.clases { --renglon-elegido: color-mix(in srgb, var(--accent) 18%, var(--surface)); }
+.clase.is-elegida,
+.clase.is-elegida:hover {
+    background: var(--renglon-elegido);
+    box-shadow: inset 2px 0 0 var(--accent);
+    color: var(--text);
+}
+.clase.is-activa.is-elegida { border-color: rgba(var(--accent-rgb), .6); }
+.clase.is-elegida .clase-v { background: var(--bg); }
+.clase.is-elegida .clase-v .marca-audio { box-shadow: 0 0 0 1.5px var(--renglon-elegido); }
 .clase-nombre { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .clase-vs { display: flex; gap: 3px; flex: none; }
 /* Misma cajita que las versiones del visor, más chica: que la v2 de la barra y
@@ -758,6 +777,60 @@ kbd {
        hecho»: la cajita de versión, las marcas de la línea de tiempo. */
     .clase-cuantos.tiene { color: var(--abierto); }
 }
+
+/* ── El clic derecho en la lista ────────────────────────────── */
+
+/* Flota sobre todo y puede ser más ancho que la columna: a 170 px, «Borrar
+   solo la última versión de 3 clases…» no entra, y cortarlo dejaría afuera
+   justo el número que dice sobre cuántas actúa. */
+.menu-clases {
+    position: fixed;
+    z-index: 60;
+    min-width: 210px;
+    max-width: 330px;
+    padding: 4px;
+    background: var(--surface-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, .5);
+    font-size: 12px;
+}
+/* El ancho lo deciden las opciones y no el nombre de la clase: `width: 0`
+   con `min-width: 100%` lo deja ocupar lo que ellas abran y cortarse ahí. */
+.menu-clases-titulo {
+    width: 0;
+    min-width: 100%;
+    padding: 4px 9px 6px;
+    font-size: 11px;
+    color: var(--text-mute);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.menu-clases-fila {
+    display: block;
+    width: 100%;
+    font: inherit;
+    text-align: left;
+    background: transparent;
+    border: 0;
+    border-radius: 4px;
+    color: var(--text);
+    padding: 5px 9px;
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.menu-clases-fila:hover { background: var(--accent-dim); }
+.menu-clases-fila[aria-disabled="true"] { color: var(--text-mute); opacity: .6; cursor: default; }
+.menu-clases-fila[aria-disabled="true"]:hover { background: transparent; }
+/* Borrar en rojo y al final, después de una raya: es lo único del menú que
+   se lleva trabajo, y tiene que estar lejos de lo que se aprieta sin pensar. */
+.menu-clases-fila.es-peligro { color: var(--err); }
+.menu-clases-fila.es-peligro:hover { background: rgba(242, 100, 107, .18); }
+.menu-clases-fila.es-peligro[aria-disabled="true"] { color: var(--text-mute); }
+.menu-clases-separador { height: 1px; margin: 4px 6px; background: var(--border); }
 
 /* ── El pie con el total ────────────────────────────────────── */
 

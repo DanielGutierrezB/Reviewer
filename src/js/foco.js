@@ -6,20 +6,37 @@
  * interfaz intuirse; apagado la tapa entera y en la pantalla queda el video y
  * nada más. La tercera vez vuelve.
  *
- * **Lo que se apaga es todo MENOS el escenario**, y el límite está puesto ahí a
- * propósito. El escenario es el recuadro del video con su fondo —negro, rojo o
- * gris neutro, el que se haya elegido arriba a la izquierda—, y ese fondo es
- * una decisión del que mira: el gris neutro existe para poder ser crítico del
- * color y el rojo para encontrar bordes negros. Un apagado que pintara de negro
- * también el fondo del escenario le ganaría a esa elección justo cuando más se
- * la está usando, que es mirando el cuadro de cerca.
+ * **Lo que queda encendido es lo que se está mirando o escribiendo**, y son
+ * tres cosas:
  *
- * **Se hace con un telón encima y subiendo el escenario por arriba**, en vez de
- * bajarle la opacidad a cada cosa de los costados. Con opacidades sueltas, el
- * fondo de la app —que no es negro, es `--bg`— se queda igual de claro entre
- * medio de las columnas apagadas, y lo que se ve no es una sala a oscuras sino
- * una interfaz desvaída sobre gris. El telón es un solo nodo negro que tapa
- * todo y deja un agujero, que es exactamente lo que se quiere.
+ * - **El cuadro**, y nada de lo que lo rodea: el fondo del escenario —negro,
+ *   rojo o gris neutro— se apaga con el resto, sea cual sea. Estuvo al revés,
+ *   con el fondo elegido encendido a propósito, y con el rojo o el gris bajar
+ *   las luces dejaba una superficie enorme iluminada al lado de la imagen: no
+ *   se veía ningún cambio. El rojo y el gris son herramientas para mirar con
+ *   luz —encontrar bordes negros, juzgar el color—; bajar las luces es querer
+ *   el cuadro solo, que es lo que hace Lightroom con la foto.
+ * - **La forma de onda, si está prendida.** Es parte de lo que se mira: con la
+ *   sala a oscuras es cuando se escucha fino, y apagarla obligaba a elegir
+ *   entre ver el audio y apagar las luces.
+ * - **La caja del comentario mientras está abierta.** Antes era solo el
+ *   escenario, y `M` abría el redactor debajo del telón: el marcador quedaba
+ *   puesto y se escribía a ciegas. Se ilumina sola, sin su columna, y se apaga
+ *   al guardarla o cerrarla.
+ *
+ * Las luces NO se encienden al abrir un comentario: comentar con la sala a
+ * oscuras es justamente el caso, porque es cuando se está mirando fino.
+ *
+ * La lista vive en un solo lugar, una regla de `cine.css`, y no repartida en
+ * las hojas de cada cosa: lo que atraviesa el telón tiene que poder leerse de
+ * un vistazo, y ahí mismo está escrito qué hace falta para sumar algo.
+ *
+ * **Se hace con un telón encima y subiendo lo encendido por arriba**, en vez
+ * de bajarle la opacidad a cada cosa de los costados. Con opacidades sueltas,
+ * el fondo de la app —que no es negro, es `--bg`— se queda igual de claro
+ * entre medio de las columnas apagadas, y lo que se ve no es una sala a oscuras
+ * sino una interfaz desvaída sobre gris. El telón es un solo nodo negro que
+ * tapa todo y deja agujeros, que es exactamente lo que se quiere.
  *
  * El telón no recibe clics (`pointer-events: none`): con las luces bajas todo
  * lo de abajo se sigue pudiendo usar, igual que en Lightroom. Y queda por
