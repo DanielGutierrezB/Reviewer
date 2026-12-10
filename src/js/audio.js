@@ -20,16 +20,22 @@
  * dice lo suyo: su etapa en la pastilla y cuánto lleva en una barra debajo
  * del nombre. Las que están andando se distinguen de un vistazo de las que
  * esperan turno porque son las únicas con la barra en movimiento.
+ *
+ * **Volver al audio original está en el menú «···»**, el de las cosas que se
+ * hacen poco, y pide confirmación: reemplaza el render, y no puede quedar a un
+ * clic corrido de nada que se apriete seguido.
  */
 
 import { $, $$, avisar, escapar } from './chrome.js';
+import { estado } from './estado.js';
 
 /**
  * Quien escucha. Lo pone `app.js`.
  *
  * `cambio` repinta la lista de clases —las casillas y las etapas viven en sus
- * renglones— y `recargar` relee la carpeta cuando el lote dejó clases nuevas
- * en `Audio process/`.
+ * renglones— y `recargar` relee la carpeta cuando el lote terminó: los
+ * renders procesados cambiaron en el disco y la lista tiene que leerlos de
+ * nuevo.
  */
 export const al = { cambio: () => {}, recargar: () => {} };
 
@@ -72,11 +78,10 @@ const llevaBarra = c => ANDANDO.includes(c.etapa) || c.pct > 0;
  * vistazo es cuáles están en curso.
  *
  * Recibe la clase de la lista y no el archivo para que el renglón la pida en
- * una sola expresión. Las de `Audio process` no llevan: tienen el mismo
- * nombre de archivo que la que se está procesando y se pintarían dos barras.
+ * una sola expresión.
  */
 export function barraDe(clase) {
-    const ultima = clase && !clase.procesada && clase.versiones[clase.versiones.length - 1];
+    const ultima = clase && clase.versiones[clase.versiones.length - 1];
     const c = ultima ? etapaDe(ultima.archivo) : null;
     if (!c || !llevaBarra(c)) return '';
     const como = ANDANDO.includes(c.etapa) ? 'is-andando' : (c.etapa === 'listo' || c.etapa === 'error' ? `is-${c.etapa}` : 'is-esperando');
@@ -216,6 +221,44 @@ function salir() {
     al.cambio();
 }
 
+/**
+ * El «volver al audio original» del menú, para la versión abierta.
+ *
+ * Nombra la clase y la versión porque actúa sobre lo que está en el visor y
+ * no sobre un renglón tildado: en un menú que se abre desde la lista, sin el
+ * nombre no se sabe a cuál le va a pasar.
+ */
+export function pintarVolver() {
+    const v = estado.version;
+    const se = Boolean(v && !v.edicion && !v.archivada && v.audioProcesado);
+    $('#audio-volver-caja').hidden = !se;
+    if (!se) return;
+    const clase = estado.clases.find(c => c.id === estado.claseId);
+    $('#audio-volver-nota').textContent = `De ${clase ? clase.nombre : 'la clase abierta'} · ${v.etiqueta}: `
+        + 'el audio con el que la entregó Claude. Lo de Adobe se guarda, y procesarla otra vez no lo vuelve a pagar.';
+}
+
+async function volver() {
+    const v = estado.version;
+    if (!v || !v.audioProcesado) return;
+    const clase = estado.clases.find(c => c.id === estado.claseId);
+    const si = await window.rv.confirmar({
+        titulo: `¿Volver al audio original de ${clase ? clase.nombre : 'esta clase'} · ${v.etiqueta}?`,
+        detalle: 'El render vuelve a tener el audio con el que lo entregó Claude, y la clase figura otra vez sin procesar.',
+        aceptar: 'Volver al original'
+    });
+    if (!si) return;
+    $('#audio-volver').disabled = true;
+    const r = await window.rv.audioVolver(v.ruta);
+    $('#audio-volver').disabled = false;
+    if (!r.ok) {
+        avisar(r.error, 'mal');
+        return;
+    }
+    $('#audio-menu').hidden = true;
+    avisar('La clase volvió a su audio original.', 'bien');
+}
+
 export function wire() {
     $('#btn-audio').addEventListener('click', () => (sesion.eligiendo ? salir() : entrar()));
 
@@ -257,7 +300,10 @@ export function wire() {
     $('#audio-mas').addEventListener('click', () => {
         const menu = $('#audio-menu');
         menu.hidden = !menu.hidden;
+        if (!menu.hidden) pintarVolver();
     });
+
+    $('#audio-volver').addEventListener('click', volver);
 
     $('#audio-salir').addEventListener('click', async () => {
         sesion.adobe = await window.rv.adobeSalir();
@@ -297,9 +343,8 @@ export function wire() {
             const { quedaron, fallaron } = lote.termino;
             avisar(fallaron
                 ? `${quedaron} con el audio listo, ${fallaron} con problemas.`
-                : `${quedaron} ${quedaron === 1 ? 'clase lista' : 'clases listas'} en Audio process.`,
+                : `${quedaron} ${quedaron === 1 ? 'clase quedó' : 'clases quedaron'} con el audio procesado.`,
             fallaron ? 'mal' : 'bien');
-            // La carpeta cambió: hay clases nuevas en `Audio process/`.
             al.recargar();
         }
         if (sesion.eligiendo) pintar();

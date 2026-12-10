@@ -311,6 +311,47 @@ async function abrirRender(version, mia) {
 }
 
 /**
+ * Cambia lo que suena sin moverse de lugar: el mismo momento, la misma
+ * velocidad, y sonando si sonaba.
+ *
+ * Es para dos archivos con la misma imagen —un render y su «antes», o el
+ * render recién reemplazado por Audio Pro—, así que el cuadro al que se
+ * vuelve es el mismo. Se guarda todo antes de tocar el `src` porque cargar
+ * otra fuente pausa el video y devuelve la velocidad a 1×.
+ *
+ * Devuelve `false` si mientras cargaba se abrió otra versión: ahí no hay
+ * nada que restaurar.
+ */
+export async function cambiarFuente(url) {
+    if (motor) return false;
+    const mia = apertura;
+    const v = video();
+    const t = v.currentTime || 0;
+    const sonaba = Boolean(v.src) && !v.paused;
+
+    v.src = url;
+    v.load();
+    const cargo = await new Promise(resolve => {
+        const listo = ok => () => {
+            v.removeEventListener('loadedmetadata', bien);
+            v.removeEventListener('error', mal);
+            resolve(ok);
+        };
+        const bien = listo(true);
+        const mal = listo(false);
+        v.addEventListener('loadedmetadata', bien);
+        v.addEventListener('error', mal);
+    });
+    if (mia !== apertura || !cargo) return false;
+
+    v.currentTime = Math.min(t, Math.max(0, (v.duration || t) - 1e-3));
+    v.playbackRate = ritmo;
+    if (sonaba) v.play().catch(() => {});
+    pintar();
+    return true;
+}
+
+/**
  * Una edición, compuesta en vivo por el motor del preview.
  *
  * El JSON se relee del disco en cada apertura: Claude puede haberlo

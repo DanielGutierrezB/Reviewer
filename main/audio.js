@@ -52,7 +52,20 @@
  *
  * **Nada se publica sin pasar el control.** Si el masterizado no usó la voz de
  * Adobe, si el audio quedó corrido o si el volumen no es el del preset, la
- * clase queda en error con el motivo y `Audio process/` no recibe nada.
+ * clase queda en error con el motivo y el render no se toca.
+ *
+ * — El reemplazo ————————————————————————————————————————
+ *
+ * Lo que pasa el control ocupa el lugar del render, con un `rename`
+ * (`proceso.reemplazar`). Eso deja viejas dos cosas que este módulo tiene que
+ * arreglar, porque es el único que sabe que el archivo cambió:
+ *
+ * - **Las copias de la caché.** El proxy, la onda y el «antes» llevan en la
+ *   clave el tamaño y la fecha del render, así que el render nuevo ya no los
+ *   encuentra; pero quedarían ocupando disco para siempre. Se calculan sus
+ *   rutas ANTES del `rename` —después la clave ya es otra— y se borran.
+ * - **La ventana.** Puede estar reproduciendo justo ese archivo, o el «antes»
+ *   que se armó de él. Se le avisa por `audio-reemplazado` y ella recarga.
  */
 
 const fs = require('fs');
@@ -66,13 +79,16 @@ const phonos = require('../engine/audiopro/enhance/phonos');
 const pipeline = require('../engine/audiopro/pipeline');
 const presets = require('../engine/audiopro/presets');
 const lotes = require('../engine/audio-lote');
+const onda = require('../engine/onda');
 const proceso = require('../engine/audio-proceso');
+const proxy = require('../engine/proxy');
+const versiones = require('../engine/versiones');
 const { runFfmpeg, runFfprobe } = require('../engine/audiopro/ffmpeg-run');
-const workspace = require('../engine/workspace');
 
 let puente = {
     mandar: () => {},
     anotar: () => {},
+    permitir: ruta => ruta,
     ventanaPrincipal: () => null,
     carpetaAbierta: () => null
 };
@@ -331,13 +347,50 @@ async function duracionDe(archivo) {
     return Number(String(salida).trim()) || 0;
 }
 
-/** El audio del render, como lo quiere la cadena: mono, 48 kHz, 24 bits. */
-async function extraer(rutaVideo, destino, duracion, alAvanzar) {
+/**
+ * Una pasada de ffmpeg que escribe a un temporal y recién al final le pone el
+ * nombre bueno.
+ *
+ * El temporal conserva la extensión porque ffmpeg elige el formato por ahí. Y
+ * el nombre bueno es lo que las etapas miran para saber qué está hecho: un
+ * `voz-original.m4a` cortado a la mitad con su nombre definitivo se tomaría
+ * por el audio original y sería la fuente de todo lo que viene después.
+ */
+async function aTemporal(destino, argumentos, opciones) {
     fs.mkdirSync(path.dirname(destino), { recursive: true });
-    const tmp = `${destino}.tmp.wav`;
-    await runFfmpeg(['-y', '-i', rutaVideo, '-vn', '-ac', '1', '-ar', '48000', '-c:a', 'pcm_s24le', tmp],
-        { timeout: 30 * 60 * 1000, duration: duracion, onProgress: alAvanzar });
-    fs.renameSync(tmp, destino);
+    const ext = path.extname(destino);
+    const tmp = `${destino.slice(0, destino.length - ext.length)}.tmp-${process.pid}${ext}`;
+    try {
+        await runFfmpeg(argumentos(tmp), opciones);
+        fs.renameSync(tmp, destino);
+    } finally {
+        fs.rmSync(tmp, { force: true });
+    }
+}
+
+/** Las copias de la caché que salieron de este render, con la clave de ahora. */
+function cachesDe(ruta) {
+    return [proxy.rutaDeProxy(ruta), proxy.rutaDeAntes(ruta), onda.rutaDeCache(ruta)].filter(Boolean);
+}
+
+function tirar(archivos) {
+    for (const f of archivos) {
+        try { fs.rmSync(f, { force: true }); } catch (e) { /* ya no estaba */ }
+    }
+}
+
+/**
+ * Pone `nuevo` en el lugar del render y avisa.
+ *
+ * Las rutas de la caché se piden antes del `rename` a propósito: salen del
+ * tamaño y la fecha del render, y después del `rename` ya son las del nuevo.
+ */
+function publicar(rutas, estado, nuevo, procesada) {
+    const viejas = cachesDe(rutas.render);
+    proceso.reemplazar(rutas, estado, nuevo, { procesada });
+    tirar(viejas);
+    puente.anotar('audio.reemplaza', { procesada });
+    puente.mandar('audio-reemplazado', { ruta: rutas.render, procesado: procesada });
 }
 
 /** La cadena de Audio Pro sobre el par original + Adobe. */
@@ -365,19 +418,6 @@ function masterizar(rutas, alAvanzar) {
             else resolve({ ...resultado, notas });
         }, reject);
     });
-}
-
-/** El video tal cual y el audio nuevo: lo único que cambia es el sonido. */
-async function armar(rutaVideo, master, destino, duracion, alAvanzar) {
-    fs.mkdirSync(path.dirname(destino), { recursive: true });
-    const tmp = `${destino}.tmp.mp4`;
-    await runFfmpeg([
-        '-y', '-i', rutaVideo, '-i', master,
-        '-map', '0:v:0', '-map', '1:a:0',
-        '-c:v', 'copy', '-c:a', 'aac', '-b:a', '320k', '-ar', '48000', '-ac', '2',
-        '-movflags', '+faststart', tmp
-    ], { timeout: 60 * 60 * 1000, duration: duracion, onProgress: alAvanzar });
-    fs.renameSync(tmp, destino);
 }
 
 /** Las medidas del archivo entregado, para el control de calidad. */
@@ -452,6 +492,10 @@ function ponerAvance(clase, fraccion) {
  * vez sigue de ahí. La de Adobe guarda además su `trackId`, que es lo que
  * evita volver a subir —y volver a pagar— lo que ya está del otro lado.
  *
+ * Lo primero es saber de qué render es lo guardado. Si el que hay en el disco
+ * no es ni el original ni el que escribió Audio Pro, Claude entregó otro corte
+ * con el mismo nombre: lo guardado es de otro video y se empieza de cero.
+ *
  * Nadie más escribe el `estado.json` de esta clase mientras esto corre:
  * `engine/audio-lote.js` no le da la misma clase a dos tareas.
  *
@@ -459,9 +503,17 @@ function ponerAvance(clase, fraccion) {
  */
 async function procesarClase(esteLote, clase) {
     const rutas = proceso.rutas(esteLote.raiz, clase.archivo);
-    const estado = proceso.leerEstado(rutas);
+    const actual = proceso.ficha(rutas.render);
+    if (!actual) throw new Error('el render ya no está en la carpeta');
+
+    let estado = proceso.leerEstado(rutas);
+    const donde = proceso.situacion(estado, actual);
+    if (donde === 'otro') estado = proceso.empezarDeCero(rutas, actual);
+    else proceso.paraVolverAProcesar(estado);
+    proceso.guardarEstado(rutas, estado);
+
     const anotar = etapa => {
-        if (!estado.hechas.includes(etapa)) estado.hechas.push(etapa);
+        proceso.anotar(estado, etapa);
         proceso.guardarEstado(rutas, estado);
     };
     // La duración es lo que convierte el `time=` de ffmpeg en una fracción, y
@@ -484,7 +536,19 @@ async function procesarClase(esteLote, clase) {
         ponerEtapa(clase, etapa);
 
         if (etapa === 'extraer') {
-            await extraer(clase.ruta, rutas.original, clase.duracion, avanzar);
+            if (!fs.existsSync(rutas.vozOriginal)) {
+                // Del render solo mientras tiene su audio: el procesado
+                // copiado acá pasaría por original, y la próxima vuelta le
+                // mandaría a Adobe su propia salida.
+                if (donde === 'procesada') {
+                    throw new Error('falta el audio original de esta clase: procesarla de nuevo sería pasar por Adobe un audio que ya pasó');
+                }
+                estado.voz = proceso.codecDeLaVoz(clase.audioCodec);
+                await aTemporal(rutas.vozOriginal, tmp => proceso.comandos.guardarOriginal(rutas.render, tmp, estado.voz),
+                    { timeout: 10 * 60 * 1000 });
+            }
+            await aTemporal(rutas.original, tmp => proceso.comandos.extraer(rutas.vozOriginal, tmp),
+                { timeout: 30 * 60 * 1000, duration: clase.duracion, onProgress: avanzar });
             anotar('extraer');
         } else if (etapa === 'adobe') {
             const listo = await alistarUnaVez();
@@ -539,10 +603,11 @@ async function procesarClase(esteLote, clase) {
             }, null, 1));
             anotar('masterizar');
         } else if (etapa === 'armar') {
-            await armar(clase.ruta, rutas.master, rutas.salida, clase.duracion, avanzar);
+            await aTemporal(rutas.armado, tmp => proceso.comandos.armar(rutas.render, rutas.master, tmp),
+                { timeout: 60 * 60 * 1000, duration: clase.duracion, onProgress: avanzar });
             anotar('armar');
         } else if (etapa === 'verificar') {
-            const medidas = await medir(rutas.salida, clase.ruta);
+            const medidas = await medir(rutas.armado, rutas.render);
             const desfase = await alineador.masterMatchesOriginal(rutas.original, rutas.master);
             const r = proceso.verificar({
                 modo: estado.modo,
@@ -552,14 +617,14 @@ async function procesarClase(esteLote, clase) {
                 picoMaximo: PRESET.tp
             });
             if (!r.ok) {
-                // Lo que no pasa el control no se entrega: se saca de `Audio
-                // process` para que la carpeta siga queriendo decir «esto está
-                // listo».
-                try { fs.rmSync(rutas.salida, { force: true }); } catch (e) { /* ya no estaba */ }
+                // Lo que no pasa el control no llega al render, y el armado
+                // se tira para que retomar no lo dé por bueno.
+                try { fs.rmSync(rutas.armado, { force: true }); } catch (e) { /* ya no estaba */ }
                 estado.hechas = estado.hechas.filter(x => x !== 'armar');
                 proceso.guardarEstado(rutas, estado);
                 throw new Error(r.problemas.join('; '));
             }
+            publicar(rutas, estado, rutas.armado, true);
             anotar('verificar');
         }
     }
@@ -670,12 +735,16 @@ function arrancarLote(raiz, archivos) {
 
     const clases = archivos.map(archivo => {
         const hallado = porArchivo.get(archivo);
-        if (!hallado || hallado.version.edicion) return null;
+        // Una archivada no: su trabajo se arma con el render de la raíz, y en
+        // la raíz con ese nombre no hay nada que reemplazar.
+        if (!hallado || hallado.version.edicion || hallado.version.archivada) return null;
+        const media = hallado.version.media || {};
         return {
             archivo,
             nombre: hallado.clase.nombre,
             ruta: hallado.version.ruta,
-            duracion: (hallado.version.media && hallado.version.media.duracion) || 0
+            duracion: media.duracion || 0,
+            audioCodec: media.audioCodec || null
         };
     }).filter(Boolean);
 
@@ -686,6 +755,98 @@ function arrancarLote(raiz, archivos) {
     avisarLote();
     correrLote();
     return { ok: true, cuantas: clases.length };
+}
+
+// ─── Antes y después ──────────────────────────────────────────────────
+
+/** Los «antes» que se están armando, por destino: dos pedidos esperan el mismo ffmpeg. */
+const armandoAntes = new Map();
+
+/**
+ * Una versión de la carpeta abierta con el audio procesado, o el motivo de
+ * por qué no.
+ *
+ * Se mira el disco y no lo escaneado: el escaneo es de cuando se abrió la
+ * carpeta, y en el medio un lote o un «volver al original» pudieron cambiar
+ * la respuesta.
+ */
+function procesadaAbierta(ruta) {
+    const abierta = puente.carpetaAbierta();
+    const hallado = abierta && versiones.buscarVersion(abierta.clases, ruta);
+    if (!hallado) return { error: 'Ese video no es de la carpeta abierta.' };
+    const rutas = proceso.rutas(abierta.raiz, path.basename(ruta));
+    const estado = proceso.leerEstado(rutas);
+    if (proceso.situacion(estado, proceso.ficha(ruta)) !== 'procesada') {
+        return { error: 'Esta versión no tiene el audio procesado.' };
+    }
+    if (!fs.existsSync(rutas.vozOriginal)) return { error: 'Falta el audio original de esta clase.' };
+    return { hallado, rutas, estado };
+}
+
+/**
+ * El render procesado con el audio de antes, armado la primera vez que se pide.
+ *
+ * Es un remux, sin recodificar el video: el mismo stream de imagen con el
+ * audio original al lado, así que alternar entre los dos cae en el mismo
+ * cuadro. Va a la caché y no se guarda el render original entero, que sería
+ * duplicar gigas por un botón que se usa unas pocas veces por clase.
+ */
+async function armarAntes(ruta) {
+    const hay = procesadaAbierta(ruta);
+    if (hay.error) return { ok: false, error: hay.error };
+
+    const destino = proxy.rutaDeAntes(ruta);
+    if (proceso.ficha(destino)) return { ok: true, url: puente.permitir(destino) };
+
+    // Lo que suena en la ventana: si el render necesita proxy, el «antes»
+    // sale del proxy, o tampoco se podría reproducir.
+    let video = ruta;
+    if (proxy.haceFalta(hay.hallado.version.media).hace) {
+        video = proxy.yaHecho(ruta);
+        if (!video) return { ok: false, error: 'El video todavía se está preparando: probá en un momento.' };
+    }
+
+    if (!armandoAntes.has(destino)) {
+        const copiar = proxy.AUDIO_NATIVO.has(hay.estado.voz || 'aac');
+        armandoAntes.set(destino, aTemporal(destino, tmp => proceso.comandos.antes(video, hay.rutas.vozOriginal, tmp, copiar),
+            { timeout: 20 * 60 * 1000 }).finally(() => armandoAntes.delete(destino)));
+    }
+    try {
+        await armandoAntes.get(destino);
+    } catch (e) {
+        puente.anotar('audio.antes-falla', { error: e.message });
+        return { ok: false, error: `No se pudo armar el antes: ${e.message}` };
+    }
+    return { ok: true, url: puente.permitir(destino) };
+}
+
+/**
+ * Deshace el proceso de una clase: el render vuelve a tener su audio original.
+ *
+ * El mismo camino que procesar, al revés: un remux del render con el
+ * `voz-original.m4a`, armado aparte y puesto en su lugar con un `rename`. La
+ * ficha de procesado se borra, así que la clase vuelve a figurar sin procesar;
+ * lo de Adobe se queda, y procesarla otra vez no vuelve a pagarlo.
+ */
+async function volverAlOriginal(ruta) {
+    if (lote) return { ok: false, error: 'Hay un proceso de audio corriendo: esperá a que termine.' };
+    const hay = procesadaAbierta(ruta);
+    if (hay.error) return { ok: false, error: hay.error };
+    const { rutas, estado } = hay;
+    if (path.resolve(rutas.render) !== path.resolve(ruta)) {
+        return { ok: false, error: 'Esa versión está guardada en Pre versions: no se toca.' };
+    }
+
+    try {
+        await aTemporal(rutas.vuelta, tmp => proceso.comandos.volver(rutas.render, rutas.vozOriginal, tmp),
+            { timeout: 30 * 60 * 1000 });
+        publicar(rutas, estado, rutas.vuelta, false);
+    } catch (e) {
+        try { fs.rmSync(rutas.vuelta, { force: true }); } catch (err) { /* ya no estaba */ }
+        puente.anotar('audio.vuelve-falla', { error: e.message });
+        return { ok: false, error: `No se pudo volver al audio original: ${e.message}` };
+    }
+    return { ok: true };
 }
 
 // ─── Los canales ──────────────────────────────────────────────────────
@@ -776,6 +937,9 @@ function registrar(dependencias) {
         }
         return { ok: true };
     });
+
+    ipcMain.handle('audio-antes', (e, ruta) => armarAntes(String(ruta || '')));
+    ipcMain.handle('audio-volver', (e, ruta) => volverAlOriginal(String(ruta || '')));
 }
 
 module.exports = { registrar };

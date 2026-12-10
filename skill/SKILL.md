@@ -247,39 +247,49 @@ un `V2/_x/` que no existe deja el render terminado y aprobado sin entregar.
 No dejes entregas de prueba dentro de la carpeta de renders: Reviewer las
 muestra como clases.
 
-## 7. `Audio process/`: la voz ya terminada
+## 7. Un render con la voz ya terminada
 
 Cuando una clase queda aprobada, el editor puede pasar su audio por Audio Pro
-—Adobe Podcast más el masterizado— desde Reviewer. El resultado queda en
-`Audio process/`, con **el mismo nombre del render** del que salió:
+—Adobe Podcast más el masterizado— desde Reviewer. **El resultado reemplaza
+al render en su lugar**, con el mismo nombre y la misma versión: no aparece
+ningún archivo nuevo ni ninguna carpeta de resultados.
 
 ```
 Render/
-├── Clase 03 - Gmail v4.mp4          el que entregaste
-└── Audio process/
-    └── Clase 03 - Gmail v4.mp4      el mismo video, con la voz terminada
+├── Clase 03 - Gmail v4.mp4          el que entregaste, ahora con la voz terminada
+└── .audiopro/                       lo de Reviewer: el audio original de cada clase
+    └── clase-03-gmail-v4-mp4/
+        └── estado.json
 ```
 
-Si existe ese archivo, su audio es la voz final de la clase. Cuatro reglas:
+O sea que **el render que te pasan puede traer la voz ya terminada**. Para
+saberlo, mirá `.audiopro/<el nombre del render en minúsculas y con
+guiones>/estado.json`: si tiene un `hecho` y su `bytes` es el tamaño del
+render que hay hoy en la carpeta, la voz de ese render está terminada. Si no
+está, o el tamaño no coincide, no lo está. Ante la duda, preguntale al editor.
+
+Si la trae, cuatro reglas:
 
 - **Usala tal cual.** No la pases por `voz_procesar.py`, no la normalices y no
   le toques el volumen: ya está en −16 LUFS con el pico donde tiene que estar,
   y procesarla dos veces deja artefactos.
 - **Sumale solo lo que no es voz**: música y efectos. Bajá la música, nunca la
   voz, como siempre.
-- **No cambies los cortes.** Esa voz está pegada a la imagen de ese corte: si
-  los cortes cambian, deja de calzar y hay que volver a procesarla. Si un
-  comentario pide un cambio de montaje en una clase que ya está en `Audio
-  process/`, hacelo y decilo en tu respuesta: el editor vuelve a procesar el
-  audio después.
-- **La versión con música va a la carpeta de renders de siempre**, como
-  cualquier entrega, con su sufijo de versión. `Audio process/` no es una
-  carpeta de entregas: es el audio del que partís.
+- **Volver a renderizar esa clase pierde el audio procesado.** La voz
+  terminada está pegada a la imagen de ese corte, y tu render nuevo sale con
+  la voz de la grabación. Si un comentario pide un cambio de montaje en una
+  clase con la voz terminada, hacelo y **decilo en tu respuesta**: el editor
+  la tiene que volver a procesar. Reviewer se da cuenta solo de que el archivo
+  cambió y la marca de procesada se apaga, pero el que tiene que apretar el
+  botón es el editor, y se entera por vos.
+- **La versión con música es una entrega como cualquier otra**, con el sufijo
+  de versión siguiente y la anterior archivada en `Pre versions/`. Decí en tu
+  mensaje que esa versión ya lleva la voz terminada debajo de la música: Adobe
+  borra todo lo que no sea voz, y procesarla de nuevo se llevaría la música.
 
-Por eso también sirve pedir una clase **sin música ni efectos**: Adobe borra
-todo lo que no sea voz, así que una clase con música procesada sale sin ella.
-El orden que funciona es: clase sin efectos → el editor la procesa → vos le
-ponés la música sobre esa voz.
+Por eso también sirve pedir una clase **sin música ni efectos**: una clase con
+música procesada sale sin ella. El orden que funciona es: clase sin efectos →
+el editor la procesa → vos le ponés la música sobre esa voz.
 
 ## 8. Lo que no se toca
 
@@ -288,8 +298,10 @@ ponés la música sobre esa voz.
 - `Feedback/.reviewer-export.json`: es cómo Reviewer sabe qué código es qué
   comentario y qué marcas ya usó.
 - Lo que hay en `Pre versions/`: es historia, con sus comentarios.
-- `Audio process/`: lo escribe Reviewer. Su audio se usa, no se edita, y lo de
-  adentro de `.audiopro/` es trabajo intermedio que no hay que mirar.
+- `.audiopro/`: lo escribe Reviewer. Ahí está el audio original de cada clase
+  procesada, que es lo único que le permite al editor escuchar el antes,
+  volver atrás o procesarla de nuevo sin pasar por Adobe algo que ya pasó. No
+  lo borres ni lo muevas; lo único que se lee es el `estado.json` de arriba.
 - Las grabaciones originales del curso.
 
 ## 9. Antes de empezar, en una línea cada cosa
@@ -300,4 +312,4 @@ ponés la música sobre esa voz.
 4. Marcá `[x]` solo lo hecho, sin tocar el código ni el renglón.
 5. Entregá con el sufijo de versión siguiente y archivá la anterior con su carpeta.
 6. Si el Mac renderiza, mirá `macworker.alive`; los errores van al log como `<trabajo> ERROR <motivo>`.
-7. Si la clase está en `Audio process/`, esa es su voz final: usala tal cual y sumale solo música y efectos.
+7. Si el render trae la voz terminada, usala tal cual y sumale solo música y efectos; si rehacés el corte, decilo: hay que volver a procesarla.

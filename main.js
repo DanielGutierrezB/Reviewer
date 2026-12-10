@@ -232,7 +232,9 @@ app.whenReady().then(() => {
     redaccion.registrar({ anotar, contextoDe: carpeta.contextoDe, estadoDe: comentarios.estadoDe });
     // El audio trabaja sobre los renders de la carpeta abierta, y se la
     // pregunta a `carpeta` por el puente: ningún `main/` importa a otro.
-    audio.registrar({ ventanaPrincipal, mandar, anotar, carpetaAbierta: carpeta.carpetaAbierta });
+    // Recibe `permitir` por el «antes» de una clase procesada, que vive en la
+    // caché y no en la carpeta: sin eso el protocolo no lo serviría.
+    audio.registrar({ ventanaPrincipal, mandar, anotar, permitir, carpetaAbierta: carpeta.carpetaAbierta });
 
     // El render arranca con la app, sobre el último curso, sin esperar a que
     // se abra una carpeta: la pestaña Render está desde la primera pantalla.

@@ -6,6 +6,7 @@
 
 const path = require('path');
 
+const audioProceso = require('../engine/audio-proceso');
 const workspace = require('../engine/workspace');
 
 const versiones = require('../engine/versiones');
@@ -65,29 +66,33 @@ module.exports = function (t) {
         t.deep(r.clases[1].versiones.map(v => v.n), [2], 'un hueco es un hueco: no se inventa la v1');
     });
 
-    t.test('lo de Audio process va aparte y no se mezcla con las versiones', async () => {
-        // El archivo procesado se llama IGUAL que el render del que salió. Si
-        // entrara como una versión más, la clase mostraría dos botones «v2»
-        // indistinguibles y tocar uno abriría cualquiera de los dos.
-        const dir = temporal.carpeta('audio-process');
-        temporal.archivo(dir, 'Clase 03 - Gmail v2.mp4');
-        temporal.archivo(dir, path.join(workspace.AUDIO_DIR, 'Clase 03 - Gmail v2.mp4'));
-        // Lo oculto del trabajo no es una clase: son los WAV intermedios.
-        temporal.archivo(dir, path.join(workspace.AUDIO_DIR, workspace.AUDIO_TRABAJO_DIR, 'c03', 'original.wav'));
+    t.test('cada versión dice si tiene el audio procesado, en su mismo renglón', async () => {
+        // Procesar reemplaza el render en su lugar: la clase procesada es la
+        // misma v2 de siempre, no otra clase ni otra lista.
+        const dir = temporal.carpeta('audio-procesado');
+        const procesada = temporal.archivo(dir, 'Clase 03 - Gmail v2.mp4', 'con la voz de Audio Pro');
+        temporal.archivo(dir, 'Clase 04 - Drive v1.mp4');
+        const r = audioProceso.rutas(dir, 'Clase 03 - Gmail v2.mp4');
+        audioProceso.guardarEstado(r, { hechas: audioProceso.ETAPAS, hecho: { cuando: 'hoy', ...audioProceso.ficha(procesada) } });
+        temporal.archivo(r.trabajo, 'voz-original.m4a');
+        temporal.archivo(r.trabajo, 'original.wav');
 
-        const r = await versiones.escanear(dir);
-        t.eq(r.clases.length, 1, 'una sola clase arriba');
-        t.deep(r.clases[0].versiones.map(v => v.n), [2], 'con una sola versión');
-        t.eq(r.procesadas.length, 1, 'y la procesada, aparte');
-        t.eq(r.procesadas[0].nombre, 'Clase 03 - Gmail');
-        t.ok(r.procesadas[0].versiones[0].ruta.includes(workspace.AUDIO_DIR));
+        const leido = await versiones.escanear(dir);
+        t.eq(leido.clases.length, 2, 'el trabajo oculto no es una clase');
+        t.deep(leido.clases.map(c => c.versiones.length), [1, 1], 'ni una versión de más');
+        t.eq(leido.clases[0].versiones[0].audioProcesado, true);
+        t.eq(leido.clases[1].versiones[0].audioProcesado, false);
+        t.eq('procesadas' in leido, false, 'y ya no hay una lista aparte');
     });
 
-    t.test('sin Audio process, procesadas es una lista vacía y no falta', async () => {
-        const dir = temporal.carpeta('sin-audio-process');
+    t.test('el trabajo de Audio Pro no despierta al vigía', () => {
+        // Adentro de `.audiopro/` se escriben WAV durante minutos. Si contara
+        // como algo en el disco, la lista se encendería de «hay algo nuevo»
+        // mientras el editor procesa.
+        const dir = temporal.carpeta('audio-oculto');
         temporal.archivo(dir, 'Clase 01.mp4');
-        const r = await versiones.escanear(dir);
-        t.deep(r.procesadas, []);
+        temporal.archivo(dir, path.join(workspace.AUDIO_TRABAJO_DIR, 'clase-01-mp4', 'armado.mp4'));
+        t.deep(versiones.rutasEnDisco(dir).map(r => path.basename(r)), ['Clase 01.mp4']);
     });
 
     t.test('las clases salen en orden humano: la 10 después de la 9', async () => {

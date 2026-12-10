@@ -21,6 +21,8 @@
  *       comentario-general.md           lo que aplica a TODAS las clases
  *       comentario-general.json
  *       _referencias/                   logos, manuales de marca, capturas
+ *     .audiopro/                      ← el trabajo de Audio Pro, oculto
+ *       clase-03-hooks-v2-mp4/          el audio original y la ficha
  *
  * **La carpeta de una versión no se crea hasta que hay algo que escribir.** Es
  * la regla que pidió el editor y acá está partida en dos funciones a propósito:
@@ -53,16 +55,14 @@ const REFERENCIAS_DIR = '_referencias';
 const PREVIAS_DIR = 'Pre versions';
 
 /**
- * Donde quedan las clases que pasaron por Audio Pro.
+ * El trabajo de Audio Pro: una carpeta por render, al lado de los renders.
  *
- * La carpeta ES la marca de «esta ya está procesada»: el archivo adentro se
- * llama igual que el render del que salió. La alternativa era un sufijo en el
- * nombre —`… v4 AudioPro.mp4`—, y eso rompe el agrupado por versión de
- * `nombres.js`: la clase se partiría en dos en la lista.
+ * Procesar reemplaza el render en su lugar, con el mismo nombre, y acá queda
+ * lo que hace falta para que eso tenga vuelta: el audio original copiado tal
+ * cual, lo que devolvió Adobe y la ficha de lo que se escribió (ver la
+ * cabecera de `audio-proceso.js`). Empieza con punto para que no la vean el
+ * Finder, el escaneo ni el vigía: no es una entrega ni trabajo del editor.
  */
-const AUDIO_DIR = 'Audio process';
-
-/** El trabajo intermedio del proceso de audio, adentro de `Audio process`. */
 const AUDIO_TRABAJO_DIR = '.audiopro';
 
 /**
@@ -298,11 +298,6 @@ function carpetaPrevias(raiz) {
     return subcarpeta(raiz, PREVIAS_DIR);
 }
 
-/** La carpeta de las clases con el audio procesado, si está. `null` si no. */
-function carpetaAudio(raiz) {
-    return subcarpeta(raiz, AUDIO_DIR);
-}
-
 // ─── Lo que es del curso entero ───────────────────────────────────────
 
 function carpetaGeneral(raiz) {
@@ -382,7 +377,6 @@ module.exports = {
     GENERAL_DIR,
     REFERENCIAS_DIR,
     PREVIAS_DIR,
-    AUDIO_DIR,
     AUDIO_TRABAJO_DIR,
     EXPORTACION_DIR,
     EDICION_ARCHIVO,
@@ -402,7 +396,6 @@ module.exports = {
     tieneComentarios,
     cuantosComentarios,
     carpetaPrevias,
-    carpetaAudio,
     carpetaGeneral,
     archivosGenerales,
     dentroDe,

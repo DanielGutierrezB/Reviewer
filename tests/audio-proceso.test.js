@@ -4,9 +4,11 @@
  * se da por bueno.
  *
  * Lo que más importa acá es lo que cuesta plata o se entrega mal: una etapa
- * que se saltea y vuelve a subir a Adobe lo que ya estaba pagado, y un
+ * que se saltea y vuelve a subir a Adobe lo que ya estaba pagado, un
  * resultado que pasa el control sin llevar la voz limpia adentro —suena bien
- * aislado y nadie lo nota hasta que la clase está publicada—.
+ * aislado y nadie lo nota hasta que la clase está publicada—, una marca de
+ * «procesada» que sigue prendida sobre un render que Claude ya cambió, y un
+ * reemplazo que a mitad de camino deja al editor sin la entrega aprobada.
  */
 
 const fs = require('fs');
@@ -18,18 +20,37 @@ const workspace = require('../engine/workspace');
 const temporal = require('./lib/temporal');
 
 /** Una clase como la que devuelve `versiones.escanear`, con lo justo. */
-const clase = (nombre, versiones) => ({
+const clase = (nombre, versiones, raiz = '/x') => ({
     id: nombre.toLowerCase(),
     nombre,
     versiones: versiones.map((v, i) => ({
         n: i + 1,
         archivo: v.archivo,
-        ruta: `/x/${v.archivo}`,
+        ruta: path.join(raiz, v.archivo),
         etiqueta: `v${i + 1}`,
         edicion: Boolean(v.edicion),
-        media: { duracion: v.duracion || 100 }
+        archivada: Boolean(v.archivada),
+        media: { duracion: v.duracion || 100, conAudio: v.conAudio }
     }))
 });
+
+/**
+ * Un render ya procesado, como lo deja `main/audio.js`: el archivo en la raíz
+ * y su ficha anotada en el `estado.json`.
+ */
+function procesado(dir, archivo, contenido = 'procesado') {
+    const ruta = temporal.archivo(dir, archivo, contenido);
+    const r = proceso.rutas(dir, archivo);
+    temporal.archivo(r.trabajo, 'voz-original.m4a', 'aac');
+    proceso.guardarEstado(r, { hechas: proceso.ETAPAS, fuente: { bytes: 1, mtime: 1 }, hecho: { cuando: 'ayer', ...proceso.ficha(ruta) } });
+    return { ruta, r };
+}
+
+/** Le cambia la fecha a un archivo, como cuando alguien lo vuelve a escribir. */
+function tocar(ruta, segundos = 60) {
+    const st = fs.statSync(ruta);
+    fs.utimesSync(ruta, st.atime, new Date(st.mtimeMs + segundos * 1000));
+}
 
 const bueno = {
     modo: 2, desfaseSeg: 0.002, duracionAudio: 438.8, duracionVideo: 438.82,
@@ -51,15 +72,26 @@ module.exports = function (t) {
 
     t.test('una clase ya procesada entra sin marcar, no se saltea', () => {
         // Volver a procesarla es legítimo —se cambió algo y se rehizo— pero
-        // tiene que ser una decisión: marcada de entrada gastaría créditos en
+        // tiene que ser una decisión: marcada de entrada gastaría tiempo en
         // todo lo que ya estaba hecho.
         const dir = temporal.carpeta('audio-hecha');
-        temporal.archivo(dir, path.join(workspace.AUDIO_DIR, 'Clase 01 v2.mp4'));
-        const c = proceso.candidatas([clase('Clase 01', [{ archivo: 'Clase 01 v2.mp4' }])], dir);
+        procesado(dir, 'Clase 01 v2.mp4');
+        const c = proceso.candidatas([clase('Clase 01', [{ archivo: 'Clase 01 v2.mp4' }], dir)], dir);
         t.eq(c[0].hecha, true);
         t.eq(c[0].marcada, false);
         t.eq(c[0].sePuede, true, 'pero se puede volver a procesar');
-        t.tiene(c[0].motivo, 'Ya está');
+        t.tiene(c[0].motivo, 'Ya tiene el audio procesado');
+    });
+
+    t.test('una procesada que Claude volvió a entregar vuelve a venir marcada', () => {
+        // Es lo que pidió el editor: si Claude rehace la clase, hay que volver
+        // a procesar la nueva y ya. Nadie tiene que acordarse de desmarcarla.
+        const dir = temporal.carpeta('audio-hecha-pisada');
+        const { ruta } = procesado(dir, 'Clase 01 v2.mp4');
+        fs.writeFileSync(ruta, 'el corte nuevo, más largo');
+        const c = proceso.candidatas([clase('Clase 01', [{ archivo: 'Clase 01 v2.mp4' }], dir)], dir);
+        t.eq(c[0].hecha, false);
+        t.eq(c[0].marcada, true);
     });
 
     t.test('una edición sin renderizar no se puede procesar', () => {
@@ -70,29 +102,219 @@ module.exports = function (t) {
         t.tiene(c[0].motivo, 'sin renderizar');
     });
 
-    t.test('lo oculto del trabajo no se cuenta como procesado', () => {
-        // Adentro de `Audio process` vive `.audiopro/`, con los intermedios. Si
-        // entrara en la cuenta, una clase a medio procesar figuraría como lista.
-        const dir = temporal.carpeta('audio-oculto');
-        temporal.archivo(dir, path.join(workspace.AUDIO_DIR, workspace.AUDIO_TRABAJO_DIR, 'clase-01', 'original.wav'));
-        t.deep(proceso.archivosProcesados(dir).map(r => path.basename(r)), []);
+    t.test('ni una archivada ni un render mudo', () => {
+        // La archivada no tiene un render en la raíz que reemplazar, y a uno
+        // sin audio no hay qué sacarle.
+        const dir = temporal.carpeta('audio-no');
+        const c = proceso.candidatas([
+            clase('Clase 04', [{ archivo: 'Clase 04 v1.mp4', archivada: true }]),
+            clase('Clase 05', [{ archivo: 'Clase 05 v1.mp4', conAudio: false }])
+        ], dir);
+        t.deep(c.map(x => x.sePuede), [false, false]);
+        t.tiene(c[0].motivo, 'Pre versions');
+        t.tiene(c[1].motivo, 'no tiene audio');
     });
 
     t.grupo('Procesar audio: dónde va cada cosa');
 
-    t.test('el resultado se llama igual que el render, en Audio process', () => {
-        // El nombre NO lleva sufijo: `… v4 AudioPro.mp4` rompería el agrupado
-        // por versión y partiría la clase en dos en la lista.
+    t.test('el trabajo va oculto al lado de los renders, y el render es el mismo', () => {
+        // No hay carpeta de resultados: procesar reemplaza el render en su
+        // lugar, con el mismo nombre y la misma versión.
         const r = proceso.rutas('/cursos/x', 'Clase 03 - Gmail v4.mp4');
-        t.eq(r.salida, '/cursos/x/Audio process/Clase 03 - Gmail v4.mp4');
-        t.ok(r.trabajo.includes('/Audio process/.audiopro/'), 'y el trabajo va oculto adentro');
-        t.ok(r.original.startsWith(r.trabajo) && r.master.startsWith(r.trabajo));
+        t.eq(r.render, '/cursos/x/Clase 03 - Gmail v4.mp4');
+        t.eq(path.dirname(r.trabajo), `/cursos/x/${workspace.AUDIO_TRABAJO_DIR}`);
+        t.eq(path.basename(r.vozOriginal), 'voz-original.m4a');
+        for (const k of ['vozOriginal', 'original', 'master', 'armado', 'vuelta', 'estado']) {
+            t.ok(r[k].startsWith(r.trabajo), `${k} adentro del trabajo`);
+        }
     });
 
-    t.test('dos clases distintas no comparten carpeta de trabajo', () => {
+    t.test('lo armado lleva la extensión del render', () => {
+        // ffmpeg elige el contenedor por el nombre: un `.mov` armado como
+        // `.mp4` cambiaría de formato al ocupar su lugar.
+        t.eq(path.extname(proceso.rutas('/x', 'Clase 01.mov').armado), '.mov');
+        t.eq(path.extname(proceso.rutas('/x', 'Clase 01.mp4').vuelta), '.mp4');
+    });
+
+    t.test('dos renders distintos no comparten carpeta de trabajo, ni con otra extensión', () => {
         const a = proceso.rutas('/x', 'Clase 01 v1.mp4');
         const b = proceso.rutas('/x', 'Clase 02 v1.mp4');
+        const c = proceso.rutas('/x', 'Clase 01 v1.mov');
         t.ok(a.trabajo !== b.trabajo);
+        t.ok(a.trabajo !== c.trabajo, 'el .mov tiene su propio audio original');
+    });
+
+    t.grupo('Procesar audio: la marca y cuándo se cae');
+
+    t.test('la versión que escribió Audio Pro tiene el audio procesado', () => {
+        const dir = temporal.carpeta('marca-si');
+        const { ruta } = procesado(dir, 'Clase 01 v2.mp4');
+        t.eq(proceso.tieneAudioProcesado(dir, ruta), true);
+    });
+
+    t.test('sin trabajo guardado, no', () => {
+        const dir = temporal.carpeta('marca-nada');
+        const ruta = temporal.archivo(dir, 'Clase 01 v2.mp4');
+        t.eq(proceso.tieneAudioProcesado(dir, ruta), false);
+    });
+
+    t.test('si el archivo cambió de contenido, la marca se cae sola', () => {
+        // Claude entregó otro corte con el mismo nombre: la voz procesada era
+        // del corte viejo, y figurar como hecha sería entregar la cruda.
+        const dir = temporal.carpeta('marca-pisada');
+        const { ruta } = procesado(dir, 'Clase 01 v2.mp4');
+        fs.writeFileSync(ruta, 'otro render, con otro largo');
+        t.eq(proceso.tieneAudioProcesado(dir, ruta), false);
+    });
+
+    t.test('si solo cambió la fecha, también', () => {
+        // Un render nuevo puede pesar justo lo mismo; lo que no repite es la
+        // fecha al milisegundo.
+        const dir = temporal.carpeta('marca-fecha');
+        const { ruta } = procesado(dir, 'Clase 01 v2.mp4');
+        tocar(ruta);
+        t.eq(proceso.tieneAudioProcesado(dir, ruta), false);
+    });
+
+    t.test('si el archivo ya no está, no', () => {
+        const dir = temporal.carpeta('marca-borrada');
+        const { ruta } = procesado(dir, 'Clase 01 v2.mp4');
+        fs.unlinkSync(ruta);
+        t.eq(proceso.tieneAudioProcesado(dir, ruta), false);
+        t.eq(proceso.situacion(proceso.leerEstado(proceso.rutas(dir, 'Clase 01 v2.mp4')), proceso.ficha(ruta)), 'otro');
+    });
+
+    t.test('una ficha vieja no prende la marca de otro archivo', () => {
+        // El estado anota la del original y la del procesado: que el archivo
+        // coincida con la del original es «sin procesar», no «procesada».
+        const dir = temporal.carpeta('marca-vieja');
+        const ruta = temporal.archivo(dir, 'Clase 01 v2.mp4', 'el original');
+        const r = proceso.rutas(dir, 'Clase 01 v2.mp4');
+        proceso.guardarEstado(r, { hechas: proceso.ETAPAS, fuente: proceso.ficha(ruta), hecho: { cuando: 'ayer', bytes: 999, mtime: 1 } });
+        t.eq(proceso.tieneAudioProcesado(dir, ruta), false);
+        t.eq(proceso.situacion(proceso.leerEstado(r), proceso.ficha(ruta)), 'original');
+    });
+
+    t.test('archivada en Pre versions sigue siendo la misma, con su marca', () => {
+        // Mover un archivo no le cambia ni el tamaño ni la fecha, y la v2
+        // procesada que se archiva al llegar la v3 sigue teniendo esa voz.
+        const dir = temporal.carpeta('marca-archivada');
+        const { ruta } = procesado(dir, 'Clase 01 v2.mp4');
+        const archivada = path.join(dir, workspace.PREVIAS_DIR, 'Clase 01 v2.mp4');
+        fs.mkdirSync(path.dirname(archivada), { recursive: true });
+        fs.renameSync(ruta, archivada);
+        t.eq(proceso.tieneAudioProcesado(dir, archivada), true);
+    });
+
+    t.test('un estado ilegible es «sin procesar», no un error', () => {
+        const dir = temporal.carpeta('marca-rota');
+        const ruta = temporal.archivo(dir, 'Clase 01 v2.mp4');
+        const r = proceso.rutas(dir, 'Clase 01 v2.mp4');
+        temporal.archivo(r.trabajo, 'estado.json', '{ roto');
+        t.eq(proceso.tieneAudioProcesado(dir, ruta), false);
+    });
+
+    t.grupo('Procesar audio: el reemplazo');
+
+    /** Un render a punto de reemplazarse: el original, su estado y lo armado. */
+    function listoParaReemplazar(nombre) {
+        const dir = temporal.carpeta(nombre);
+        const render = temporal.archivo(dir, 'Clase 01 v2.mp4', 'el original');
+        const r = proceso.rutas(dir, 'Clase 01 v2.mp4');
+        const estado = { hechas: proceso.ETAPAS.slice(0, 5), fuente: proceso.ficha(render) };
+        proceso.guardarEstado(r, estado);
+        temporal.archivo(r.trabajo, path.basename(r.armado), 'el procesado, que pesa otra cosa');
+        return { dir, render, r, estado };
+    }
+
+    t.test('el procesado ocupa el lugar del render, con el mismo nombre, y queda marcado', () => {
+        const { dir, render, r, estado } = listoParaReemplazar('reemplazo');
+        const anterior = proceso.ficha(render);
+        const devuelta = proceso.reemplazar(r, estado, r.armado, { procesada: true });
+        t.eq(fs.readFileSync(render, 'utf8'), 'el procesado, que pesa otra cosa');
+        t.eq(fs.existsSync(r.armado), false, 'lo armado se movió, no se copió');
+        t.deep(devuelta, anterior, 'y devuelve la ficha de lo que había, para las cachés');
+        t.eq(proceso.tieneAudioProcesado(dir, render), true);
+        t.deep(fs.readdirSync(dir).filter(n => !n.startsWith('.')), ['Clase 01 v2.mp4'], 'sin temporales al lado del render');
+    });
+
+    t.test('si el rename falla, el render y la ficha quedan como estaban', () => {
+        // Un `rename` que no pasa —un disco que se desmontó— no puede dejar
+        // anotado como procesado un render que sigue siendo el original.
+        const { dir, render, r, estado } = listoParaReemplazar('reemplazo-falla');
+        let error = null;
+        try {
+            proceso.reemplazar(r, estado, r.armado, {
+                procesada: true,
+                mover: () => { throw new Error('EXDEV'); }
+            });
+        } catch (e) {
+            error = e;
+        }
+        t.ok(error, 'el error llega a quien llamó');
+        t.eq(fs.readFileSync(render, 'utf8'), 'el original');
+        t.eq(proceso.leerEstado(r).hecho, undefined, 'sin ficha de procesado en el disco');
+        t.eq(proceso.tieneAudioProcesado(dir, render), false);
+    });
+
+    t.test('la ficha se anota antes de mover: un cierre en el medio no miente', () => {
+        // Lo que se mira es el estado en el instante del `rename`. Si ahí la
+        // ficha no estuviera, un cierre justo después dejaría un render
+        // procesado que figura como original, y procesarlo de nuevo le
+        // mandaría a Adobe su propia salida.
+        const { r, estado } = listoParaReemplazar('reemplazo-orden');
+        let anotadaAlMover = null;
+        proceso.reemplazar(r, estado, r.armado, {
+            procesada: true,
+            mover: (de, a) => {
+                anotadaAlMover = proceso.leerEstado(r).hecho;
+                fs.renameSync(de, a);
+            }
+        });
+        t.ok(anotadaAlMover && anotadaAlMover.bytes > 0, 'la ficha ya estaba escrita');
+    });
+
+    t.test('si Claude cambió el render a mitad del proceso, no se pisa', () => {
+        // Lo armado salió del corte viejo: ponerlo encima tiraría la entrega
+        // nueva sin que nadie se entere.
+        const { render, r, estado } = listoParaReemplazar('reemplazo-cambio');
+        fs.writeFileSync(render, 'la v2 rehecha por Claude, recién llegada');
+        let error = null;
+        try {
+            proceso.reemplazar(r, estado, r.armado, { procesada: true });
+        } catch (e) {
+            error = e;
+        }
+        t.ok(error && /cambió/.test(error.message), error && error.message);
+        t.eq(fs.readFileSync(render, 'utf8'), 'la v2 rehecha por Claude, recién llegada');
+    });
+
+    t.test('volver al original borra la marca y deja el trabajo listo para reprocesar', () => {
+        const { dir, render, r, estado } = listoParaReemplazar('volver');
+        proceso.reemplazar(r, estado, r.armado, { procesada: true });
+        temporal.archivo(r.trabajo, path.basename(r.vuelta), 'el original de vuelta');
+
+        proceso.reemplazar(r, estado, r.vuelta, { procesada: false });
+        t.eq(fs.readFileSync(render, 'utf8'), 'el original de vuelta');
+        t.eq(proceso.tieneAudioProcesado(dir, render), false);
+        const leido = proceso.leerEstado(r);
+        t.eq(leido.hecho, undefined);
+        t.eq(proceso.situacion(leido, proceso.ficha(render)), 'original', 'lo guardado sigue sirviendo');
+    });
+
+    t.test('un render de otro corte tira todo lo guardado', () => {
+        // Hasta el audio original: es el del corte viejo y no calza con esta
+        // imagen.
+        const dir = temporal.carpeta('de-cero');
+        const { ruta, r } = procesado(dir, 'Clase 01 v2.mp4');
+        fs.writeFileSync(ruta, 'otro corte');
+        const estado = proceso.leerEstado(r);
+        t.eq(proceso.situacion(estado, proceso.ficha(ruta)), 'otro');
+        const nuevo = proceso.empezarDeCero(r, proceso.ficha(ruta));
+        t.eq(fs.existsSync(r.vozOriginal), false);
+        t.deep(nuevo.hechas, []);
+        t.eq(nuevo.trackId, null, 'y no se retoma un trabajo de Adobe de otro audio');
+        t.deep(nuevo.fuente, proceso.ficha(ruta));
     });
 
     t.grupo('Procesar audio: retomar sin volver a pagar');
@@ -113,15 +335,47 @@ module.exports = function (t) {
         t.eq(proceso.siguienteEtapa({ hechas: ['extraer', 'adobe'] }, r, falta), 'extraer');
     });
 
-    t.test('el estado se guarda y se relee, con el trabajo de Adobe adentro', () => {
+    t.test('sin el audio original guardado, la extracción no se da por hecha', () => {
+        // Un render reemplazado sin su original sería un camino de ida: no se
+        // podría volver ni reprocesar sin pasar por Adobe lo ya procesado.
+        const r = proceso.rutas('/x', 'Clase 01 v1.mp4');
+        const sinVoz = f => f !== r.vozOriginal;
+        t.eq(proceso.siguienteEtapa({ hechas: ['extraer', 'adobe'] }, r, sinVoz), 'extraer');
+    });
+
+    t.test('rehacer una etapa olvida las que venían después', () => {
+        // Un armado nuevo sin volver a revisarlo se publicaría sin control.
+        const e = { hechas: [...proceso.ETAPAS] };
+        proceso.anotar(e, 'armar');
+        t.deep(e.hechas, ['extraer', 'adobe', 'alinear', 'masterizar', 'armar']);
+        proceso.anotar(e, 'verificar');
+        t.deep(e.hechas, proceso.ETAPAS);
+    });
+
+    t.test('volver a procesar una terminada rehace el master, no Adobe', () => {
+        // Lo de Adobe sale del mismo audio original y daría lo mismo: subirlo
+        // otra vez sería pagar dos veces por el mismo resultado.
+        const e = proceso.paraVolverAProcesar({ hechas: [...proceso.ETAPAS] });
+        t.deep(e.hechas, ['extraer', 'adobe', 'alinear']);
+        const aMedias = proceso.paraVolverAProcesar({ hechas: ['extraer', 'adobe'] });
+        t.deep(aMedias.hechas, ['extraer', 'adobe'], 'una a medio hacer sigue de donde estaba');
+    });
+
+    t.test('el estado se guarda y se relee, con el trabajo de Adobe y las fichas adentro', () => {
         // El `trackId` es lo que evita volver a subir —y volver a pagar— una
-        // clase que ya está del otro lado.
+        // clase que ya está del otro lado. El modo del masterizado también
+        // tiene que sobrevivir: sin él, retomar en la revisión daría «no usó
+        // la voz de Adobe» a un master que sí la usó.
         const dir = temporal.carpeta('audio-estado');
         const r = proceso.rutas(dir, 'Clase 01 v1.mp4');
-        proceso.guardarEstado(r, { hechas: ['extraer'], trackId: 'abc-123', error: null });
+        const fuente = { bytes: 10, mtime: 20 };
+        proceso.guardarEstado(r, { hechas: ['extraer'], trackId: 'abc-123', error: null, modo: 2, voz: 'aac', fuente });
         const leido = proceso.leerEstado(r);
         t.deep(leido.hechas, ['extraer']);
         t.eq(leido.trackId, 'abc-123');
+        t.eq(leido.modo, 2);
+        t.eq(leido.voz, 'aac');
+        t.deep(leido.fuente, fuente);
     });
 
     t.test('un estado ilegible no frena nada: se empieza de cero', () => {
@@ -130,6 +384,30 @@ module.exports = function (t) {
         fs.mkdirSync(r.trabajo, { recursive: true });
         fs.writeFileSync(r.estado, '{ roto');
         t.deep(proceso.leerEstado(r).hechas, []);
+    });
+
+    t.grupo('Procesar audio: lo que se le pide a ffmpeg');
+
+    t.test('el audio original se copia tal cual si es AAC, y sin pérdida si no', () => {
+        const aac = proceso.comandos.guardarOriginal('/r.mp4', '/v.m4a', proceso.codecDeLaVoz('aac'));
+        t.tiene(aac.join(' '), '-c:a copy');
+        t.noTiene(aac.join(' '), '-c:v', 'sin video adentro');
+        const pcm = proceso.comandos.guardarOriginal('/r.mov', '/v.m4a', proceso.codecDeLaVoz('pcm_s16le'));
+        t.tiene(pcm.join(' '), '-c:a alac');
+    });
+
+    t.test('el antes y la vuelta no recodifican el video', () => {
+        // Es lo que hace que alternar caiga en el mismo cuadro: el stream de
+        // imagen es el mismo, copiado.
+        const antes = proceso.comandos.antes('/r.mp4', '/v.m4a', '/a.mp4', true).join(' ');
+        t.tiene(antes, '-c:v copy');
+        t.tiene(antes, '-c:a copy');
+        t.tiene(antes, '-map 0:v:0 -map 1:a:0');
+        t.tiene(proceso.comandos.antes('/r.mp4', '/v.m4a', '/a.mp4', false).join(' '), '-c:a aac',
+            'una voz que el reproductor no abre se pasa a AAC');
+        const vuelta = proceso.comandos.volver('/r.mp4', '/v.m4a', '/b.mp4').join(' ');
+        t.tiene(vuelta, '-c copy');
+        t.tiene(vuelta, '-map 0:v:0 -map 1:a:0');
     });
 
     t.grupo('Procesar audio: el control de calidad');

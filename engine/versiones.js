@@ -40,6 +40,7 @@
 const fs = require('fs');
 const path = require('path');
 
+const audioProceso = require('./audio-proceso');
 const edicionLib = require('./edicion');
 const probe = require('./media-probe');
 const workspace = require('./workspace');
@@ -92,8 +93,14 @@ function archivadasDe(raiz, deLaRaiz) {
 // hace es «¿qué cambió respecto de la v3?», y esa pregunta solo se puede hacer
 // si las dos están en el mismo renglón.
 
-/** Lo que toda versión lleva, sea un render o una edición. */
-function fila(ruta, { n, explicita, archivo, media, archivada = false, edicion = false }) {
+/**
+ * Lo que toda versión lleva, sea un render o una edición.
+ *
+ * `audioProcesado` es una pregunta de la versión y no una lista aparte de
+ * clases: procesar reemplaza el render en su lugar, así que la clase procesada
+ * es la misma v4 de siempre, con otro sonido (ver `audio-proceso.js`).
+ */
+function fila(ruta, { n, explicita, archivo, media, archivada = false, edicion = false, audioProcesado = false }) {
     return {
         n,
         explicita,
@@ -105,6 +112,7 @@ function fila(ruta, { n, explicita, archivo, media, archivada = false, edicion =
         carpeta: workspace.carpetaDeVersion(ruta),
         tieneComentarios: workspace.tieneComentarios(ruta),
         comentarios: workspace.cuantosComentarios(ruta),
+        audioProcesado,
         media
     };
 }
@@ -199,62 +207,17 @@ function versionDeEdicion(carpeta, marcas) {
 }
 
 /**
- * Las clases que pasaron por Audio Pro: lo que hay en `Audio process/`.
- *
- * Van en una lista APARTE de las clases y no como una versión más. El archivo
- * procesado se llama igual que el render del que salió y tiene su mismo
- * número, así que como versión serían dos botones «v4» indistinguibles en la
- * misma clase. Separadas, se ven en su propio grupo y se abren, se escuchan y
- * se comentan igual que cualquier otra.
- */
-async function procesadasDe(raiz) {
-    const carpeta = workspace.carpetaAudio(raiz);
-    if (!carpeta) return [];
-
-    // Sin entrar en lo oculto: adentro vive `.audiopro/`, con los WAV
-    // intermedios de cada clase a medio hacer.
-    const { archivos } = archivosDe(carpeta);
-    if (!archivos.length) return [];
-
-    const medidos = await probe.medirVarios(archivos);
-    const base = ruta => path.basename(ruta, path.extname(ruta));
-    const marcas = marcasDeArchivos(medidos.map(m => base(m.ruta)));
-
-    const porClase = new Map();
-    for (const media of medidos) {
-        const { clase, version, explicita } = partirEntre(base(media.ruta), marcas);
-        agregar(porClase, clase, fila(media.ruta, {
-            n: version,
-            explicita,
-            archivo: path.basename(media.ruta),
-            media
-        }));
-    }
-
-    const clases = [...porClase.values()];
-    for (const c of clases) {
-        c.versiones.sort((a, b) => a.n - b.n || a.archivo.localeCompare(b.archivo, 'es'));
-        c.ultima = c.versiones[c.versiones.length - 1];
-        c.conComentarios = c.versiones.filter(v => v.tieneComentarios).length;
-    }
-    clases.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { numeric: true }));
-    return clases;
-}
-
-/**
  * Lee una carpeta y devuelve sus clases, cada una con sus versiones medidas.
  *
  * Las versiones van de la más vieja a la más nueva y la última es la que se
  * abre: revisar es mirar lo último que entregó Claude, y empezar por la v1
  * obligaría a un clic en cada clase para llegar a donde uno quería estar.
  *
- * `procesadas` son las que ya pasaron por Audio Pro, en su propia lista.
- *
- * @returns {Promise<{raiz:string, error:string|null, clases:Array, procesadas:Array}>}
+ * @returns {Promise<{raiz:string, error:string|null, clases:Array}>}
  */
 async function escanear(raiz) {
     const { error, archivos } = archivosDe(raiz);
-    if (error) return { raiz, error, clases: [], procesadas: [] };
+    if (error) return { raiz, error, clases: [] };
 
     const guardadas = archivadasDe(raiz, archivos);
     const archivada = new Set(guardadas);
@@ -274,6 +237,7 @@ async function escanear(raiz) {
             explicita,
             archivada: archivada.has(media.ruta),
             archivo: path.basename(media.ruta),
+            audioProcesado: audioProceso.tieneAudioProcesado(raiz, media.ruta),
             media
         }));
     }
@@ -313,7 +277,7 @@ async function escanear(raiz) {
     // la 2.
     clases.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { numeric: true }));
 
-    return { raiz, error: null, clases, procesadas: await procesadasDe(raiz) };
+    return { raiz, error: null, clases };
 }
 
 /**
@@ -328,9 +292,7 @@ async function escanear(raiz) {
 function rutasEnDisco(raiz) {
     const { archivos } = archivosDe(raiz);
     const ediciones = edicionLib.todasEn(raiz).map(c => path.join(c, edicionLib.ARCHIVO));
-    const audio = workspace.carpetaAudio(raiz);
-    const procesadas = audio ? archivosDe(audio).archivos : [];
-    return [...archivos, ...archivadasDe(raiz, archivos), ...ediciones, ...procesadas];
+    return [...archivos, ...archivadasDe(raiz, archivos), ...ediciones];
 }
 
 /** Las rutas que la ventana va a poder pedirle al protocolo. */

@@ -482,8 +482,38 @@ casilla, todas marcadas salvo las que ya están hechas. «Procesar» le hace a
 cada una lo mismo que el panel de Audio Pro hace con una secuencia en Premiere
 —sacar el audio, limpiarlo con Adobe Podcast, alinearlo, masterizarlo con la
 cadena de Audio Pro— y lo junta con el video **copiado sin recodificar**: la
-imagen queda idéntica a la aprobada. El resultado va a `Audio process/`, con el
-mismo nombre del render, y aparece en la lista en su propio grupo.
+imagen queda idéntica a la aprobada. El resultado **reemplaza al render en su
+lugar**, con el mismo nombre y la misma versión: la clase sigue siendo la v4 y
+se abre desde el mismo renglón. Si Claude entrega una v5, esa se procesa
+aparte y listo.
+
+Cada renglón dice si su última versión tiene el audio procesado: un círculo
+azul con la onda, colgado de la esquina de la cajita de versión. Colgado y no
+al lado, porque al lado empujaría el nombre en la columna angosta. Con una
+versión procesada abierta aparece **Antes · Después** a la derecha del
+transporte: el «antes» es el mismo video con el audio original, y alternar
+cambia la fuente del `<video>` en el mismo momento y sin pausar, así que se
+oye la diferencia sobre la misma palabra. Mientras suena el antes, la mitad
+encendida es ámbar y hay un cartel sobre la imagen, que también se ve a
+pantalla completa. El antes se arma la primera vez que se pide —un remux de
+segundos, sin recodificar— y queda en la caché, de modo que «Vaciar los videos
+preparados» se lo lleva con los proxies.
+
+**Volver al audio original** deshace el proceso de la clase abierta. Está en
+el menú «···» del modo de Audio Pro, con confirmación, y no al lado del botón
+de antes y después: ese se aprieta muchas veces seguidas, y un clic corrido
+reemplazaría el render. Lo de Adobe se conserva, así que procesarla otra vez
+no lo vuelve a pagar.
+
+```
+Renders de Claude/
+├── Clase 03 - Hooks v4.mp4         ← el render, con la voz terminada
+└── .audiopro/                      ← oculto: el trabajo de Audio Pro
+    └── clase-03-hooks-v4-mp4/
+        ├── voz-original.m4a        ← el audio con el que lo entregó Claude
+        ├── estado.json             ← las etapas, el trabajo de Adobe y la ficha
+        └── …                       ← lo intermedio: WAV, master
+```
 
 Van **tres a la vez**, y cada clase lleva su barra de avance debajo del nombre:
 azul mientras trabaja, verde cuando terminó, sin barra la que espera turno. El
@@ -496,8 +526,37 @@ subirlo, y una clase de veinte minutos son unos 170 MB adentro del proceso
 principal. Y los créditos: cada clase que Adobe aceptó y después quedó frenada
 es un trabajo colgado del otro lado.
 
-Seis decisiones que explican el resto:
+Nueve decisiones que explican el resto:
 
+- **El audio original se guarda siempre, y no por el botón de antes y
+  después.** Con el render reemplazado, procesarlo otra vez le mandaría a
+  Adobe un audio que ya pasó por Adobe, y eso se degrada en cada vuelta. Así
+  que antes de tocar nada el audio del render se copia a `voz-original.m4a`, y
+  de ahí sale todo: la extracción para la cadena, el «antes» y volver al
+  original. Sale gratis: el audio de un render ya es AAC y se copia el stream
+  tal cual, sin recodificar —el mismo audio bit a bit, unos megas, un
+  instante—. Si un render trae PCM, que no entra en un `.m4a` copiado, se
+  guarda en ALAC, que es sin pérdida.
+- **La marca de «procesada» se cae sola.** `estado.json` guarda el tamaño y la
+  fecha del archivo que escribió Audio Pro, y la clase figura procesada solo
+  si el render que hay hoy en el disco es ESE. Si Claude entrega otro corte
+  con el mismo nombre, o lo pisa, ya no coincide y la clase vuelve a figurar
+  pendiente sin que nadie borre nada. Una marca que hubiera que borrar a mano
+  mentiría el día que alguien se olvida, y lo que dejaría pasar es justo lo
+  caro: una clase con la voz cruda dada por terminada. Y lo guardado de otro
+  corte se tira entero al volver a procesar: su audio original es de otra
+  imagen y su trabajo de Adobe, de otro audio.
+- **El reemplazo es un `rename` y nada más.** El video nuevo se arma en
+  `.audiopro/`, se revisa, y recién después ocupa el lugar del render. Nunca
+  se escribe encima: un ffmpeg cortado a la mitad dejaría al editor sin la
+  entrega aprobada. Como `.audiopro/` está al lado de los renders, el
+  `rename` es dentro del mismo volumen y pasa entero o no pasa. La ficha se
+  anota justo antes de mover —el `rename` no cambia tamaño ni fecha—, así que
+  un cierre en el medio deja las cosas como estaban; y si el render cambió
+  mientras la clase estaba en Adobe, no se pisa la entrega nueva. Después del
+  reemplazo se borran el proxy, la onda y el «antes» que salieron del render
+  viejo, y la ventana recarga el video si lo tenía abierto, en el mismo
+  momento.
 - **El motor no se reescribió: se copia.** `engine/audiopro/` es el mismo
   código del panel de Premiere, traído de un tag por `tools/sync-audiopro.sh`,
   con la huella de cada archivo en `MANIFIESTO.json` y un test que la compara.
@@ -514,8 +573,7 @@ Seis decisiones que explican el resto:
 - **Nada se publica sin pasar el control**: el masterizado tiene que haber
   usado la voz de Adobe (`mode 2`), el audio tiene que durar lo que el video,
   no haberse corrido más de medio cuadro y quedar en −16 LUFS con pico ≤ −2
-  dBTP. Lo que no pasa queda en error con el motivo y `Audio process/` no
-  recibe nada.
+  dBTP. Lo que no pasa queda en error con el motivo y el render no se toca.
 - **El freno por créditos pasa una sola vez, con varias en vuelo.** Si tres
   clases reciben el «no hay más créditos» juntas, el lote se frena una vez y
   las otras dos solo se suman a la espera; la hora de vuelta la anota la

@@ -106,6 +106,22 @@
     color: var(--accent);
 }
 .version.es-archivada.is-activa { border-color: var(--accent); }
+/* La misma marca de audio procesado que la lista, pero adentro del botón y
+   no colgada: la esquina ya la usa el punto de los comentarios, y acá arriba
+   sobra lugar. En la activa se invierte, o sería azul sobre azul. */
+.version .marca-audio {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 12px;
+    height: 12px;
+    margin-left: 5px;
+    vertical-align: -1px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: #06111f;
+}
+.version.is-activa .marca-audio { background: #06111f; color: var(--accent); }
 
 /* ── El escenario ───────────────────────────────────────────── */
 
@@ -591,7 +607,52 @@
 .mandos { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; }
 .mandos-reloj { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
 .mandos-transporte { display: flex; align-items: center; gap: 4px; }
-.mandos-velocidad { display: flex; justify-content: flex-end; }
+.mandos-velocidad { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
+
+/* Antes y después: dos mitades de una misma pastilla, y la que suena con el
+   fondo lleno. El «antes» encendido va en ámbar y no en el azul de siempre:
+   es el estado de excepción —lo que se escucha NO es lo que se entrega— y
+   tiene que leerse distinto de un vistazo, igual que su cartel sobre la
+   imagen. */
+.antes-despues {
+    display: inline-flex;
+    flex: none;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+}
+.antes-despues button {
+    font: inherit;
+    font-size: 11px;
+    line-height: 1;
+    padding: 4px 9px;
+    border: 0;
+    background: transparent;
+    color: var(--text-mute);
+    cursor: pointer;
+}
+.antes-despues button + button { border-left: 1px solid var(--border); }
+.antes-despues button:hover { color: var(--text); background: var(--surface-2); }
+.antes-despues button.is-activo { background: var(--accent); color: #06111f; font-weight: 600; }
+.antes-despues button[data-audio="antes"].is-activo { background: var(--warn); color: #1d1300; }
+.antes-despues.is-cambiando button { cursor: progress; }
+.antes-despues.is-cambiando button:not(.is-activo) { animation: audio-latido 1s ease-in-out infinite; }
+
+/* El cartel de «estás escuchando el antes», arriba a la izquierda: arriba al
+   medio está el de velocidad y a la derecha el del zoom. */
+.antes-cartel {
+    position: absolute;
+    top: 14px;
+    left: 14px;
+    z-index: 3;
+    font-size: 12px;
+    font-weight: 600;
+    color: #1d1300;
+    background: var(--warn);
+    border-radius: 8px;
+    padding: 5px 10px;
+    pointer-events: none;
+}
 .icono-play { font-size: 15px; min-width: 34px; }
 .reloj { font-size: 12px; color: var(--text); font-variant-numeric: tabular-nums; }
 .reloj-dim { color: var(--text-mute); }

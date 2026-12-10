@@ -159,6 +159,9 @@ body.es-cine.sin-cursor video { cursor: none; }
    ENCIMA del escenario y se queda con los clics de los primeros 100 px, así
    que ahí arriba el botón de encajar se vería y no se podría apretar. */
 body.es-cine .zoom-pastilla { top: 104px; }
+/* El cartel del «antes» baja con ella: la cabecera que flota lo taparía justo
+   cuando aparece, que es cuando más hace falta leerlo. */
+body.es-cine .antes-cartel { top: 104px; }
 
 /* El redactor compacto, a pantalla completa, flota con las demás: `paneles.js`
    lo manda a `#redactor-compacto` porque la columna de comentarios no está. */

@@ -92,6 +92,13 @@ contextBridge.exposeInMainWorld('rv', {
     audioProcesar: archivos => ipcRenderer.invoke('audio-procesar', { archivos }),
     audioCancelar: () => ipcRenderer.invoke('audio-cancelar'),
     alAvanzarAudio: escuchar('audio-avance'),
+    // Procesar reemplaza el render en su lugar. `audioAntes` arma el mismo
+    // video con el audio original, para escuchar la diferencia; `audioVolver`
+    // deshace el proceso. El aviso llega cuando un render cambió de audio,
+    // por cualquiera de los dos caminos, para que la ventana lo recargue.
+    audioAntes: ruta => ipcRenderer.invoke('audio-antes', ruta),
+    audioVolver: ruta => ipcRenderer.invoke('audio-volver', ruta),
+    alReemplazarAudio: escuchar('audio-reemplazado'),
     abrirEdicion: ruta => ipcRenderer.invoke('abrir-edicion', ruta),
     exportarFeedback: clase => ipcRenderer.invoke('exportar-feedback', { clase }),
 

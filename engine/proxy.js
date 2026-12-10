@@ -105,6 +105,24 @@ function haceFalta(media) {
  * pueda mirar y entender; el hash es lo que la hace correcta.
  */
 function rutaDeProxy(rutaOriginal) {
+    return enCache(rutaOriginal, '.mp4');
+}
+
+/**
+ * Dónde va el «antes» de un render con el audio procesado: el mismo video con
+ * el audio que tenía antes de Audio Pro (ver `main/audio.js`).
+ *
+ * Acá y con la misma huella que el proxy por dos razones. La huella es la del
+ * render procesado, así que volver a procesarlo o volver al original le cambia
+ * la clave y el «antes» viejo deja de encontrarse solo. Y vive en la misma
+ * carpeta, así que «Vaciar los videos preparados» se lo lleva junto con los
+ * proxies: es otra copia que la app sabe rehacer.
+ */
+function rutaDeAntes(rutaRender) {
+    return enCache(rutaRender, '.antes.mp4');
+}
+
+function enCache(rutaOriginal, sufijo) {
     let st;
     try {
         st = fs.statSync(rutaOriginal);
@@ -117,7 +135,7 @@ function rutaDeProxy(rutaOriginal) {
         .digest('hex')
         .slice(0, 12);
     const base = path.basename(rutaOriginal, path.extname(rutaOriginal)).slice(0, 60);
-    return path.join(carpetaCache(), `${base}-${huella}.mp4`);
+    return path.join(carpetaCache(), `${base}-${huella}${sufijo}`);
 }
 
 /** El proxy ya hecho, si está. */
@@ -269,6 +287,7 @@ module.exports = {
     carpetaCache,
     haceFalta,
     rutaDeProxy,
+    rutaDeAntes,
     yaHecho,
     argumentos,
     armar,

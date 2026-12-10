@@ -220,6 +220,13 @@ export const mejorar = refinar;
 /** La tilde de un comentario hecho, adentro de su círculo. */
 export const hecho = svg(`<path ${LINEA} stroke-width="3" d="M6 12.5 L10.5 17 L18.5 8"/>`, 12);
 
+/**
+ * La marca de «audio procesado»: la onda del botón de Audio Pro con tres
+ * barras en vez de cinco y el trazo grueso. Se pinta a 7 px adentro de un
+ * círculo, y a ese tamaño cinco barras de 2.2 se funden en una mancha.
+ */
+export const audioProcesado = svg(`<path ${LINEA} stroke-width="4.5" d="M6 9 V15 M12 5 V19 M18 9 V15"/>`, 7);
+
 /** Exportar una clase: la bandeja, con lo que sale hacia arriba. */
 export const exportar = svg(
     `<path ${LINEA} d="M5 13.5 V17.5 A1.5 1.5 0 0 0 6.5 19 H17.5 A1.5 1.5 0 0 0 19 17.5 V13.5"/>` +

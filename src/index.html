@@ -127,7 +127,7 @@
                     <span class="audio-quien" id="audio-quien">Desconectado</span>
                     <button type="button" class="btn btn-ghost btn-chico" id="audio-entrar">Conectar con Adobe</button>
                     <button type="button" class="icono icono-chico" id="audio-mas"
-                            title="Cerrar sesión, o pegar el token a mano">···</button>
+                            title="Cerrar sesión, pegar el token a mano o volver al audio original">···</button>
                 </div>
                 <div class="audio-menu" id="audio-menu" hidden>
                     <button type="button" class="btn btn-ghost btn-chico btn-ancho" id="audio-salir">Cerrar sesión de Adobe</button>
@@ -137,6 +137,14 @@
                         <input type="password" id="audio-token" spellcheck="false" autocomplete="off" placeholder="Pegá el token (eyJ…)">
                     </label>
                     <button type="button" class="btn btn-ghost btn-chico btn-ancho" id="audio-usar-token">Usar este token</button>
+                    <!-- Deshacer el proceso vive acá, dos clics adentro del
+                         modo de Audio Pro y con confirmación, y no al lado del
+                         botón de antes y después: ese se aprieta muchas veces
+                         seguidas, y un clic corrido reemplazaría el render. -->
+                    <div class="audio-volver" id="audio-volver-caja" hidden>
+                        <button type="button" class="btn btn-ghost btn-chico btn-ancho" id="audio-volver">Volver al original…</button>
+                        <p class="audio-nota" id="audio-volver-nota"></p>
+                    </div>
                 </div>
                 <p class="audio-aviso" id="audio-aviso"></p>
                 <p class="audio-cuidado" id="audio-cuidado">Adobe borra lo que no sea voz: procesá versiones sin música ni efectos.</p>
@@ -224,6 +232,11 @@
                     <span id="zoom-cuanto">100 %</span>
                     <span class="zoom-icono" id="zoom-icono"></span>
                 </button>
+                <!-- Mientras suena el audio de antes de Audio Pro. Sobre la
+                     imagen y no solo en el botón de abajo: a pantalla
+                     completa el transporte se esconde, y comentar el sonido
+                     creyendo que es el procesado es el error que esto evita. -->
+                <div class="antes-cartel" id="antes-cartel" hidden>Antes · el audio sin procesar</div>
                 <div class="escenario-aviso" id="escenario-aviso" hidden>
                     <p id="escenario-aviso-texto"></p>
                     <div class="barra"><div class="barra-llena" id="escenario-barra"></div></div>
@@ -324,6 +337,18 @@
                     </div>
                     <div class="mandos-velocidad">
                         <button class="shuttle mono" id="shuttle" hidden title="Volver a 1× (K)"></button>
+                        <!-- Antes y después de Audio Pro, solo en una versión
+                             con el audio procesado. Las dos palabras a la
+                             vista y la que suena marcada: un interruptor de
+                             un solo botón no dice en qué posición está. Va
+                             último para que el shuttle, que aparece y
+                             desaparece, no lo corra de lugar. -->
+                        <div class="antes-despues" id="antes-despues" role="group" aria-label="Qué audio suena" hidden>
+                            <button type="button" data-audio="antes" aria-pressed="false"
+                                    title="El audio de antes de Audio Pro, como lo entregó Claude">Antes</button>
+                            <button type="button" data-audio="despues" aria-pressed="true"
+                                    title="El audio procesado con Audio Pro, que es el que tiene el render">Después</button>
+                        </div>
                     </div>
                 </div>
             </div>

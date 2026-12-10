@@ -388,18 +388,9 @@ kbd {
 .clase-avance.is-error > span { background: var(--err); }
 .clase-avance.is-esperando > span { background: var(--warn); }
 
-/* El título de un grupo en la lista de clases: hoy, «Audio process». No es un
-   botón ni se puede plegar —son unas pocas clases y plegarlas sería esconder
-   justo lo que se acaba de hacer—, es una separación con su cuenta. */
-.clases-grupo {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    padding: 14px 10px 4px;
-    font-size: 11px;
-    color: var(--text-mute);
-}
-.clases-grupo-cuenta { font-variant-numeric: tabular-nums; }
+/* «Volver al audio original», al final del menú y separado de lo de la
+   sesión: es de la clase abierta, no de la cuenta de Adobe. */
+.audio-volver { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
 
 .recientes { margin-top: 30px; text-align: left; border-top: 1px solid var(--border-soft); padding-top: 18px; }
 .recientes h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--text-mute); margin-bottom: 8px; }
@@ -672,6 +663,39 @@ kbd {
 }
 .clase-v.tiene { color: var(--abierto); border-color: rgba(245, 181, 68, .45); }
 .clase.is-activa .clase-v { background: var(--bg); }
+
+/* La marca de audio procesado, colgada de la esquina de arriba a la derecha
+   de la cajita. Con `position: absolute` no ocupa lugar en la fila: la
+   cajita mide lo mismo con marca y sin ella, así que no corre el nombre ni
+   la duración, y no hay renglones de dos anchos distintos en la lista.
+
+   10 px y no más, porque tiene que caber en el aire que el renglón ya tiene:
+   sobresale 5 arriba y 6 a la derecha, y el botón tiene 5 y 7 de padding.
+   Más grande se saldría del renglón y, en la columna angosta, se cortaría
+   contra el borde o haría aparecer una barra horizontal.
+
+   Azul de acento y con dibujo: el verde ya es «entrega nueva» y el ámbar
+   «la comentaste», y un punto de un tercer color solo se distinguiría por el
+   color. La onda adentro es la del botón de Audio Pro de la cabecera. El aro
+   del color del renglón la separa de la cajita sin un borde más. */
+.clase-v.con-audio { position: relative; }
+.clase-v .marca-audio {
+    position: absolute;
+    top: -5px;
+    right: -6px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--accent);
+    color: #06111f;
+    box-shadow: 0 0 0 1.5px var(--surface);
+}
+.clase-v .marca-audio svg { display: block; }
+.clase:hover .clase-v .marca-audio { box-shadow: 0 0 0 1.5px var(--surface-2); }
+.clase.is-activa .clase-v .marca-audio { box-shadow: 0 0 0 1.5px var(--surface-3); }
 
 /* Verde: esta clase tiene una entrega que todavía no miraste. Es el nombre y
    no una cajita más porque el nombre es lo que el ojo barre al buscar en qué

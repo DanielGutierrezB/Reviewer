@@ -73,6 +73,17 @@ module.exports = function (t) {
         t.ok(!/Frame\.io/i.test(skill.plantilla()));
     });
 
+    t.test('el audio procesado se explica con las carpetas que el código escribe', () => {
+        // Claude busca la ficha en un camino que el skill le describe con un
+        // ejemplo; si el código arma otro nombre, la busca donde no está y
+        // trata una voz terminada como cruda. Y la carpeta `Audio process/` ya
+        // no existe: un skill que la nombrara lo mandaría a buscarla.
+        const texto = skill.plantilla();
+        t.ok(texto.includes(`${workspace.AUDIO_TRABAJO_DIR}/`), `nombra ${workspace.AUDIO_TRABAJO_DIR}/`);
+        t.ok(texto.includes(`${workspace.slug('Clase 03 - Gmail v4.mp4')}/`), 'con la carpeta de trabajo como la arma el código');
+        t.ok(!/Audio process/i.test(texto), 'y nada de la carpeta vieja');
+    });
+
     t.test('y las del taller, que Reviewer lee del disco', () => {
         const texto = skill.plantilla();
         for (const archivo of [taller.LATIDO, taller.PARAR, taller.COLA, taller.ESTADO, taller.LOG, `${taller.TAREAS}/`]) {

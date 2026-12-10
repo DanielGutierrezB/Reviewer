@@ -8,7 +8,7 @@
  */
 
 import { $, anotar, avisar, enCampoDeTexto, escapar, nombreDe } from './chrome.js';
-import { estado, claseActual, comentarioPorId, fps, rutaActual, todasLasClases } from './estado.js';
+import { estado, claseActual, comentarioPorId, fps, rutaActual } from './estado.js';
 import * as fmt from './formato.js';
 import * as reproductor from './reproductor.js';
 import * as dibujo from './dibujo.js';
@@ -33,6 +33,7 @@ import * as onda from './onda.js';
 import * as encuadre from './encuadre.js';
 import * as fondo from './fondo.js';
 import * as audio from './audio.js';
+import * as antesDespues from './antes-despues.js';
 import * as cine from './cine.js';
 import * as foco from './foco.js';
 import * as atajos from './atajos.js';
@@ -87,7 +88,6 @@ async function abrirCarpeta(raiz) {
 
     estado.raiz = r.raiz;
     estado.clases = r.clases;
-    estado.procesadas = r.procesadas || [];
     estado.general = r.general;
     estado.nuevas.clear();
     estado.referencias = await window.rv.referenciasListar();
@@ -148,8 +148,7 @@ async function recargar() {
         const antes = claseActual();
         const estabaEnLaUltima = Boolean(antes && ruta && ultimaDe(antes) && ultimaDe(antes).ruta === ruta);
         estado.clases = r.clases;
-        estado.procesadas = r.procesadas || [];
-        estado.general = r.general;
+            estado.general = r.general;
         general.pintar();
 
         // El botón vuelve a apagarse pero los renglones siguen verdes: lo que
@@ -234,16 +233,63 @@ async function hizoClaude({ cuantos, rutas }) {
     avisar(cuantos === 1 ? 'Claude marcó 1 comentario como hecho.' : `Claude marcó ${cuantos} comentarios como hechos.`, 'bien');
 }
 
+/**
+ * Audio Pro reemplazó un render en el disco: lo procesó, o lo devolvió a su
+ * audio original.
+ *
+ * La marca del renglón cambia en el acto, sin esperar a que termine el lote. Y
+ * si es el que está abierto se recarga ahí mismo, en el mismo momento y
+ * sonando si sonaba: lo que se escucha ya no es el archivo que hay en el disco.
+ * La url lleva una marca al final para que el `<video>` no reuse lo que ya
+ * tenía cargado de esa misma ruta.
+ *
+ * Con proxy es una apertura entera y no un cambio de fuente: la copia vieja se
+ * borró con el reemplazo y hay que esperar la nueva, con su cartel de avance.
+ * Lo mismo si el cambio de fuente no carga: una apertura entera al menos dice
+ * por qué.
+ */
+async function cambioElAudio({ ruta, procesado }) {
+    for (const clase of estado.clases) {
+        for (const v of clase.versiones) if (v.ruta === ruta) v.audioProcesado = procesado;
+    }
+    pintarClases();
+    pintarVersiones();
+    audio.pintarVolver();
+
+    const version = estado.version;
+    if (!version || version.ruta !== ruta) return;
+    antesDespues.cerrar();
+
+    let url = null;
+    if (!(version.proxy && version.proxy.hace)) {
+        const r = await window.rv.prepararVideo(ruta);
+        if (estado.version !== version) return;
+        const fresca = r.ok ? `${r.url}?v=${Date.now()}` : null;
+        if (fresca && await reproductor.cambiarFuente(fresca)) url = fresca;
+        if (estado.version !== version) return;
+    }
+    if (!url) {
+        const t = reproductor.tiempo();
+        const abierto = await reproductor.abrir(version);
+        if (!abierto.ok || estado.version !== version) return;
+        reproductor.irA(t, true);
+        url = abierto.url;
+    }
+    antesDespues.abrir(version, url);
+    onda.abrir(version);
+    pantalla.mostrar(url, version.media);
+}
+
 function volverAlInicio() {
     reproductor.cerrar();
     onda.cerrar();
+    antesDespues.cerrar();
     dibujo.activar(false);
     redactor.cerrar();
     pantalla.cerrar();
     historial.abrir(null);
     estado.raiz = null;
     estado.clases = [];
-    estado.procesadas = [];
     estado.claseId = null;
     estado.version = null;
     estado.datos = null;
@@ -276,8 +322,7 @@ async function revisarEntrega(ruta) {
             const r = await window.rv.abrirCarpeta(estado.raiz);
             if (r.ok && r.clases.length) {
                 estado.clases = r.clases;
-                estado.procesadas = r.procesadas || [];
-                estado.general = r.general;
+                            estado.general = r.general;
                 general.pintar();
             }
         }
@@ -311,19 +356,6 @@ function pintarClases() {
     $('#clases-cuenta').textContent = `${estado.clases.length}`;
 
     for (const clase of estado.clases) lista.appendChild(renglonDeClase(clase));
-
-    // Las que ya pasaron por Audio Pro van en su propio grupo, al final: son
-    // los mismos renders con otro audio, y en la lista de arriba se verían
-    // como clases repetidas.
-    if (estado.procesadas.length) {
-        const titulo = document.createElement('li');
-        titulo.className = 'clases-grupo';
-        titulo.innerHTML = `<span>Audio process</span><span class="clases-grupo-cuenta">${estado.procesadas.length}</span>`;
-        titulo.title = 'Clases con el audio pasado por Audio Pro. Se abren y se comentan como cualquier otra.';
-        lista.appendChild(titulo);
-        for (const clase of estado.procesadas) lista.appendChild(renglonDeClase(clase));
-    }
-
     pintarTotal();
 }
 
@@ -347,7 +379,7 @@ function renglonDeClase(clase) {
     // Eligiendo qué procesar, el renglón lleva su casilla delante y, cuando
     // el lote arranca, en qué anda. Va en el mismo renglón y no en una lista
     // aparte: elegir clases es mirar la lista de clases.
-    if (audio.eligiendo() && !clase.procesada) li.prepend(casillaDeAudio(clase));
+    if (audio.eligiendo()) li.prepend(casillaDeAudio(clase));
     return li;
 }
 
@@ -487,10 +519,29 @@ function cajitaDeVersion(clase) {
     const cuantas = clase.versiones.length;
     const comentadas = clase.versiones.filter(v => v.tieneComentarios).map(v => v.etiqueta);
     const detalle = `${cuantas} ${cuantas === 1 ? 'versión' : 'versiones'}`
-        + (comentadas.length ? ` · con comentarios: ${comentadas.join(', ')}` : ' · sin comentarios');
+        + (comentadas.length ? ` · con comentarios: ${comentadas.join(', ')}` : ' · sin comentarios')
+        + (ultima.audioProcesado ? ` · la ${ultima.etiqueta} tiene el audio procesado con Audio Pro` : '');
 
-    return `<span class="clase-v${ultima.tieneComentarios ? ' tiene' : ''}"
-                  title="${escapar(detalle)}">${escapar(nombreCorto(ultima))}</span>`;
+    return `<span class="clase-v${ultima.tieneComentarios ? ' tiene' : ''}${ultima.audioProcesado ? ' con-audio' : ''}"
+                  title="${escapar(detalle)}">${escapar(nombreCorto(ultima))}${marcaDeAudio(ultima)}</span>`;
+}
+
+/**
+ * La marca de «audio procesado»: un círculo con la onda de Audio Pro, colgado
+ * de la esquina de la cajita de versión.
+ *
+ * Colgado y no al lado, porque al lado empujaría: a 170 px de columna, con la
+ * casilla del modo selección delante, cada píxel que gana la marca lo pierde
+ * el nombre, y la marca aparecería y desaparecería corriendo los nombres de
+ * unas clases y no de otras. Encima de la esquina no ocupa lugar en la fila;
+ * vive en el aire del padding del renglón.
+ *
+ * Es de la última versión, como la cajita: es la que se abre y la que se
+ * entrega, y una clase con la v3 procesada y una v4 nueva tiene que figurar
+ * pendiente.
+ */
+function marcaDeAudio(version) {
+    return version.audioProcesado ? `<span class="marca-audio" aria-hidden="true">${iconos.audioProcesado}</span>` : '';
 }
 
 /**
@@ -519,8 +570,9 @@ function pintarVersiones() {
             + (estado.version && version.ruta === estado.version.ruta ? ' is-activa' : '')
             + (version.tieneComentarios ? ' tiene' : '')
             + (version.archivada ? ' es-archivada' : '')
-            + (version.edicion ? ' es-edicion' : '');
-        boton.textContent = nombreCorto(version);
+            + (version.edicion ? ' es-edicion' : '')
+            + (version.audioProcesado ? ' con-audio' : '');
+        boton.innerHTML = escapar(nombreCorto(version)) + marcaDeAudio(version);
 
         // Que esté archivada se dice, porque cambia dónde está el archivo: el
         // que abre una v1 y después la busca en el Finder tiene que saber que
@@ -529,6 +581,7 @@ function pintarVersiones() {
         if (version.edicion) notas.push(`montaje sin renderizar, sobre la v${version.n}`);
         if (version.archivada) notas.push('guardada en Pre versions');
         if (version.tieneComentarios) notas.push('tiene comentarios');
+        if (version.audioProcesado) notas.push('audio procesado con Audio Pro');
 
         boton.title = notas.length ? `${version.archivo} — ${notas.join(' · ')}` : version.archivo;
         boton.addEventListener('click', () => elegirVersion(version));
@@ -537,7 +590,7 @@ function pintarVersiones() {
 }
 
 async function elegirClase(id) {
-    const clase = todasLasClases().find(c => c.id === id);
+    const clase = estado.clases.find(c => c.id === id);
     if (!clase) return;
     // Tocar la clase que ya está abierta no abre nada: sería volver al
     // principio del render que estás mirando. Con una edición además cuesta
@@ -564,6 +617,8 @@ async function elegirVersion(version) {
     estado.mirado = null;
     dibujo.activar(false);
     onda.cerrar();
+    antesDespues.cerrar();
+    audio.pintarVolver();
     encuadre.encajar();
     await redactor.cerrar();
     // El historial es de una versión sola: un ⌘Z que cruzara de render
@@ -587,6 +642,7 @@ async function elegirVersion(version) {
         dibujo.activar(true);
         reproductor.pintarMarcas();
         onda.abrir(version);
+        antesDespues.abrir(version, abierto.url);
         // Con una edición no hay url: la segunda pantalla reproduce un archivo
         // por su cuenta, y una edición se compone en este proceso, cuadro a
         // cuadro. Se le dice igual, para que no se quede mostrando el render
@@ -845,6 +901,8 @@ function wire() {
     audio.al.cambio = pintarClases;
     audio.al.recargar = recargar;
     audio.wire();
+    antesDespues.wire();
+    window.rv.alReemplazarAudio(cambioElAudio);
     // El tramo arrastrado sobre la onda es lo mismo que Entrada y Salida: si
     // hay un comentario abierto pasa a ser el suyo, y si no queda marcado para
     // el próximo «Comentar».

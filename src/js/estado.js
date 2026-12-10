@@ -10,14 +10,6 @@
 export const estado = {
     raiz: null,
     clases: [],
-    /**
-     * Las clases que ya pasaron por Audio Pro, de `Audio process/`.
-     *
-     * Aparte y no mezcladas con `clases`: el archivo procesado se llama igual
-     * que el render del que salió y tiene su mismo número, así que como
-     * versión serían dos botones «v4» indistinguibles en la misma clase.
-     */
-    procesadas: [],
     /** La clase abierta y, adentro de ella, la versión. */
     claseId: null,
     version: null,
@@ -45,13 +37,8 @@ export const estado = {
     puedeDictar: false
 };
 
-/** Todas las que se pueden abrir: las del curso y las ya pasadas por Audio Pro. */
-export function todasLasClases() {
-    return [...estado.clases, ...estado.procesadas];
-}
-
 export function claseActual() {
-    return todasLasClases().find(c => c.id === estado.claseId) || null;
+    return estado.clases.find(c => c.id === estado.claseId) || null;
 }
 
 export function fps() {

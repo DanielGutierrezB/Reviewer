@@ -57,6 +57,11 @@ let puente = {
     alAbrirCarpeta: () => {}
 };
 
+/** Una versión de la carpeta abierta, con su clase, o `null`. */
+function versionAbierta(ruta) {
+    return abierta ? versiones.buscarVersion(abierta.clases, ruta) : null;
+}
+
 /**
  * El contexto con el que se escribe el `feedback.md` de una versión.
  *
@@ -68,21 +73,6 @@ let puente = {
  * módulos de comentarios y de redacción. Dándoles esto en vez de la carpeta
  * entera, ninguno de los dos puede quedarse con una foto vieja ni cambiarla.
  */
-/**
- * Una versión de la carpeta abierta, sea un render o una clase ya pasada por
- * Audio Pro.
- *
- * Las dos listas y no solo `clases`: una de `Audio process/` se abre, se
- * comenta y se reproduce igual, así que todo lo que pregunta «¿esto es de la
- * carpeta abierta?» tiene que mirar las dos o la mitad de la app le diría que
- * no a un archivo que está viendo en la lista.
- */
-function versionAbierta(ruta) {
-    if (!abierta) return null;
-    return versiones.buscarVersion(abierta.clases, ruta)
-        || versiones.buscarVersion(abierta.procesadas || [], ruta);
-}
-
 function contextoDe(rutaVideo) {
     if (!abierta) return { rutaVideo };
     const encontrado = versionAbierta(rutaVideo);
@@ -106,6 +96,7 @@ function versionParaVentana(version) {
         carpeta: version.carpeta,
         tieneComentarios: workspace.tieneComentarios(version.ruta),
         comentarios: version.comentarios,
+        audioProcesado: Boolean(version.audioProcesado),
         archivada: version.archivada,
         edicion: Boolean(version.edicion),
         etiqueta: version.etiqueta,
@@ -202,27 +193,11 @@ function vigilarEntrega(raiz) {
     }
 }
 
-/** El prefijo de los ids de las clases con el audio ya procesado. */
-const ID_AUDIO = 'audio:';
-
-/**
- * Una clase → lo que la ventana necesita para pintarla.
- *
- * Lo de Audio Pro va en un objeto con nombre y no como segundo argumento
- * suelto: esta función se usa en `map`, que mete el índice justo ahí. Con un
- * parámetro posicional, toda clase menos la primera llegaría a la ventana
- * como procesada —sin casilla en el modo de elegir qué procesar— y con el
- * índice pegado al id. Desarmar `{ audio }` de un número da `undefined`, así
- * que un índice no prende nada.
- */
-function claseParaVentana(clase, { audio = false } = {}) {
+/** Una clase → lo que la ventana necesita para pintarla. */
+function claseParaVentana(clase) {
     return {
-        // Las de `Audio process/` llevan prefijo porque se llaman igual que su
-        // render: sin él, las dos «Clase 03 - Gmail» tendrían el mismo id y
-        // tocar una abriría la otra.
-        id: (audio ? ID_AUDIO : '') + clase.id,
+        id: clase.id,
         nombre: clase.nombre,
-        procesada: audio === true,
         versiones: clase.versiones.map(versionParaVentana)
     };
 }
@@ -258,9 +233,7 @@ function registrar(dependencias) {
 
         abierta = leido;
         puente.olvidarPermitidas();
-        // Las procesadas también: se abren y se comentan como cualquier otra,
-        // así que el protocolo las tiene que poder servir.
-        for (const ruta of versiones.rutasDe([...leido.clases, ...leido.procesadas])) puente.permitir(ruta);
+        for (const ruta of versiones.rutasDe(leido.clases)) puente.permitir(ruta);
         ajustesLib.recordarCarpeta(raiz);
         vigilar(raiz);
         // Primero, la ruta de los documentos de `Feedback/` con la de esta
@@ -276,18 +249,14 @@ function registrar(dependencias) {
         puente.anotar('carpeta.abierta', {
             clases: leido.clases.length,
             versiones: leido.clases.reduce((n, c) => n + c.versiones.length, 0),
-            procesadas: leido.procesadas.length,
+            conAudioProcesado: leido.clases.filter(c => c.ultima && c.ultima.audioProcesado).length,
             ms: Date.now() - empezo
         });
 
         return {
             ok: true,
             raiz,
-            clases: leido.clases.map(c => claseParaVentana(c)),
-            // Las de `Audio process/`, en su propia lista: son los mismos
-            // renders con el audio ya pasado por Audio Pro, y mezclarlas con
-            // las versiones daría dos botones «v4» en la misma clase.
-            procesadas: leido.procesadas.map(c => claseParaVentana(c, { audio: true })),
+            clases: leido.clases.map(claseParaVentana),
             general: generalLib.leer(raiz)
         };
     });

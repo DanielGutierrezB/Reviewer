@@ -6,6 +6,8 @@
  * Chromium carga el ProRes, dura lo que tiene que durar y no muestra un cuadro.
  */
 
+const path = require('path');
+
 const proxy = require('../engine/proxy');
 const temporal = require('./lib/temporal');
 
@@ -84,6 +86,19 @@ module.exports = function (t) {
         const antes = proxy.rutaDeProxy(ruta);
         temporal.archivo(dir, 'Clase 01 v1.mov', 'otro contenido más largo');
         t.ok(proxy.rutaDeProxy(ruta) !== antes, 'Claude rehace una versión con el mismo nombre todo el tiempo');
+    });
+
+    t.test('el «antes» de Audio Pro va a la misma caché, con su propia clave', () => {
+        // En la misma carpeta para que «Vaciar los videos preparados» se lo
+        // lleve, y con la huella del render procesado para que volver a
+        // procesarlo, o volver al original, lo deje de encontrar solo.
+        const dir = temporal.carpeta('proxy-antes');
+        const ruta = temporal.archivo(dir, 'Clase 01 v4.mp4', 'procesado');
+        const antes = proxy.rutaDeAntes(ruta);
+        t.eq(path.dirname(antes), proxy.carpetaCache());
+        t.ok(antes !== proxy.rutaDeProxy(ruta), 'no pisa al proxy del mismo render');
+        temporal.archivo(dir, 'Clase 01 v4.mp4', 'de vuelta al original, con otro largo');
+        t.ok(proxy.rutaDeAntes(ruta) !== antes);
     });
 
     t.test('un 4K se escala; un 1080 no', () => {

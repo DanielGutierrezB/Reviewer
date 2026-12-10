@@ -11,6 +11,12 @@
  *
  * El Adobe falso devuelve justo eso: el mismo audio sin su primer segundo,
  * que es lo que hace el de verdad.
+ *
+ * La otra mitad es el reemplazo: el render procesado ocupa el lugar del
+ * entregado, y el audio original tiene que sobrevivir bit a bit —para el
+ * «antes», para volver atrás y para que reprocesar nunca le mande a Adobe
+ * algo que ya pasó por Adobe—. Se corre con los mismos argumentos que usa la
+ * app (`proceso.comandos`), no con unos propios.
  */
 
 const fs = require('fs');
@@ -21,7 +27,7 @@ const binPaths = require('../engine/audiopro/bin-paths');
 const pipeline = require('../engine/audiopro/pipeline');
 const presets = require('../engine/audiopro/presets');
 const proceso = require('../engine/audio-proceso');
-const { runFfmpeg, runFfprobe } = require('../engine/audiopro/ffmpeg-run');
+const { runFfmpeg, runFfmpegCapture, runFfprobe } = require('../engine/audiopro/ffmpeg-run');
 const temporal = require('./lib/temporal');
 
 const SEGUNDOS = 12;
@@ -31,6 +37,23 @@ const RECORTE = 1.0;
 async function duracion(archivo) {
     const s = await runFfprobe(['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', archivo]);
     return Number(String(s).trim());
+}
+
+/**
+ * La huella de un stream tal como está guardado, sin decodificar: dos archivos
+ * con la misma huella de audio tienen el mismo audio bit a bit.
+ */
+async function huella(archivo, stream) {
+    const salida = await runFfmpegCapture(['-v', 'error', '-i', archivo, '-map', `0:${stream}`, '-c', 'copy', '-f', 'md5', '-'],
+        { timeout: 120_000 });
+    return String(salida).trim();
+}
+
+/** La huella del audio ya decodificado: lo que de verdad le llega a la cadena. */
+async function huellaDeMuestras(archivo) {
+    const salida = await runFfmpegCapture(['-v', 'error', '-i', archivo, '-map', '0:a:0', '-f', 'md5', '-'],
+        { timeout: 120_000 });
+    return String(salida).trim();
 }
 
 /** Una clase de mentira: una imagen fija y una voz con silencios en el medio. */
@@ -60,11 +83,31 @@ module.exports = async function (t) {
     const dir = temporal.carpeta('audio-cadena');
     const video = await claseFalsa(dir);
     const rutas = proceso.rutas(dir, path.basename(video));
-    fs.mkdirSync(rutas.trabajo, { recursive: true });
+    const estado = { hechas: [], trackId: null, error: null, fuente: proceso.ficha(video) };
+    proceso.guardarEstado(rutas, estado);
 
-    t.test('el audio sale mono, a 48 kHz, y dura lo que el video', async () => {
-        await runFfmpeg(['-y', '-i', video, '-vn', '-ac', '1', '-ar', '48000', '-c:a', 'pcm_s24le', rutas.original],
+    const original = { audio: await huella(video, 'a:0'), video: await huella(video, 'v:0') };
+
+    t.test('el audio original se guarda copiado, bit a bit, antes de tocar nada', async () => {
+        await runFfmpeg(proceso.comandos.guardarOriginal(video, rutas.vozOriginal, proceso.codecDeLaVoz('aac')),
             { timeout: 120_000 });
+        t.eq(await huella(rutas.vozOriginal, 'a:0'), original.audio, 'el mismo audio que el render, sin recodificar');
+        t.ok(fs.statSync(rutas.vozOriginal).size < fs.statSync(video).size, 'y sin el video adentro');
+    });
+
+    t.test('un render con el audio sin comprimir se guarda en ALAC, sin perder una muestra', async () => {
+        // Un `.mov` con PCM no entra en un `.m4a` copiado. Lo que importa es
+        // que lo que se guarde sea el mismo audio, porque de ahí sale todo.
+        const otro = temporal.carpeta('audio-pcm');
+        const mov = path.join(otro, 'Clase 09.mov');
+        await runFfmpeg(['-y', '-i', video, '-c:v', 'copy', '-c:a', 'pcm_s16le', mov], { timeout: 120_000 });
+        const voz = path.join(otro, 'voz-original.m4a');
+        await runFfmpeg(proceso.comandos.guardarOriginal(mov, voz, proceso.codecDeLaVoz('pcm_s16le')), { timeout: 120_000 });
+        t.eq(await huellaDeMuestras(voz), await huellaDeMuestras(mov));
+    });
+
+    t.test('el audio sale del original guardado: mono, a 48 kHz, y dura lo que el video', async () => {
+        await runFfmpeg(proceso.comandos.extraer(rutas.vozOriginal, rutas.original), { timeout: 120_000 });
         const d = await duracion(rutas.original);
         t.ok(Math.abs(d - SEGUNDOS) < 0.2, `${d.toFixed(2)} s`);
     });
@@ -121,28 +164,16 @@ module.exports = async function (t) {
         t.eq(r.ok, true, r.reason || '');
     });
 
-    t.test('el video se copia tal cual y solo cambia el sonido', async () => {
-        await runFfmpeg([
-            '-y', '-i', video, '-i', rutas.master,
-            '-map', '0:v:0', '-map', '1:a:0',
-            '-c:v', 'copy', '-c:a', 'aac', '-b:a', '320k', '-ar', '48000', '-ac', '2',
-            '-movflags', '+faststart', rutas.salida
-        ], { timeout: 120_000 });
-
-        const campos = async archivo => JSON.parse(await runFfprobe([
-            '-v', 'error', '-select_streams', 'v:0', '-count_packets',
-            '-show_entries', 'stream=codec_name,width,height,r_frame_rate,nb_read_packets',
-            '-of', 'json', archivo
-        ])).streams[0];
-        const antes = await campos(video);
-        const despues = await campos(rutas.salida);
-        t.deep(despues, antes, 'el video es el mismo: codec, tamaño, fps y cantidad de cuadros');
+    t.test('el video se arma aparte, copiado tal cual: solo cambia el sonido', async () => {
+        await runFfmpeg(proceso.comandos.armar(video, rutas.master, rutas.armado), { timeout: 120_000 });
+        t.eq(await huella(rutas.armado, 'v:0'), original.video, 'el mismo video, cuadro por cuadro');
+        t.ok(await huella(rutas.armado, 'a:0') !== original.audio, 'con otro audio');
     });
 
     t.test('y la entrega pasa el control de calidad', async () => {
         const preset = presets.DELIVERY_PRESETS[presets.DEFAULT_PRESET];
-        const [dAudio, dVideo] = await Promise.all([duracion(rutas.salida), duracion(video)]);
-        const err = await runFfmpeg(['-i', rutas.salida, '-map', '0:a', '-af', 'ebur128=peak=true:framelog=quiet', '-f', 'null', '-'],
+        const [dAudio, dVideo] = await Promise.all([duracion(rutas.armado), duracion(video)]);
+        const err = await runFfmpeg(['-i', rutas.armado, '-map', '0:a', '-af', 'ebur128=peak=true:framelog=quiet', '-f', 'null', '-'],
             { timeout: 120_000 });
         const num = re => {
             const m = re.exec(String(err));
@@ -160,5 +191,48 @@ module.exports = async function (t) {
             picoMaximo: preset.tp
         });
         t.eq(r.ok, true, r.problemas.join('; '));
+    });
+
+    let procesado = null;
+
+    t.test('el procesado reemplaza al render: mismo nombre, otra voz, y marcado', async () => {
+        ['extraer', 'adobe', 'alinear', 'masterizar', 'armar'].forEach(e => proceso.anotar(estado, e));
+        proceso.reemplazar(rutas, estado, rutas.armado, { procesada: true });
+        proceso.anotar(estado, 'verificar');
+        proceso.guardarEstado(rutas, estado);
+
+        procesado = await huella(video, 'a:0');
+        t.ok(procesado !== original.audio, 'el render tiene el audio nuevo');
+        t.eq(await huella(video, 'v:0'), original.video, 'y la imagen aprobada');
+        t.eq(proceso.tieneAudioProcesado(dir, video), true);
+        t.deep(fs.readdirSync(dir).filter(n => !n.startsWith('.')), [path.basename(video)], 'sin carpetas ni copias al lado');
+    });
+
+    t.test('el «antes» es el mismo video con el audio original, sin recodificar', async () => {
+        const antes = path.join(temporal.carpeta('audio-antes'), 'antes.mp4');
+        await runFfmpeg(proceso.comandos.antes(video, rutas.vozOriginal, antes, true), { timeout: 120_000 });
+        t.eq(await huella(antes, 'a:0'), original.audio, 'el audio de antes, bit a bit');
+        t.eq(await huella(antes, 'v:0'), original.video, 'sobre el mismo video: alternar cae en el mismo cuadro');
+    });
+
+    t.test('reprocesar parte del original guardado, no del render procesado', async () => {
+        // Si saliera del render, Adobe recibiría su propia salida y la voz se
+        // degradaría en cada vuelta.
+        const otraVez = path.join(rutas.trabajo, 'otra-vez.wav');
+        await runFfmpeg(proceso.comandos.extraer(rutas.vozOriginal, otraVez), { timeout: 120_000 });
+        t.eq(await huellaDeMuestras(otraVez), await huellaDeMuestras(rutas.original), 'las mismas muestras que la primera vez');
+        const delRender = path.join(rutas.trabajo, 'del-render.wav');
+        await runFfmpeg(proceso.comandos.extraer(video, delRender), { timeout: 120_000 });
+        t.ok(await huellaDeMuestras(delRender) !== await huellaDeMuestras(rutas.original), 'que no son las del render de ahora');
+    });
+
+    t.test('volver al original devuelve el audio bit a bit y apaga la marca', async () => {
+        await runFfmpeg(proceso.comandos.volver(video, rutas.vozOriginal, rutas.vuelta), { timeout: 120_000 });
+        proceso.reemplazar(rutas, estado, rutas.vuelta, { procesada: false });
+        t.eq(await huella(video, 'a:0'), original.audio);
+        t.eq(await huella(video, 'v:0'), original.video);
+        t.eq(proceso.tieneAudioProcesado(dir, video), false);
+        t.eq(proceso.situacion(proceso.leerEstado(rutas), proceso.ficha(video)), 'original',
+            'y lo guardado sigue sirviendo para procesarla otra vez');
     });
 };
