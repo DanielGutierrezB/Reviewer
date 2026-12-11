@@ -1,0 +1,171 @@
+/* ══ Márgenes seguros ═══════════════════════════════════════════════════
+   El overlay que dice qué le tapa la red a un vertical, o dónde están la zona
+   de acción y la de títulos en un horizontal. Lo dibuja `margenes.js`; acá se
+   decide cuándo se ve, cruzando dos atributos del `<body>` que escribe cada
+   dueño: `data-margenes` (`margenes.js`) y `data-forma` (`reproductor.js`).
+
+   Va adentro de `.lienzo`, así que mide exactamente el cuadro, acompaña al
+   zoom con las demás capas (ver el encuadre en `reproductor.css`) y con las
+   luces bajas sube por encima del telón junto con la imagen (`cine.css`). */
+
+/* `pointer-events: none` en la raíz y se hereda a todo el dibujo: encima de la
+   pizarra, cualquier parte que recibiera el puntero sería un agujero donde no
+   se puede dibujar. El `line-height` es porque el lienzo lo deja en cero para
+   que el canvas calce, y los rótulos quedarían sin renglón. */
+.margenes {
+    position: absolute;
+    inset: 0;
+    display: none;
+    pointer-events: none;
+    line-height: 1.2;
+}
+/* Sin forma no hay qué dibujar: antes de abrir un video la red y la tele
+   serían los dos, o ninguno a medias. */
+body[data-margenes]:is([data-forma="vertical"], [data-forma="horizontal"]) .margenes { display: block; }
+.margenes-tele,
+.margenes-red { position: absolute; inset: 0; display: none; }
+body[data-forma="horizontal"] .margenes-tele,
+body[data-forma="vertical"] .margenes-red { display: block; }
+.margenes-svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; overflow: visible; }
+
+/* ── El vertical: la red ─────────────────────────────────────────────
+
+   La interfaz como se ve en el teléfono: blanca, con la sombra corta que le
+   ponen las apps para que se lea sobre cualquier cuadro, y encima de los
+   degradados oscuros que el SVG pinta arriba y abajo. Nada de velo plano: lo
+   que tapa es lo que dibuja la red, no un rectángulo.
+
+   La zona de la guía queda como una línea amarilla fina y tenue —el amarillo
+   es el del administrador de anuncios de Meta—: dice hasta dónde promete la
+   red no tapar, sin competir con la interfaz, que es lo que se mira. */
+.margenes-borde {
+    fill: none;
+    stroke: rgba(255, 214, 10, .5);
+    stroke-width: 1;
+    stroke-dasharray: 6 5;
+    vector-effect: non-scaling-stroke;
+}
+.margenes-ui { filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .45)); }
+.margenes-icono {
+    fill: none;
+    stroke: #fff;
+    stroke-width: 1.9;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.margenes-ui.es-relleno .margenes-icono { fill: #fff; stroke-width: 1; }
+.margenes-ui.es-relleno .margenes-icono .margenes-trazo { fill: none; stroke-width: 2.2; }
+.margenes-hueco { display: none; }
+.margenes-ui.es-relleno .margenes-hueco { display: inline; fill: rgba(0, 0, 0, .55); stroke: none; }
+.margenes-lleno { fill: #fff; stroke: none; }
+.margenes-linea { fill: none; stroke: #fff; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
+/* Un avatar y una tapa de audio genéricos: grises con un dejo azul, como una
+   foto que todavía no cargó, y no una imagen que se pudiera confundir con el
+   video. La insignia del «seguir» de TikTok va en rojo porque así se
+   reconoce la columna, sin copiar el ícono. */
+.margenes-ui .margenes-cara { fill: #8fa3b8; stroke: #fff; stroke-width: 1.2; }
+.margenes-ui > .margenes-cara { stroke-width: 3; }
+.margenes-ui .margenes-tapa { fill: #5d6f84; stroke: #fff; stroke-width: 1.4; }
+.margenes-ui .margenes-vinilo { fill: #1d1f24; stroke: #3c4048; stroke-width: 2.6; }
+.margenes-ui .margenes-insignia { fill: #fe2c55; stroke: none; }
+.margenes-ui .margenes-mas { fill: none; stroke: #fff; stroke-width: 1.3; stroke-linecap: round; }
+
+/* Los tamaños son en unidades del cuadro de 1080×1920, no en píxeles de la
+   pantalla: el texto escala con el video, como el de la red en el teléfono. */
+.margenes-texto {
+    fill: #fff;
+    font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+    font-size: 38px;
+    font-weight: 500;
+}
+.margenes-texto.es-titulo { font-size: 62px; font-weight: 700; }
+.margenes-texto.es-pestana { font-size: 46px; font-weight: 600; fill: rgba(255, 255, 255, .62); }
+.margenes-texto.es-pestana.es-activa { fill: #fff; font-weight: 700; }
+.margenes-texto.es-nombre { font-size: 40px; font-weight: 700; }
+.margenes-texto.es-audio { font-size: 34px; }
+.margenes-texto.es-cuenta { font-size: 31px; font-weight: 600; }
+.margenes-texto .es-tenue { fill: rgba(255, 255, 255, .62); }
+.margenes-boton.es-borde { fill: none; stroke: rgba(255, 255, 255, .9); stroke-width: 3; }
+.margenes-boton.es-lleno { fill: #fff; stroke: none; }
+.margenes-texto.es-boton { font-size: 34px; font-weight: 700; }
+.margenes-texto.es-boton.es-lleno { fill: #0f0f0f; }
+
+/* El centro del cuadro, en los dos overlays: blanco con un borde oscuro
+   para que se vea sobre un cielo y sobre una camisa negra. */
+.margenes-centro {
+    fill: none;
+    stroke: rgba(255, 255, 255, .85);
+    stroke-width: 1.25;
+    vector-effect: non-scaling-stroke;
+    filter: drop-shadow(0 0 1px rgba(0, 0, 0, .9));
+}
+.margenes-centro-punto { fill: rgba(255, 255, 255, .85); filter: drop-shadow(0 0 1px rgba(0, 0, 0, .9)); }
+
+/* ── El horizontal: acción y títulos ─────────────────────────────────
+
+   Finos: en un horizontal no hay interfaz encima que mostrar, y
+   lo que se juzga es si un título se acerca demasiado al borde. Títulos en
+   amarillo, el mismo del borde de la red, porque es el que importa; acción y
+   tercios en blanco, cada vez más tenues. */
+.margenes-zona {
+    fill: none;
+    stroke: rgba(255, 255, 255, .5);
+    stroke-width: 1;
+    vector-effect: non-scaling-stroke;
+}
+.margenes-zona.es-titulos { stroke: rgba(255, 214, 10, .8); }
+.margenes-tercio { fill: none; stroke: rgba(255, 255, 255, .17); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.margenes-rotulo {
+    position: absolute;
+    margin: 4px 6px;
+    font-size: 10px;
+    letter-spacing: .02em;
+    white-space: nowrap;
+    color: rgba(255, 255, 255, .72);
+    text-shadow: 0 0 3px #000, 0 0 1px #000;
+}
+.margenes-rotulo.es-titulos { color: rgba(255, 214, 10, .9); }
+
+/* ── El interruptor y la red, en la cabecera ─────────────────────────
+
+   Prendido se pinta como el botón de la onda: es la misma clase de ayuda, y
+   el mismo gris dice «esto está puesto» en toda la cabecera. */
+.margenes-boton[aria-pressed="true"] { color: var(--text); background: var(--surface-3); }
+
+/* La red solo se elige con un vertical a la vista y el overlay puesto: con un
+   horizontal no cambia nada de lo que se ve, y un selector que no hace nada
+   es una pregunta que no hay que contestar. */
+.plataforma { display: none; }
+body[data-margenes][data-forma="vertical"] .plataforma {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+    min-height: 24px;
+    padding: 0 8px;
+    font-size: 11px;
+    white-space: nowrap;
+    color: var(--text-dim);
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+}
+.plataforma::after { content: '▾'; font-size: 9px; color: var(--text-mute); }
+/* Encima del rótulo y transparente: tocarlo abre la rueda de iOS o el menú
+   de macOS, en vez de uno dibujado a mano. Con 16 px de letra porque con
+   menos Safari acerca la página al tocarlo. */
+.plataforma select {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    font-size: 16px;
+    border: 0;
+    -webkit-appearance: none;
+    appearance: none;
+    cursor: pointer;
+}
+.plataforma:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }

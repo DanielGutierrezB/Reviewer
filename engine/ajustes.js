@@ -36,6 +36,17 @@ const PROVEEDORES = ['ollama', 'openai', 'claude'];
 const FONDOS = ['negro', 'rojo', 'gris'];
 
 /**
+ * Las redes cuyo overlay de márgenes se puede elegir para un vertical. La
+ * primera es la de fábrica.
+ *
+ * **Están duplicadas en `src/js/margenes.js`**, que es donde vive cómo es cada
+ * una, por la misma razón que los anchos de `paneles.js`: la ventana no puede
+ * importar del motor. `tests/margenes.test.js` falla si las dos listas dejan
+ * de coincidir.
+ */
+const PLATAFORMAS = ['instagram', 'tiktok', 'youtube', 'platzi'];
+
+/**
  * Cuántas carpetas de renders se recuerdan.
  *
  * Seis, y el tope se aplica al SANEAR: quien agregue una séptima no tiene que
@@ -147,8 +158,12 @@ const DEFAULTS = {
          */
         curso: null
     },
-    /** El fondo detrás del video: uno de `FONDOS`. */
-    visor: { fondo: 'negro' },
+    /**
+     * El fondo detrás del video, uno de `FONDOS`; si el overlay de márgenes
+     * seguros está puesto, y qué red dibuja sobre un vertical, una de
+     * `PLATAFORMAS` (ver `src/js/margenes.js`).
+     */
+    visor: { fondo: 'negro', margenes: false, plataforma: 'instagram' },
     /**
      * Las dos teclas que el editor puede cambiar, como texto normalizado.
      *
@@ -375,7 +390,11 @@ function sanear(crudo) {
             destino: typeof pantalla.destino === 'string' ? pantalla.destino : ''
         },
         visor: {
-            fondo: FONDOS.includes(crudo && crudo.visor && crudo.visor.fondo) ? crudo.visor.fondo : 'negro'
+            fondo: FONDOS.includes(crudo && crudo.visor && crudo.visor.fondo) ? crudo.visor.fondo : 'negro',
+            margenes: (crudo && crudo.visor && crudo.visor.margenes) === true,
+            plataforma: PLATAFORMAS.includes(crudo && crudo.visor && crudo.visor.plataforma)
+                ? crudo.visor.plataforma
+                : PLATAFORMAS[0]
         },
         atajos: {
             cine: atajo(atajos.cine, DEFAULTS.atajos.cine),
@@ -527,7 +546,7 @@ const POR_LA_RED = {
     actualizaciones: DE_FABRICA,
     taller: NO_SALE,
     pantalla: NO_SALE,
-    visor: { fondo: SALE },
+    visor: { fondo: SALE, margenes: SALE, plataforma: SALE },
     atajos: { cine: SALE, foco: SALE },
     paneles: { clases: SALE, comentarios: SALE, onda: SALE, anchoClases: SALE, anchoComentarios: SALE },
     servicio: NO_SALE
@@ -585,6 +604,7 @@ function llmActivo(ajustes) {
 module.exports = {
     PROVEEDORES,
     FONDOS,
+    PLATAFORMAS,
     RECIENTES,
     ANCHOS,
     DEFAULTS,

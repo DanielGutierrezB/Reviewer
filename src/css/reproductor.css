@@ -178,13 +178,16 @@
     aspect-ratio: var(--proporcion, 1.7778);
     line-height: 0;
 }
-/* El encuadre (ver `encuadre.js`): las cuatro capas de la imagen se acercan y
-   se mueven juntas, con la misma transformación y desde la misma esquina, así
-   que lo que se dibuja sigue cayendo sobre lo que se ve. El cartel de
-   velocidad queda afuera a propósito: es un aviso, no parte del cuadro. */
+/* El encuadre (ver `encuadre.js`): las capas de la imagen se acercan y se
+   mueven juntas, con la misma transformación y desde la misma esquina, así
+   que lo que se dibuja sigue cayendo sobre lo que se ve. Los márgenes seguros
+   van con ellas porque son del cuadro: quietos en la pantalla, con zoom
+   marcarían un borde que ya no es el del video. El cartel de velocidad queda
+   afuera a propósito: es un aviso, no parte del cuadro. */
 .lienzo > video,
 .lienzo > canvas,
-.lienzo > .dibujo-visto {
+.lienzo > .dibujo-visto,
+.lienzo > .margenes {
     transform: var(--encuadre, none);
     transform-origin: 0 0;
 }
@@ -271,6 +274,63 @@
     border-left: 1px solid rgba(255, 255, 255, .16);
 }
 .zoom-pastilla:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* La velocidad del dedo (ver `pintarPastilla`). Lleva la clase de la del zoom
+   porque es la misma pastilla en la otra esquina: así baja con ella debajo de
+   la cabecera a pantalla completa y crece con ella a 44 px con los dedos, sin
+   repetir esas reglas. Mantenida es un aviso y no se toca; fija va de acento,
+   como el número de J y L, porque es un estado que dura y tiene que leerse de
+   lejos que el video no va a 1×. */
+.velocidad-pastilla { left: 14px; right: auto; font-size: 14px; }
+.velocidad-pastilla:disabled { cursor: default; color: var(--text); }
+.velocidad-pastilla:disabled .velocidad-pastilla-icono { display: none; }
+.velocidad-pastilla.es-fija {
+    color: var(--accent);
+    border-color: var(--accent-dim);
+    background: rgba(10, 12, 16, .86);
+}
+
+/* El menú del dedo: los escalones en columna, el marcado lleno de acento. Sin
+   `pointer-events` porque el dedo que lo maneja nunca lo toca —está al
+   costado— y uno que lo tapara por accidente se comería el gesto. Cada fila
+   mide lo que el dedo baja para pasar a la siguiente (`--paso`), así el
+   marcado queda siempre a la altura del dedo. */
+.velocidad-menu {
+    position: absolute;
+    z-index: 4;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    overflow: hidden;
+    min-width: 84px;
+    font-family: "SF Mono", ui-monospace, Menlo, monospace;
+    font-size: 17px;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-dim);
+    /* Casi opaco: encima de un video con colores, un velo de .8 deja pasar
+       el cuadro detrás de los números y el marcado deja de leerse de un
+       vistazo. */
+    background: rgba(14, 16, 21, .95);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+    border: 1px solid rgba(255, 255, 255, .16);
+    border-radius: 12px;
+    box-shadow: 0 6px 24px rgba(0, 0, 0, .45);
+    pointer-events: none;
+}
+.velocidad-menu li {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: var(--paso, 44px);
+    padding: 0 16px;
+}
+.velocidad-menu li.is-marcada {
+    color: #06111f;
+    background: var(--accent);
+    font-weight: 700;
+}
 
 .escenario-aviso {
     position: absolute;

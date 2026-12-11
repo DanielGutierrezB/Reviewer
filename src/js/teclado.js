@@ -20,6 +20,7 @@ import * as vistas from './vistas.js';
 import * as paneles from './paneles.js';
 import * as encuadre from './encuadre.js';
 import * as onda from './onda.js';
+import * as margenes from './margenes.js';
 import * as cine from './cine.js';
 import * as foco from './foco.js';
 import * as atajos from './atajos.js';
@@ -99,6 +100,7 @@ function tecla(e) {
         e.preventDefault();
         return;
     }
+    if (margenes.teclas(e)) return e.preventDefault();
     if (reproductor.teclas(e)) return e.preventDefault();
 
     // Las dos elegibles van últimas a propósito: si alguien elige una tecla

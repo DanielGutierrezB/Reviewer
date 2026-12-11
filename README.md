@@ -376,7 +376,7 @@ es la de abrir con la Mac vacía, y tiene que ser una de sus recientes. La
 ventana de la Mac no pasa por ahí: es la del dueño.
 
 **Los ajustes de la Mac no salen ni entran.** Por la red se leen recortados
-—paneles, fondo y atajos; nada del modelo ni la clave de API, ver `POR_LA_RED`
+—paneles, fondo, márgenes y atajos; nada del modelo ni la clave de API, ver `POR_LA_RED`
 en `engine/ajustes.js`— y no se escriben: lo que el iPad elige para su pantalla
 lo guarda Safari en el iPad. Ningún mensaje que lleve la clave —ni el token
 de Adobe— sale por el socket, venga del canal que venga.
@@ -804,6 +804,30 @@ tinte —superficies, textos, acento y onda pasan a grises sin croma, con el
 escenario en gris medio—, porque la imagen se mira contra lo que la rodea. Es un
 atributo en `<html>` y el resto lo hace el CSS, así que lo que salga de las
 variables ya lo respeta. Se recuerda.
+
+**Márgenes seguros, para redes y para títulos.** El botón del cuadro con
+escuadras, al lado de los fondos, o **G** en la Mac. Con un vertical dibuja
+encima la interfaz de la red tal como se ve en el teléfono, para mirar y no
+para usar: la barra de arriba, la columna del corazón, el globo y el avión
+con sus contadores, el usuario con su botón, la descripción cortada en «…
+más», el audio y los degradados oscuros que la app pone detrás. Con formas
+propias y no con logos, y sin velo plano: lo que tapa es lo que dibuja la red.
+La zona que promete cada guía queda como una línea amarilla tenue, y el
+centro del cuadro como una cruz. Un selector chico al lado elige la red:
+Instagram Reels (la guía de Meta: 14 % arriba, 35 % abajo, 6 % a los costados
+y la columna de 21 % × 40 %), TikTok (su plantilla de In-Feed: 12,5 %, 34,4 %,
+11,1 % y una columna de 27,8 % desde el 43,75 % del alto) o YouTube Shorts (la
+plantilla de Google: 288, 672, 48 y 192 px sobre 1080×1920). Con un horizontal
+son la zona de acción al 93 % y la de títulos al 90 % (SMPTE ST 2046-1 y EBU R
+95), la cruz del centro y los tercios. Todo en porcentajes del cuadro, así que
+sirve igual en el iPhone y en un monitor; va dentro del lienzo, así que
+acompaña al zoom y a la pantalla completa; y no recibe el puntero, así que se
+dibuja encima como si no estuviera. No llega a Claude: el cuadro lo saca
+ffmpeg del archivo y el dibujo se pinta desde los trazos, y ninguno lee la
+pantalla. Se recuerda, y en el iPad y el celular cada uno el suyo. Cada red es
+una entrada de `PLATAFORMAS` en `src/js/margenes.js`, con de dónde sale cada
+medida: cuando una red mueva su interfaz, es esa tabla la que hay que poner al
+día.
 
 **Acercarse al video, como en After Effects.** Para dibujar donde el cuadro
 entero no deja: una letra de un menú, un ícono de una captura. Pellizcar el

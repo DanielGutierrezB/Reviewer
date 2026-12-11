@@ -25,6 +25,7 @@
     <link rel="stylesheet" href="css/comentarios.css">
     <link rel="stylesheet" href="css/render.css">
     <link rel="stylesheet" href="css/cine.css">
+    <link rel="stylesheet" href="css/margenes.css">
     <!-- Antes que `tactil.css`: el celular por la red tiene que poder
          pisarle el margen de la barra con el de los bordes de la pantalla. -->
     <link rel="stylesheet" href="css/remoto.css">
@@ -219,6 +220,18 @@
                         <button type="button" class="fondo" data-fondo="rojo" title="Fondo rojo: para ver bordes negros que sobre negro no se ven"></button>
                         <button type="button" class="fondo" data-fondo="gris" title="Fondo gris neutro: para juzgar el color. La interfaz también pasa a gris"></button>
                     </div>
+                    <!-- Los márgenes seguros, al lado de los fondos porque son
+                         otra ayuda para mirar (ver `margenes.js`). La red se
+                         elige solo con un vertical a la vista: es lo único a
+                         lo que le cambia algo. El `<select>` va encima del
+                         rótulo, transparente, como el de la calidad. -->
+                    <button type="button" class="icono icono-chico icono-dibujo margenes-boton" id="btn-margenes"
+                            aria-pressed="false"
+                            title="Márgenes seguros (G): en un vertical, lo que tapa la interfaz de la red; en un horizontal, la zona de acción y la de títulos"></button>
+                    <label class="plataforma" id="plataforma" title="Qué red dibujar encima del vertical">
+                        <span id="plataforma-rotulo">Reels</span>
+                        <select id="plataforma-elegir" aria-label="Qué red dibujar encima del vertical"></select>
+                    </label>
                 </div>
                 <div class="visor-titulo">
                     <h2 id="visor-nombre">—</h2>
@@ -267,6 +280,12 @@
                     <div class="dibujo-visto" id="dibujo-visto" hidden>
                         <img id="dibujo-visto-img" alt="El dibujo de este comentario">
                     </div>
+                    <!-- Los márgenes seguros. Adentro del lienzo y después de
+                         la pizarra: encima del dibujo, con la misma
+                         transformación del zoom que las capas de la imagen, y
+                         sin recibir el puntero, que es de la pizarra. Lo llena
+                         `margenes.js`. -->
+                    <div class="margenes" id="margenes" aria-hidden="true"></div>
                     <!-- El cartel de velocidad: aparece sobre la imagen cuando
                          J o L la cambian y se va solo. -->
                     <div class="velocidad-aviso" id="velocidad-aviso" aria-live="polite"></div>
@@ -281,6 +300,17 @@
                     <span id="zoom-cuanto">100 %</span>
                     <span class="zoom-icono" id="zoom-icono"></span>
                 </button>
+                <!-- La velocidad que puso el dedo: mantenida mientras sigue
+                     apoyado, o fija después de elegirla en el menú. Fija se
+                     toca para volver a 1× (ver `pintarPastilla`). -->
+                <button type="button" class="zoom-pastilla velocidad-pastilla" id="velocidad-pastilla" hidden
+                        title="Volver a 1×">
+                    <span id="velocidad-pastilla-numero">1×</span>
+                    <span class="zoom-icono velocidad-pastilla-icono" id="velocidad-pastilla-icono"></span>
+                </button>
+                <!-- El menú del dedo: los escalones de la velocidad, al lado
+                     del dedo que la elige (ver `encuadre.js`). -->
+                <ol class="velocidad-menu" id="velocidad-menu" hidden aria-hidden="true"></ol>
                 <!-- Mientras suena el audio de antes de Audio Pro. Sobre la
                      imagen y no solo en el botón de abajo: a pantalla
                      completa el transporte se esconde, y comentar el sonido

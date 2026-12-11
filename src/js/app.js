@@ -35,6 +35,7 @@ import * as dependencias from './dependencias.js';
 import * as onda from './onda.js';
 import * as encuadre from './encuadre.js';
 import * as fondo from './fondo.js';
+import * as margenes from './margenes.js';
 import * as audio from './audio.js';
 import * as antesDespues from './antes-despues.js';
 import * as cine from './cine.js';
@@ -165,6 +166,7 @@ function wire() {
     encuadre.wire();
     fondo.al.cambio = onda.refrescarColores;
     fondo.wire();
+    margenes.wire();
     $('#btn-audio').innerHTML = iconos.onda;
     audio.al.cambio = lista.pintar;
     audio.al.recargar = carpeta.recargar;

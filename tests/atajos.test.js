@@ -73,7 +73,7 @@ module.exports = async function (t) {
         // Shift no libera las letras del reproductor: las atiende por el mismo
         // `case`. Es el error que dejó a `⇧L` sin llegar nunca.
         t.ok(atajos.quienUsa('shift+l'), '⇧L sigue siendo el shuttle');
-        t.eq(atajos.quienUsa('g'), null);
+        t.eq(atajos.quienUsa('q'), null);
         t.eq(atajos.quienUsa(''), null);
     });
 

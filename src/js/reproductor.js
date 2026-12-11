@@ -86,11 +86,53 @@ const MAXIMA = 3;
  * velocidades, que es lo que «ralentizar» quiere decir.
  *
  * Pausar lo devuelve a 1: después de un K, el play siguiente es normal.
+ *
+ * **Salvo la que se fijó con el dedo**, que sobrevive a la pausa (ver
+ * `puesta`). La regla de arriba es contra la velocidad que uno se olvida de
+ * que puso —tres toques de L hace diez minutos—, y la fija no se olvida: se
+ * eligió en un menú, a propósito, y mientras dura está escrita en una pastilla
+ * sobre la imagen. Y en el iPhone se pausa con dos toques a cada rato: si cada
+ * pausa la perdiera, mirar una clase entera a 1.5× sería repetir el gesto
+ * después de cada una, y el gesto solo anda reproduciendo. K y la pastilla la
+ * devuelven a 1×.
  */
 let ritmo = 1;
 
+/**
+ * Cómo se puso `ritmo`, que decide qué le hace la pausa y si se ve la pastilla:
+ *
+ * - `'suelta'`: J, L, sus botones, o 1×. Pausar la devuelve a 1.
+ * - `'mantenida'`: la sostiene un dedo apoyado (ver `velocidad-dedo.js`), y al
+ *   levantarlo vuelve la de antes.
+ * - `'fija'`: la que se eligió en el menú del dedo. Sobrevive a la pausa.
+ */
+let puesta = 'suelta';
+
 export function velocidad() {
     return ritmo;
+}
+
+export function puestaDeVelocidad() {
+    return puesta;
+}
+
+/**
+ * Las velocidades de la escalera de J y L entre `desde` y `hasta`. El menú del
+ * dedo las toma de acá para que sus escalones sean exactamente los de las
+ * teclas, y no una segunda escalera que un día se desacomoda.
+ */
+export function escalones(desde, hasta) {
+    const primero = acotar(desde);
+    const cuantos = Math.round((acotar(hasta) - primero) / PASO) + 1;
+    return Array.from({ length: Math.max(0, cuantos) }, (_, i) => acotar(primero + i * PASO));
+}
+
+/**
+ * Redondea al escalón para que la cuenta no acumule error de coma flotante:
+ * sin esto, cuatro toques dan 1.9999999999999998 y el cartel lo muestra.
+ */
+function acotar(v) {
+    return Math.min(MAXIMA, Math.max(MINIMA, Math.round(v / PASO) * PASO));
 }
 
 /** `1.25×`, `2×`. Sin decimales cuando no hacen falta. */
@@ -115,15 +157,39 @@ export function avisarVelocidad(v) {
     avisoReloj = setTimeout(() => cartel.classList.remove('se-ve'), 900);
 }
 
-/** Deja el video quieto y la velocidad en normal. Es lo que hace K. */
+/** Deja el video quieto y la velocidad en normal, también la fija. Es lo que hace K. */
 export function parar() {
     const volvio = ritmo !== 1;
     ritmo = 1;
+    puesta = 'suelta';
     const v = fuente();
     v.playbackRate = 1;
     if (v.src && !v.paused) v.pause();
     pintar();
     if (volvio) avisarVelocidad(1);
+}
+
+/**
+ * Va a una velocidad, sin dar pasos. Es lo que usa el dedo, que elige un
+ * escalón del menú y no «uno más».
+ *
+ * No arranca ni para: el gesto solo existe reproduciendo, y la pastilla que
+ * vuelve a 1× tiene que dejar el video como estaba. `avisar` es el cartel
+ * grande; el menú del dedo lo apaga mientras se mueve porque el escalón ya se
+ * ve marcado al lado del dedo, y el mismo número en dos lugares a la vez
+ * compite por los ojos.
+ */
+export function ponerVelocidad(nueva, { como = 'suelta', avisar = true } = {}) {
+    const v = fuente();
+    const antes = ritmo;
+    ritmo = acotar(nueva);
+    puesta = ritmo === 1 ? 'suelta' : como;
+    v.playbackRate = ritmo;
+    pintar();
+    if (ritmo !== antes) {
+        if (avisar) avisarVelocidad(ritmo);
+        al.cambiarVelocidad(ritmo);
+    }
 }
 
 /**
@@ -138,10 +204,10 @@ export function empujar(sentido) {
     if (!v.src) return;
 
     const antes = ritmo;
-    // Se redondea al escalón para que la cuenta no acumule error de coma
-    // flotante: sin esto, cuatro toques dan 1.9999999999999998 y el cartel lo
-    // muestra.
-    ritmo = Math.min(MAXIMA, Math.max(MINIMA, Math.round((ritmo + sentido * PASO) / PASO) * PASO));
+    ritmo = acotar(ritmo + sentido * PASO);
+    // Una fija que se mueve con J o L deja de ser la que se eligió en el menú:
+    // pasa a ser una de teclas, y la próxima pausa la devuelve a 1.
+    puesta = 'suelta';
 
     v.playbackRate = ritmo;
     if (v.paused) v.play().catch(() => {});
@@ -217,21 +283,27 @@ export function mover(cuadros) {
  * Al arrancar siempre va a 1×, nunca a la velocidad que había antes de pausar.
  * Una velocidad rara que sobrevive a la pausa es una velocidad que uno se
  * olvida de que puso: tres minutos después el video va a 1.75× y la explicación
- * quedó diez interacciones atrás.
+ * quedó diez interacciones atrás. La fija es la excepción (ver `ritmo`).
  */
 export function alternar() {
     const v = fuente();
     if (!v.src) return;
     if (!v.paused) return pausar();
-    ritmo = 1;
-    v.playbackRate = 1;
+    if (puesta !== 'fija') {
+        ritmo = 1;
+        puesta = 'suelta';
+    }
+    v.playbackRate = ritmo;
     v.play().catch(() => {});
     pintar();
 }
 
-/** Quieto y a velocidad normal. */
+/** Quieto y a velocidad normal, salvo que la velocidad esté fija. */
 export function pausar() {
-    parar();
+    if (puesta !== 'fija') return parar();
+    const v = fuente();
+    if (v.src && !v.paused) v.pause();
+    pintar();
 }
 
 // ─── Abrir una versión ────────────────────────────────────────
@@ -585,9 +657,31 @@ export function pintar() {
     chip.textContent = velocidadEnTexto();
     $('#btn-mas-lento').disabled = ritmo <= MINIMA;
     $('#btn-mas-rapido').disabled = ritmo >= MAXIMA;
+    pintarPastilla();
 
     pintarTramo();
     $('#btn-comentar').textContent = rangoHecho() ? 'Comentar el tramo' : 'Comentar';
+}
+
+/**
+ * La velocidad del dedo, en una pastilla sobre la imagen.
+ *
+ * El número de los mandos no alcanza: a pantalla completa la barra se va, y
+ * una velocidad que sobrevive a la pausa sin verse es justo la que uno se
+ * olvida de que puso. Va arriba a la izquierda, chica, enfrente de la del
+ * zoom, y se queda mientras dure: el cartel grande es para enterarse del
+ * cambio, esto es para saber en qué estado se está. Fija, es además la salida
+ * —tocarla vuelve a 1× sin acordarse de ningún gesto— y lleva la cruz que lo
+ * dice; mantenida no, porque la salida es levantar el dedo que la sostiene.
+ */
+function pintarPastilla() {
+    const pastilla = $('#velocidad-pastilla');
+    pastilla.hidden = puesta === 'suelta';
+    if (pastilla.hidden) return;
+    const fija = puesta === 'fija';
+    pastilla.classList.toggle('es-fija', fija);
+    pastilla.disabled = !fija;
+    $('#velocidad-pastilla-numero').textContent = velocidadEnTexto();
 }
 
 /**
@@ -885,8 +979,9 @@ function escuchar(v) {
         play: pintar,
         pause: pintar,
         // Llegar al final tiene que dejar la velocidad en normal: si no, el
-        // play siguiente arranca a 2.5× sin que nadie lo haya pedido.
-        ended: parar,
+        // play siguiente arranca a 2.5× sin que nadie lo haya pedido. La fija
+        // sí se pidió, y sigue.
+        ended: pausar,
         loadedmetadata: () => { pintar(); pintarMarcas(); }
     };
     for (const [evento, fn] of Object.entries(mapa)) v.addEventListener(evento, fn);
@@ -928,6 +1023,8 @@ export function wire() {
         parar();
         if (andaba) alternar();
     });
+    $('#velocidad-pastilla-icono').innerHTML = iconos.quitarVelocidad;
+    $('#velocidad-pastilla').addEventListener('click', () => ponerVelocidad(1));
     // Los botones son las teclas I y O, no ⇧I y ⇧O: mueven el borde del
     // marcador que corresponde, que es lo que se hace casi siempre. Marcar un
     // tramo suelto antes de comentarlo queda en el teclado.

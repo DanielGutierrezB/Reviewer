@@ -153,6 +153,8 @@
 
     .version { min-height: 44px; padding: 0 14px; }
     .plegar { min-width: 44px; min-height: 44px; }
+    .margenes-boton { min-width: 44px; min-height: 44px; }
+    body[data-margenes][data-forma="vertical"] .plataforma { min-height: 44px; padding: 0 10px; font-size: 12px; }
 
     /* Las franjas de volver a abrir una columna, de 16 a 32: 16 es lo más
        angosto que un puntero aprieta sin apuntar, y un dedo no apunta. */
@@ -314,6 +316,26 @@
     body:not(.es-cine)[data-forma="vertical"] .vista-revision > .visor { display: contents; }
     body:not(.es-cine)[data-forma="vertical"] .escenario { grid-area: escenario; padding: 6px; }
     body:not(.es-cine)[data-forma="vertical"] .visor-cabecera { grid-area: cabecera; background: var(--bg); }
+    /* Al costado de un vertical la cabecera mide de 370 a 490 px, y entre los
+       fondos, los márgenes, la calidad y las versiones el nombre de la clase
+       se quedaba sin un píxel y los botones se salían por la derecha. El
+       nombre baja a su propio renglón, como en el iPad parado, y los dos
+       grupos de botones se reparten el de arriba y, si no entran, el de la
+       derecha baja a otro: en filas y no en una grilla de columnas fijas,
+       porque lo que hay que hacer entrar cambia con el ancho del iPad y con
+       si los márgenes están puestos. Sobra alto, que es lo que un vertical
+       deja al costado. */
+    body:not(.es-cine)[data-forma="vertical"] .visor-cabecera {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 4px 8px;
+        padding: 8px 10px;
+    }
+    body:not(.es-cine)[data-forma="vertical"] :is(.visor-izquierda, .visor-derecha) { gap: 8px; }
+    body:not(.es-cine)[data-forma="vertical"] .visor-derecha { margin-left: auto; }
+    body:not(.es-cine)[data-forma="vertical"] .visor-titulo { order: 3; flex: 1 0 100%; }
     body:not(.es-cine)[data-forma="vertical"] .onda { grid-area: onda; }
     /* Al costado de un vertical la fila mide unos 390 px: sin el aire de los
        separadores y con los botones de 40, «Comentar» entra en el renglón en
@@ -477,13 +499,20 @@
         height: 56px;
         padding: 0 12px;
         gap: 10px;
-        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        grid-template-areas: "izquierda titulo derecha";
         background: var(--bg);
     }
     /* Los galones los reemplaza la barra de las hojas; los fondos de color
-       no entran y en un teléfono no se juzga el color. */
-    .visor-izquierda, .plegar { display: none; }
-    .visor-titulo { text-align: left; }
+       no entran y en un teléfono no se juzga el color. Los márgenes seguros
+       sí se quedan: un short se mira justamente en un teléfono. Las tres
+       piezas con su casilla nombrada, porque abajo la cabecera se rearma
+       con otra plantilla según la postura, y sin nombre la del costado
+       izquierdo caía a un segundo renglón. */
+    .plegar, .fondos { display: none; }
+    .visor-izquierda { grid-area: izquierda; gap: 6px; }
+    .visor-titulo { grid-area: titulo; text-align: left; }
+    .visor-derecha { grid-area: derecha; }
     .escenario {
         position: sticky;
         top: 56px;
@@ -710,16 +739,17 @@
         padding-left: env(safe-area-inset-left);
         background: #000;
     }
-    /* Un renglón: el título y las versiones. Con 844 px de ancho el teléfono
-       acostado entra en la regla del iPad parado, que parte la cabecera en
-       dos, y en 56 px de alto el segundo renglón se le encimaba a la onda. */
+    /* Un renglón: los márgenes, el título y las versiones. Con 844 px de
+       ancho el teléfono acostado entra en la regla del iPad parado, que parte
+       la cabecera en dos, y en 56 px de alto el segundo renglón se le
+       encimaba a la onda. */
     body:not(.es-cine) .visor-cabecera {
         grid-area: cabecera;
         position: static;
         height: auto;
         min-height: 56px;
-        grid-template-columns: minmax(0, 1fr) auto;
-        grid-template-areas: "titulo derecha";
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        grid-template-areas: "izquierda titulo derecha";
     }
     body:not(.es-cine) .onda { grid-area: onda; }
     body:not(.es-cine) .herramientas { grid-area: herramientas; }
@@ -893,10 +923,10 @@
 @media (max-width: 699px), (pointer: coarse) and (max-height: 499px) {
     body.es-cine :is(.hojas, .clases, .panel) { display: none; }
     body.es-cine .visor { overflow: hidden; }
-    /* Un renglón, el título y las versiones, también acostado: ahí el iPad
-       parado le pone el título abajo, y en 390 px de alto la cabecera de dos
-       renglones se comía un tercio de la pantalla. */
-    body.es-cine .visor-cabecera { height: auto; grid-template-areas: "titulo derecha"; }
+    /* Un renglón, los márgenes, el título y las versiones, también acostado:
+       ahí el iPad parado le pone el título abajo, y en 390 px de alto la
+       cabecera de dos renglones se comía un tercio de la pantalla. */
+    body.es-cine .visor-cabecera { height: auto; grid-template-areas: "izquierda titulo derecha"; }
     /* Sin el alto fijo ni el `z-index` de la columna: el alto lo da el
        `inset` del visor, y el número volvería al escenario un contexto de
        apilado que dejaría el cuadro debajo del telón de las luces bajas. */

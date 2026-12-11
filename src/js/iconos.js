@@ -185,6 +185,8 @@ export const mano = svg(PIEZAS.mano);
 export const modoDibujo = svg(PIEZAS.dedo);
 export const mas = svg(PIEZAS.mas, 16);
 export const encajar = svg(PIEZAS.encajar, 13);
+/** La cruz de la pastilla de velocidad fija, al tamaño de las escuadras de la del zoom. */
+export const quitarVelocidad = svg(PIEZAS.borrar, 13);
 export const camara = svg(PIEZAS.camara);
 export const enviar = svg(PIEZAS.enviar, 14);
 export const agrandar = svg(PIEZAS.agrandar);
@@ -272,4 +274,14 @@ export const exportarTodo = svg(
     `<path ${LINEA} d="M12 11.5 V3.5 M9 6.5 L12 3.5 L15 6.5"/>` +
     `<path ${LINEA} d="M8 14.5 H16"/>`,
     ACCION
+);
+
+/**
+ * Los márgenes seguros: el cuadro con las escuadras de la zona de títulos
+ * adentro, que es como lo dibuja cualquier monitor de broadcast. Las escuadras
+ * más finas que el marco, o a 15 px se empastan con él.
+ */
+export const margenes = svg(
+    `<rect ${LINEA} x="3.5" y="5.5" width="17" height="13" rx="2"/>` +
+    `<path ${LINEA} stroke-width="1.6" d="M7.5 11 V9 H9.5 M14.5 9 H16.5 V11 M16.5 13 V15 H14.5 M9.5 15 H7.5 V13"/>`
 );

@@ -4,7 +4,7 @@
  *
  * Casi todos los atajos de Reviewer son fijos y están donde se usan: las letras
  * del reproductor en `reproductor.js`, `⌘S`/`⌘E`/`⌘B` en `paneles.js`, `⌘F` y
- * `H` en `encuadre.js`. Acá viven las dos que se eligen desde Ajustes —pantalla
+ * `H` en `encuadre.js`, `G` en `margenes.js`. Acá viven las dos que se eligen desde Ajustes —pantalla
  * completa y oscurecer alrededor— y la razón de que sean elegibles es la misma
  * para las dos: ninguna tiene una tecla obvia que esté libre.
  *
@@ -104,6 +104,7 @@ const DEL_REPRODUCTOR = {
  */
 const TOMADOS = {
     h: 'la mano para mover el video',
+    g: 'los márgenes seguros',
     'shift+z': 'el zoom de la forma de onda',
     'alt+x': 'quitar el tramo',
     'meta+s': 'esconder las clases',

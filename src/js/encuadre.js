@@ -29,17 +29,32 @@
  * arrastra: el dedo es para moverse. El escenario tiene
  * `touch-action: none` (ver `tactil.css`) para que Safari no se quede con el
  * gesto y acerque la página entera en vez de la imagen.
+ *
+ * **Y un dedo que se mantiene quieto en el lado derecho acelera**, como en
+ * TikTok: es otro gesto del mismo dedo y vive acá, en el mismo `sesion.gesto`,
+ * para que nunca haya dos dueños del dedo a la vez. La cuenta está en
+ * `velocidad-dedo.js`; acá, cuándo empieza y qué lo corta.
  */
 
 import { $, enCampoDeTexto } from './chrome.js';
 import * as reproductor from './reproductor.js';
 import * as iconos from './iconos.js';
 import * as dibujo from './dibujo.js';
+import { TOQUE } from './trazo.js';
+import * as velocidadDedo from './velocidad-dedo.js';
 
 /** Hasta dónde se acerca: a 8× un cuadro de 1080 se ve píxel a píxel. */
 const MAXIMO = 8;
 const RUEDA = 0.0025;
 const PINZA = 0.012;
+
+/**
+ * Cuánto se aparta el menú de la velocidad del centro del dedo. La yema mide
+ * unos 40 px y el pulgar entra desde abajo a la derecha: a 44 el borde del
+ * menú queda afuera de la yema, y no tan lejos que el ojo tenga que ir a
+ * buscarlo.
+ */
+const SEPARACION = 44;
 
 const sesion = {
     escala: 1,
@@ -50,10 +65,12 @@ const sesion = {
     // El espacio apretado con la imagen acercada, y si ya se usó para arrastrar.
     espacio: false,
     espacioUsado: false,
-    // Lo que está moviendo la imagen, uno solo a la vez: `null`, la mano
-    // —`{ tipo: 'mano', puntero, x, y, ox, oy }`, la lleva el puntero que la
-    // agarró— o el pellizco —`{ tipo: 'pinza', d, escala, ux, uy }`, lo
-    // llevan los dos primeros dedos—.
+    // Lo que está haciendo el puntero sobre la imagen, uno solo a la vez:
+    // `null`, la mano —`{ tipo: 'mano', puntero, x, y, ox, oy }`, la lleva el
+    // puntero que la agarró—, el pellizco —`{ tipo: 'pinza', d, escala, ux,
+    // uy }`, lo llevan los dos primeros dedos— o la velocidad —`{ tipo:
+    // 'velocidad', puntero, x, y, ahora, reloj, cuenta }`, el dedo que se
+    // mantiene; `cuenta` es `null` mientras todavía puede ser un toque—.
     gesto: null,
     // Un gesto recién terminado: el clic que viene detrás no es un play.
     recienMovido: false,
@@ -175,12 +192,15 @@ function medirPinza() {
  * Le gana a la mano que estuviera llevando el primero: es el mismo gesto de
  * Fotos, uno arrastra y el segundo que baja agrega la escala. Y la pizarra
  * suelta el trazo que había empezado el primero, que era el comienzo del
- * pellizco y no algo que el editor quiso marcar.
+ * pellizco y no algo que el editor quiso marcar. Lo mismo la velocidad que
+ * el primero estuviera sosteniendo: vuelve la de antes, porque nadie la
+ * eligió.
  */
 function empezarPinza() {
     const m = medirPinza();
     const caja = lienzo().getBoundingClientRect();
     dibujo.soltarTrazo();
+    if (sesion.gesto?.tipo === 'velocidad') acabarVelocidad(false);
     sesion.gesto = {
         tipo: 'pinza',
         d: m.d,
@@ -213,6 +233,122 @@ function seguirMano(ev) {
     sesion.x = g.ox + ev.clientX - g.x;
     sesion.y = g.oy + ev.clientY - g.y;
     aplicar();
+}
+
+/**
+ * Si este apoyo puede ser el de acelerar.
+ *
+ * Solo el dedo —el lápiz es para dibujar—, solo uno, y solo reproduciendo,
+ * que es lo que pidió el editor: en pausa, mantener el dedo es mirar un cuadro
+ * quieto. Fuera de «Modo dibujo», porque ahí apoyar el dedo es empezar un
+ * trazo, y con la imagen encajada: acercada, el dedo la arrastra, y un
+ * arrastre que se detiene medio segundo para mirar no puede ponerse a correr.
+ */
+function puedeAcelerar(ev) {
+    return ev.pointerType === 'touch' && !sesion.gesto && sesion.dedos.size === 1
+        && !acercado() && !dibujo.modoDibujo() && !dibujo.lapizApoyado()
+        && reproductor.andando() && !ev.target.closest('button')
+        && velocidadDedo.enElLado(ev.clientX, escenario().getBoundingClientRect());
+}
+
+/**
+ * El dedo se apoyó donde puede acelerar: todavía no es nada, puede ser un
+ * toque o el primero de dos. Si se queda quieto `MANTENER.espera` ms, es esto.
+ *
+ * No se frena el evento: mientras espera, el toque y el doble toque de
+ * `cine.js` lo siguen escuchando igual, y son ellos los que deciden si fue un
+ * toque. Cada uno con su tiempo —un toque dura hasta 300 ms y esto empieza a
+ * los 450— y nunca pasan los dos.
+ */
+function esperarVelocidad(ev) {
+    const g = { tipo: 'velocidad', puntero: ev.pointerId, x: ev.clientX, y: ev.clientY, ahora: { x: ev.clientX, y: ev.clientY }, reloj: 0, cuenta: null };
+    g.reloj = setTimeout(() => mantenerVelocidad(g), velocidadDedo.MANTENER.espera);
+    sesion.gesto = g;
+}
+
+/**
+ * Pasó la espera con el dedo quieto: 1.25× mientras siga apoyado.
+ *
+ * Se vuelve a preguntar todo lo de `puedeAcelerar`: en medio segundo el video
+ * pudo llegar al final, y entonces el dedo no estaba pidiendo nada.
+ */
+function mantenerVelocidad(g) {
+    if (sesion.gesto !== g) return;
+    if (!reproductor.andando() || acercado() || dibujo.modoDibujo() || sesion.dedos.size !== 1) {
+        sesion.gesto = null;
+        return;
+    }
+    const caja = escenario().getBoundingClientRect();
+    g.cuenta = velocidadDedo.empezar({
+        y: g.ahora.y,
+        piso: caja.bottom,
+        escalones: reproductor.escalones(velocidadDedo.RAPIDO.desde, velocidadDedo.RAPIDO.hasta),
+        antes: { velocidad: reproductor.velocidad(), puesta: reproductor.puestaDeVelocidad() }
+    });
+    g.menuX = g.ahora.x;
+    reproductor.ponerVelocidad(velocidadDedo.velocidadDe(g.cuenta), { como: 'mantenida' });
+}
+
+/**
+ * Antes de la espera, correrse es que no era mantener: un dedo que se arrastra
+ * sobre la imagen encajada no hace nada, y no tiene por qué acelerar al
+ * detenerse. Después, la altura elige el escalón.
+ */
+function seguirVelocidad(ev) {
+    const g = sesion.gesto;
+    g.ahora = { x: ev.clientX, y: ev.clientY };
+    if (!g.cuenta) {
+        if (Math.hypot(ev.clientX - g.x, ev.clientY - g.y) > TOQUE.quieto) acabarVelocidad(false);
+        return;
+    }
+    const antes = g.cuenta;
+    g.cuenta = velocidadDedo.mover(antes, ev.clientY);
+    if (g.cuenta.indice !== antes.indice) {
+        reproductor.ponerVelocidad(velocidadDedo.velocidadDe(g.cuenta), { como: 'mantenida', avisar: false });
+    }
+    if (g.cuenta.indice !== antes.indice || g.cuenta.abierto !== antes.abierto) pintarMenu(g);
+}
+
+/**
+ * Termina el gesto de la velocidad. `soltando` es el dedo que se levantó: con
+ * el menú abierto queda lo marcado (ver `velocidad-dedo.js`). Si no —lo cortó
+ * un pellizco, el lápiz o el sistema— vuelve la de antes, porque nadie la
+ * eligió.
+ */
+function acabarVelocidad(soltando) {
+    const g = sesion.gesto;
+    clearTimeout(g.reloj);
+    if (!g.cuenta) {
+        sesion.gesto = null;
+        return;
+    }
+    const r = soltando ? velocidadDedo.soltar(g.cuenta) : g.cuenta.antes;
+    reproductor.ponerVelocidad(r.velocidad, { como: r.puesta });
+    pintarMenu(null);
+    terminarGesto();
+}
+
+/**
+ * El menú, al lado del dedo y no debajo, que es donde el dedo lo taparía: a
+ * la izquierda, porque el dedo está en el lado derecho y del otro lado no hay
+ * lugar. Cada escalón está a la altura en que el dedo lo elige, así que el
+ * marcado es siempre el que tiene el dedo enfrente.
+ */
+function pintarMenu(g) {
+    const menu = $('#velocidad-menu');
+    const c = g && g.cuenta;
+    menu.hidden = !(c && c.abierto);
+    if (menu.hidden) return;
+    const marco = escenario().getBoundingClientRect();
+    menu.style.setProperty('--paso', `${c.paso}px`);
+    menu.style.top = `${c.y0 - marco.top - c.paso / 2}px`;
+    menu.style.right = `${marco.right - g.menuX + SEPARACION}px`;
+    menu.replaceChildren(...velocidadDedo.filas(c).map(f => {
+        const fila = document.createElement('li');
+        fila.textContent = reproductor.velocidadEnTexto(f.v);
+        fila.classList.toggle('is-marcada', f.marcada);
+        return fila;
+    }));
 }
 
 /**
@@ -300,12 +436,14 @@ export function wire() {
     // tocado.
     //
     // Con un lápiz apoyado los dedos no cuentan: es la palma (ver
-    // `trazo.rechazoDePalma`). Y el lápiz que se apoya corta el pellizco que
-    // hubiera, porque los dedos que lo hacían pasan a ser esa palma.
+    // `trazo.rechazoDePalma`). Y el lápiz que se apoya corta el pellizco o la
+    // velocidad que hubiera, porque los dedos que lo hacían pasan a ser esa
+    // palma: la mano que baja a escribir suele apoyarse primero en el costado.
     e.addEventListener('pointerdown', ev => {
         if (ev.pointerType === 'pen') {
             sesion.dedos.clear();
             if (sesion.gesto?.tipo === 'pinza') terminarGesto();
+            if (sesion.gesto?.tipo === 'velocidad') acabarVelocidad(false);
         } else if (ev.pointerType === 'touch' && !dibujo.lapizApoyado()) {
             sesion.dedos.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
             if (sesion.dedos.size >= 2) {
@@ -321,7 +459,10 @@ export function wire() {
         const dedoQueMueve = ev.pointerType === 'touch' && acercado()
             && !dibujo.modoDibujo() && !dibujo.lapizApoyado() && !ev.target.closest('button');
         const conMano = dedoQueMueve || ev.button === 1 || (ev.button === 0 && (sesion.mano || sesion.espacio));
-        if (!conMano) return;
+        if (!conMano) {
+            if (puedeAcelerar(ev)) esperarVelocidad(ev);
+            return;
+        }
         ev.preventDefault();
         ev.stopPropagation();
         // Un segundo puntero con un gesto en curso se frena igual, pero no
@@ -344,6 +485,7 @@ export function wire() {
         const g = sesion.gesto;
         if (g?.tipo === 'pinza' && dedo && sesion.dedos.size === 2) seguirPinza();
         else if (g?.tipo === 'mano' && g.puntero === ev.pointerId) seguirMano(ev);
+        else if (g?.tipo === 'velocidad' && g.puntero === ev.pointerId) seguirVelocidad(ev);
     }, true);
     // El pellizco termina cuando se levanta cualquiera de los dedos: con uno
     // que queda no se sigue moviendo, y volver a apoyar el segundo empieza
@@ -356,6 +498,10 @@ export function wire() {
         } else if (g?.tipo === 'mano' && g.puntero === ev.pointerId) {
             try { e.releasePointerCapture(ev.pointerId); } catch (err) { /* ya se soltó */ }
             terminarGesto();
+        } else if (g?.tipo === 'velocidad' && g.puntero === ev.pointerId) {
+            // Un `pointercancel` es iOS quedándose con el dedo —el centro de
+            // control, el gesto de inicio—: el editor no soltó sobre nada.
+            acabarVelocidad(ev.type === 'pointerup');
         }
     };
     window.addEventListener('pointerup', soltar, true);
@@ -363,6 +509,12 @@ export function wire() {
     // Safari tiene además sus gestos propios, y con ellos acerca la página
     // aunque el CSS diga `touch-action: none`. En la Mac este evento no existe.
     e.addEventListener('gesturestart', ev => ev.preventDefault());
+    // El dedo que se mantiene para acelerar es, para el navegador, un «mantener
+    // apretado», y en Chrome eso abre el menú contextual y le corta el dedo al
+    // gesto. Safari no lo manda: allá lo frena el CSS (ver `tactil.css`).
+    e.addEventListener('contextmenu', ev => {
+        if (sesion.gesto?.tipo === 'velocidad') ev.preventDefault();
+    });
 
     // El clic que el navegador manda al soltar un gesto no es un play: el
     // video lo tomaría como tal y arrancaría a sonar.
