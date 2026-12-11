@@ -348,7 +348,7 @@ suyos: una página cualquiera abierta en el iPad no puede hablarle.
 
 **Desde afuera se revisa:** sumarse a la carpeta que tiene abierta la Mac,
 mirar, saltar, comentar, adjuntar, exportar. Lo que toca la Mac como máquina
-—elegir o cambiar de carpeta, el Finder, el micrófono y el dictado, la segunda
+—el diálogo de elegir carpeta, cambiar la que está abierta, el Finder, el micrófono y el dictado, la segunda
 pantalla, el render, Audio Pro, la papelera, Ajustes— se queda en la Mac: esos
 botones no aparecen, la ventana remota no los cablea, y un canal de esos que
 igual se llame rechaza con un error que lo nombra. Qué viaja y qué no está
@@ -361,11 +361,19 @@ siguen solos: lo que tenían en pantalla ya queda afuera del cerco. Un remoto no
 puede cambiarla, y por eso el video que la Mac está mirando no se corta porque
 alguien entró desde el sillón.
 
+La excepción es la Mac sin ninguna abierta, que es lo que pasa si se agarra el
+iPad antes de tocar la Mac: ahí el iPad muestra las recientes de la Mac y puede
+abrir una —solo una de esas—, y la Mac la abre también, porque la carpeta es
+una sola para todos. Si dos piden a la vez gana el primero; si la Mac abre otra
+mientras el iPad todavía la está leyendo, gana la Mac, y la del iPad no llega a
+abrirse.
+
 **Lo que pide un remoto queda adentro de la carpeta abierta.** Cada canal que
 viaja declara qué rutas trae, y el servidor las compara —con los enlaces
 simbólicos resueltos, y sin aceptar `..`— contra la carpeta abierta antes de
-pasarle el pedido a nadie (`engine/confinar.js`). La ventana de la Mac no pasa
-por ahí: es la del dueño.
+pasarle el pedido a nadie (`engine/confinar.js`). La única que no es de adentro
+es la de abrir con la Mac vacía, y tiene que ser una de sus recientes. La
+ventana de la Mac no pasa por ahí: es la del dueño.
 
 **Los ajustes de la Mac no salen ni entran.** Por la red se leen recortados
 —paneles, fondo y atajos; nada del modelo ni la clave de API, ver `POR_LA_RED`

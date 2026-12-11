@@ -12,6 +12,7 @@
  */
 
 import { $, anotar, avisar } from './chrome.js';
+import * as iconos from './iconos.js';
 
 let actual = { disponible: false };
 
@@ -57,7 +58,7 @@ function pintar() {
         qr.innerHTML = actual.qr;
         qr.dataset.url = actual.url;
     }
-    $('#remoto-url').hidden = !actual.url;
+    $('#remoto-direccion').hidden = !actual.url;
     $('#remoto-url').textContent = actual.url || '';
 }
 
@@ -91,6 +92,13 @@ export function wire() {
         pintar();
         if (actual.error) avisar(actual.error, 'mal');
         anotar('remoto.interruptor', { encendido: actual.encendido });
+    });
+
+    $('#remoto-copiar').innerHTML = iconos.copiar;
+    $('#remoto-copiar').addEventListener('click', async () => {
+        $('#remoto-copiar').blur();
+        if (await window.rv.copiar(actual.url)) avisar('Dirección copiada.', 'bien');
+        else avisar('No se pudo copiar la dirección.', 'mal');
     });
 
     // Afuera de la caja, se cierra. Adentro no: la dirección se selecciona con

@@ -148,20 +148,37 @@ module.exports = async function (t) {
         t.tiene(confinar.revisar(canales.rutasDe(leer, videoAdentro), { raiz: null }), 'carpeta abierta');
     });
 
-    t.test('por la red no se nombra ninguna carpeta: se suma a la de la Mac', () => {
-        // Abrir otra desde el iPad le vaciaba a la Mac la lista blanca a mitad
-        // del video. Lo que viaja no lleva argumentos, así que no hay ruta que
-        // acotar ni lista de recientes contra la cual compararla.
-        for (const nombre of ['abrirCarpeta', 'olvidarCarpeta', 'carpetasRecientes', 'elegirCarpeta']) {
+    t.test('por la red se abre solo una reciente; elegir y olvidar son de la Mac', () => {
+        // El diálogo es de la Mac, y olvidar una reciente es escribirle un
+        // ajuste. Abrir trae una ruta, y esa ruta es una de las recientes.
+        for (const nombre of ['olvidarCarpeta', 'elegirCarpeta']) {
             t.eq(canales.porNombre(nombre).remoto, false, `«${nombre}» es de la Mac`);
         }
-        for (const nombre of ['carpetaAbierta', 'releerCarpeta']) {
+        t.deep(canales.porNombre('abrirCarpeta').rutas, { '.': canales.RECIENTE }, 'abrir, solo una reciente');
+        for (const nombre of ['carpetaAbierta', 'releerCarpeta', 'carpetasRecientes']) {
             const e = canales.porNombre(nombre);
             t.ok(e.remoto, `«${nombre}» viaja`);
             t.eq(e.args, undefined, `«${nombre}» no lleva argumentos`);
             t.deep(e.rutas, {}, `«${nombre}» no trae rutas`);
         }
         t.eq(canales.porNombre('alCambiarCarpeta').alcance, canales.LOS_DEMAS, 'el cambio de carpeta les llega a los que no lo hicieron');
+    });
+
+    t.test('una reciente pasa solo con la Mac vacía, y solo si es reciente de verdad', () => {
+        const abrir = canales.porNombre('abrirCarpeta');
+        const revisar = (valor, raizAbierta = null) => confinar.revisar(canales.rutasDe(abrir, valor), {
+            raiz: raizAbierta,
+            recientes: () => [raiz]
+        });
+        t.eq(revisar(raiz), null, 'la reciente, con la Mac vacía');
+        t.eq(revisar(`${raiz}/`), null, 'escrita con la barra del final es la misma');
+        t.tiene(revisar(base), 'recientes', 'la de arriba no');
+        t.tiene(revisar(afuera), 'recientes', 'una hermana no');
+        t.tiene(revisar(path.join(raiz, 'atajo')), 'recientes', 'un enlace adentro de la reciente, que apunta afuera, no');
+        t.tiene(revisar(`${raiz}/../Curso`), 'recientes', 'con `..` no, aunque vuelva a la misma');
+        t.tiene(revisar('Curso'), 'recientes', 'una relativa no');
+        t.tiene(revisar(raiz, raiz), 'ya tiene una carpeta abierta', 'con una abierta, ni la misma');
+        t.tiene(revisar(raiz, afuera), 'ya tiene una carpeta abierta', 'ni otra');
     });
 
     // ─── Los ajustes, sin red ─────────────────────────────────────────
@@ -410,7 +427,7 @@ module.exports = async function (t) {
         t.ok(!fs.existsSync(path.join(raiz, 'Clase 01 v1', 'adjuntos')), 'no se copió nada');
     });
 
-    t.test('abrir una carpeta desde la red se rechaza antes del handler, aunque sea la abierta', async () => {
+    t.test('con una carpeta abierta, abrir desde la red se rechaza antes del handler, aunque sea la abierta', async () => {
         pedidosFalsos.length = 0;
         t.eq((await a.pedir('abrirCarpeta', [base])).ok, false);
         t.eq((await a.pedir('abrirCarpeta', [raiz])).ok, false, 'ni la que ya está abierta');
@@ -583,6 +600,220 @@ module.exports = async function (t) {
         await conTiempo(cerrada, 'que se corte A');
         ajustesLib.leer = leerOriginal;
         ajustesLib.parchear = parchearOriginal;
+        t.eq(servidor.estado().encendido, false);
+    });
+
+    // ─── Abrir desde la red, con la Mac vacía ─────────────────────────
+
+    t.grupo('Por la red, seguridad: abrir una carpeta cuando la Mac no tiene ninguna');
+
+    // Con los handlers de verdad de `main/carpeta.js`, que son los que deciden
+    // quién gana. Cada prueba arranca con una Mac recién abierta —el módulo
+    // cargado de nuevo, sin carpeta— y el escaneo de verdad, salvo en las de
+    // la carrera, donde se lo frena para elegir en qué orden termina.
+    const versionesLib = require('../engine/versiones');
+    const escanearOriginal = versionesLib.escanear;
+    const recordarOriginal = ajustesLib.recordarCarpeta;
+    const cursos = temporal.carpeta('abrir-desde-la-red');
+    const cursoA = path.join(cursos, 'Curso A');
+    const cursoB = path.join(cursos, 'Curso B');
+    const sinVideos = path.join(cursos, 'Sin videos');
+    const otro = path.join(cursos, 'Otro');
+    const videoA = temporal.archivo(cursoA, 'Clase 01 v1.mp4');
+    temporal.archivo(cursoB, 'Clase 01 v1.mp4');
+    temporal.archivo(otro, 'Clase 01 v1.mp4');
+    fs.mkdirSync(sinVideos, { recursive: true });
+    const docConRecientes = ajustesLib.sanear({ carpetasRecientes: [cursoA, cursoB, sinVideos] });
+
+    let mac = null;
+    let recordadas = [];
+    let olvidos = 0;
+    let c = null;
+    let d = null;
+    /** Los escaneos frenados, en el orden en que empezaron. */
+    let frenados = null;
+
+    /** La Mac recién abierta: `main/carpeta.js` sin ninguna carpeta. */
+    function macVacia() {
+        const cargado = cargarHandlers('../main/carpeta');
+        cargado.modulo.registrar({
+            handle: cargado.handle,
+            ventanaPrincipal: () => null,
+            mandar,
+            anotar: () => {},
+            permitir,
+            olvidarPermitidas: () => { olvidos++; permitidas.clear(); },
+            alAbrirCarpeta: () => {},
+            audioOcupado: () => false
+        });
+        mac = cargado;
+        avisosALaMac.length = 0;
+    }
+
+    /** Un escaneo que no termina hasta que se lo suelta. */
+    function frenarEscaneos() {
+        frenados = [];
+        versionesLib.escanear = raiz => new Promise(resolve => {
+            frenados.push({ raiz, soltar: () => resolve(escanearOriginal(raiz)) });
+        });
+    }
+
+    async function hastaQueFrene(cuantos) {
+        const inicio = Date.now();
+        while (frenados.length < cuantos && Date.now() - inicio < ESPERA_MS) await new Promise(r => setTimeout(r, 5));
+        t.eq(frenados.length, cuantos, `${cuantos} escaneos empezados`);
+    }
+
+    /**
+     * Lo que contesta abrir, lo rechace el cerco —antes del handler— o el
+     * handler mismo, que contesta su `{ ok: false }` adentro de un pedido que
+     * salió bien.
+     */
+    const abrir = async (cliente, ruta) => {
+        const r = await cliente.pedir('abrirCarpeta', [ruta]);
+        return r.ok ? r.valor : { ok: false, error: r.error };
+    };
+    const cambiosDe = cliente => cliente.llegados.filter(m => m.nombre === 'alCambiarCarpeta');
+    const laAbierta = () => {
+        const abierta = mac.modulo.carpetaAbierta();
+        return abierta ? abierta.raiz : null;
+    };
+
+    t.test('se prende con la carpeta de la Mac de verdad', async () => {
+        ajustesLib.leer = () => structuredClone(docConRecientes);
+        ajustesLib.recordarCarpeta = ruta => { recordadas.push(ruta); return structuredClone(docConRecientes); };
+        macVacia();
+        servidor.conectar({
+            atender: async (canal, evento, carga) => {
+                const fn = mac.handlers.get(canal);
+                if (!fn) throw new Error(`la prueba no atiende «${canal}»`);
+                return fn(evento, carga);
+            },
+            carpetaAbierta: () => mac.modulo.carpetaAbierta(),
+            recientes: () => ajustesLib.leer().carpetasRecientes
+        });
+        const r = await servidor.encender();
+        t.eq(r.ok, true, r.error);
+        puerto = Number(new URL(r.url).port);
+        c = await conectar();
+        d = await conectar();
+    });
+
+    t.test('con la Mac vacía, un remoto ve las recientes', async () => {
+        const r = await c.pedir('carpetasRecientes', []);
+        t.eq(r.ok, true, r.error);
+        t.deep(r.valor.map(x => x.ruta), [cursoA, cursoB, sinVideos]);
+        t.ok(r.valor.every(x => x.existe), 'con si existen');
+    });
+
+    t.test('una ruta que no es reciente se rechaza, y la Mac sigue vacía', async () => {
+        for (const ruta of [otro, cursos, path.join(cursoA, 'Clase 01 v1'), `${cursoA}/../Otro`, `${cursoA}/../Curso A`, '/etc']) {
+            const r = await abrir(c, ruta);
+            t.eq(r.ok, false, `rechaza ${ruta}`);
+            t.tiene(r.error, 'recientes');
+        }
+        t.eq(laAbierta(), null);
+        t.eq(olvidos, 0, 'y nadie le vació la lista blanca');
+    });
+
+    t.test('una reciente sin videos no queda abierta', async () => {
+        const r = await abrir(c, sinVideos);
+        t.eq(r.ok, false);
+        t.tiene(r.error, 'no hay videos');
+        t.eq(laAbierta(), null, 'la Mac no queda con una carpeta vacía que desde el iPad ya no se cambia');
+    });
+
+    t.test('un remoto abre una reciente con la Mac vacía, y la Mac queda con esa', async () => {
+        const deD = cambiosDe(d).length;
+        const r = await abrir(c, `${cursoA}/`);
+        t.eq(r.ok, true, r.error);
+        t.eq(r.raiz, cursoA, 'con la ruta como la escribió la Mac, no como llegó');
+        t.eq(r.clases.length, 1);
+        t.eq(laAbierta(), cursoA, 'la carpeta abierta es esa para todos');
+        t.deep(avisosALaMac.filter(x => x.canal === 'carpeta-cambia').map(x => x.carga), [{ raiz: cursoA }], 'la ventana de la Mac se entera para seguirla');
+        await d.esperar(() => cambiosDe(d).length > deD, 'el aviso en el otro remoto');
+        t.eq(cambiosDe(c).length, 0, 'el que la abrió no lo recibe: ya entró');
+        t.deep(recordadas, [], 'no se escribió ningún ajuste de la Mac desde la red');
+
+        const siguiendo = await mac.handlers.get('releer-carpeta')({ remoto: false });
+        t.eq(siguiendo.ok, true, siguiendo.error);
+        t.eq(siguiendo.raiz, cursoA, 'la Mac entra a la misma');
+    });
+
+    t.test('con una carpeta abierta, un remoto no puede cambiarla ni cortarle el video a la Mac', async () => {
+        const olvidosAntes = olvidos;
+        permitir(videoA, { remoto: false });
+        for (const ruta of [cursoB, cursoA]) {
+            const r = await abrir(d, ruta);
+            t.eq(r.ok, false, `rechaza ${ruta}`);
+            t.tiene(r.error, 'ya tiene una carpeta abierta');
+        }
+        const recientes = await d.pedir('carpetasRecientes', []);
+        t.deep(recientes.valor, [], 'las recientes salen vacías: no hay nada que elegir');
+        // Por si el cerco no estuviera: el handler tampoco abre.
+        const directo = await mac.handlers.get('abrir-carpeta')({ remoto: true, sesion: 99 }, cursoB);
+        t.eq(directo.ok, false, 'el handler, solo, tampoco');
+        t.eq(laAbierta(), cursoA);
+        t.eq(olvidos, olvidosAntes, 'la lista blanca no se vació');
+        t.ok(permitidas.has(videoA), 'el video de la Mac sigue servible');
+
+        const deLaMac = await mac.handlers.get('abrir-carpeta')({ remoto: false }, cursoB);
+        t.eq(deLaMac.ok, true, 'la Mac sí puede cambiarla');
+        t.deep(recordadas, [cursoB], 'y la anota en sus recientes');
+        await c.esperar(() => cambiosDe(c).some(m => m.carga.raiz === cursoB), 'los remotos la siguen');
+    });
+
+    t.test('dos remotos a la vez: gana el primero, y el otro se entera de cuál quedó', async () => {
+        macVacia();
+        frenarEscaneos();
+        const deD = cambiosDe(d).length;
+        const delPrimero = abrir(c, cursoA);
+        await hastaQueFrene(1);
+        const delSegundo = await abrir(d, cursoB);
+        t.eq(delSegundo.ok, false, 'el segundo, mientras el primero lee, no');
+        t.tiene(delSegundo.error, 'abriendo');
+        t.deep((await d.pedir('carpetasRecientes', [])).valor, [], 'ni tiene qué elegir');
+        t.eq(frenados.length, 1, 'el segundo no llegó a leer nada');
+
+        frenados[0].soltar();
+        const r = await delPrimero;
+        t.eq(r.ok, true, r.error);
+        t.eq(laAbierta(), cursoA);
+        await d.esperar(() => cambiosDe(d).slice(deD).some(m => m.carga.raiz === cursoA), 'el segundo se entera');
+    });
+
+    t.test('la Mac abre mientras un remoto lee: gana la Mac, y nadie entra a la del remoto', async () => {
+        macVacia();
+        frenarEscaneos();
+        const deC = cambiosDe(c).length;
+        const delRemoto = abrir(c, cursoA);
+        await hastaQueFrene(1);
+        const deLaMac = mac.handlers.get('abrir-carpeta')({ remoto: false }, cursoB);
+        await hastaQueFrene(2);
+        t.eq((await abrir(d, cursoA)).ok, false, 'otro remoto, mientras tanto, no');
+
+        // El del remoto termina primero: si lo adoptara, alguien entraría a
+        // una carpeta que un instante después deja de ser la abierta.
+        frenados[0].soltar();
+        const r = await delRemoto;
+        t.eq(r.ok, false, 'el remoto no entra');
+        t.tiene(r.error, 'La Mac abrió otra');
+        t.eq(laAbierta(), null, 'y no se adoptó nada');
+
+        frenados[1].soltar();
+        t.eq((await deLaMac).ok, true);
+        t.eq(laAbierta(), cursoB);
+        await c.esperar(() => cambiosDe(c).slice(deC).some(m => m.carga.raiz === cursoB), 'el remoto sigue la de la Mac');
+        t.ok(!cambiosDe(c).slice(deC).some(m => m.carga.raiz === cursoA), 'y nunca se le avisó la suya');
+    });
+
+    t.test('se apaga y el motor vuelve a ser el de verdad', async () => {
+        versionesLib.escanear = escanearOriginal;
+        ajustesLib.leer = leerOriginal;
+        ajustesLib.recordarCarpeta = recordarOriginal;
+        const cerrada = new Promise(r => c.conexion.once('cerrada', r));
+        servidor.apagar();
+        await conTiempo(cerrada, 'que se corte C');
         t.eq(servidor.estado().encendido, false);
     });
 

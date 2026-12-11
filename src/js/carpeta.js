@@ -6,8 +6,10 @@
  * qué llegó mientras tanto, qué se tira a la papelera. Qué clase y qué
  * versión se miran adentro de la carpeta es de `visor.js`.
  *
- * Qué carpeta se revisa lo elige la Mac. Abierta por la red, la ventana no
- * elige: se suma a la que la Mac tiene abierta, y la sigue cuando cambia.
+ * Qué carpeta se revisa lo elige la Mac. Abierta por la red, la ventana se
+ * suma a la que la Mac tiene abierta y la sigue cuando cambia. Elige solo si
+ * la Mac no tiene ninguna, entre sus recientes, y entonces es la Mac la que la
+ * sigue a ella: la carpeta es una sola para todos.
  */
 
 import { $, avisar, enLaRed, escapar, nombreDe } from './chrome.js';
@@ -41,42 +43,51 @@ function renglon(ruta, { ida = false, quitar = null } = {}) {
     return li;
 }
 
+/** El renglón de una reciente, que la abre. */
+function renglonReciente({ ruta, existe }, quitar = null) {
+    const li = renglon(ruta, { ida: !existe, quitar });
+    li.querySelector('.reciente').addEventListener('click', () => {
+        if (existe) abrirCarpeta(ruta);
+        else avisar('Esa carpeta ya no está en el disco.', 'mal');
+    });
+    return li;
+}
+
 async function pintarRecientes() {
     const lugar = $('#recientes-lista');
     const recientes = await window.rv.carpetasRecientes();
     lugar.textContent = '';
     $('#recientes').hidden = recientes.length === 0;
 
-    for (const { ruta, existe } of recientes) {
-        const li = renglon(ruta, {
-            ida: !existe,
-            quitar: async () => {
-                await window.rv.olvidarCarpeta(ruta);
-                pintarRecientes();
-            }
-        });
-        li.querySelector('.reciente').addEventListener('click', () => {
-            if (existe) abrirCarpeta(ruta);
-            else avisar('Esa carpeta ya no está en el disco.', 'mal');
-        });
-        lugar.appendChild(li);
+    for (const reciente of recientes) {
+        lugar.appendChild(renglonReciente(reciente, async () => {
+            await window.rv.olvidarCarpeta(reciente.ruta);
+            pintarRecientes();
+        }));
     }
 }
 
-/** Por la red: en vez de las recientes, la que la Mac tiene abierta, sola. */
+/**
+ * Por la red: la que la Mac tiene abierta, sola. Si no tiene ninguna, sus
+ * recientes, para abrir una ahí y en la Mac a la vez. Sin la ✕: la lista es
+ * un ajuste de la Mac, y por la red no se le escribe ninguno.
+ */
 async function pintarLaDeLaMac() {
     const lugar = $('#recientes-lista');
     const error = $('#inicio-error');
     const raiz = await window.rv.carpetaAbierta();
+    const recientes = raiz ? [] : await window.rv.carpetasRecientes();
     lugar.textContent = '';
-    $('#recientes-titulo').textContent = 'Abierta en la Mac';
-    $('#recientes').hidden = !raiz;
-    error.textContent = 'La Mac no tiene ninguna carpeta abierta. Cuando abra una, aparece acá.';
-    error.hidden = Boolean(raiz);
-    if (!raiz) return;
-    const li = renglon(raiz);
-    li.querySelector('.reciente').addEventListener('click', sumarse);
-    lugar.appendChild(li);
+    $('#recientes-titulo').textContent = raiz ? 'Abierta en la Mac' : 'Recientes en la Mac';
+    $('#recientes').hidden = !raiz && !recientes.length;
+    error.textContent = 'La Mac no tiene ninguna carpeta abierta ni recientes. Cuando abra una, aparece acá.';
+    error.hidden = Boolean(raiz || recientes.length);
+    if (raiz) {
+        const li = renglon(raiz);
+        li.querySelector('.reciente').addEventListener('click', sumarse);
+        lugar.appendChild(li);
+    }
+    for (const reciente of recientes) lugar.appendChild(renglonReciente(reciente));
 }
 
 /** La lista de la pantalla de inicio: las recientes en la Mac, la de la Mac por la red. */
@@ -100,13 +111,33 @@ function sumarse() {
     return entrar(window.rv.releerCarpeta());
 }
 
+/**
+ * Al arrancar la ventana de la Mac: si el proceso principal ya tiene una
+ * carpeta abierta, se entra a esa.
+ *
+ * Pasa cuando se cerró la ventana y la app siguió en la barra de menú: la
+ * carpeta sobrevive en el proceso principal —el iPad la sigue usando— y una
+ * ventana nueva arranca de cero. Entra por el mismo camino que el iPad, y no
+ * desde `pintarInicio`, que también corre al volver al inicio a propósito.
+ */
+export async function retomar() {
+    if (enLaRed() || estado.raiz || !await window.rv.carpetaAbierta()) return;
+    await sumarse();
+}
+
 /** Entra a revisar la carpeta que contesta `pedido`, desde la pantalla de inicio. */
 async function entrar(pedido) {
     const error = $('#inicio-error');
     error.hidden = true;
 
-    const r = await pedido;
+    // Lo que el cerco del servidor rechaza no llega a ningún handler, y vuelve
+    // como un pedido que falló y no como una respuesta con `ok: false`.
+    const r = await pedido.catch(err => ({ ok: false, error: err.message }));
     if (!r.ok) {
+        // Por la red, que no se pudiera suele querer decir que lo que había
+        // para elegir cambió —otro dispositivo abrió primero, la Mac abrió
+        // una—: la lista se pone al día antes de decir por qué.
+        if (enLaRed()) await pintarInicio();
         error.textContent = r.error;
         error.hidden = false;
         return;
@@ -279,6 +310,18 @@ async function cambioLaDeLaMac({ raiz }) {
 }
 
 /**
+ * En la Mac: un remoto abrió una de las recientes, que solo puede pasar si la
+ * Mac no tenía ninguna. Es la misma carpeta para todos, así que la Mac entra
+ * también, por el mismo camino con que se suma el iPad.
+ */
+async function abrioUnRemoto({ raiz }) {
+    if (estado.raiz === raiz) return;
+    if (estado.raiz) volverAlInicio();
+    avisar(`Se abrió ${nombreDe(raiz)} desde otro dispositivo.`);
+    await sumarse();
+}
+
+/**
  * Desde la pestaña de Render: abrir esa entrega para revisarla.
  *
  * Casi siempre la clase todavía no está en la lista: se entregó hace unos
@@ -359,18 +402,16 @@ export async function borrarClases(ids, alcance) {
 /**
  * Los botones de la carpeta, la pantalla de inicio y el aviso del vigía.
  *
- * Elegir, soltar y mostrar en el Finder son de la Mac: por la red no hay
- * carpeta que elegir, sino la de la Mac a la que sumarse.
+ * El diálogo, soltar y mostrar en el Finder son de la Mac: por la red se
+ * elige, cuando se puede, de la lista de recientes de la Mac.
  */
 export function wire() {
     $('#btn-cambiar').addEventListener('click', volverAlInicio);
     $('#btn-recargar').querySelector('.recargar-icono').innerHTML = iconos.recargar;
     $('#btn-recargar').addEventListener('click', recargar);
     window.rv.alLlegarRenders(llegaronRenders);
-    if (enLaRed()) {
-        window.rv.alCambiarCarpeta(cambioLaDeLaMac);
-        return;
-    }
+    window.rv.alCambiarCarpeta(enLaRed() ? cambioLaDeLaMac : abrioUnRemoto);
+    if (enLaRed()) return;
 
     $('#btn-elegir').addEventListener('click', async () => {
         const ruta = await window.rv.elegirCarpeta();

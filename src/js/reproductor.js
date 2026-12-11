@@ -318,11 +318,31 @@ async function abrirRender(version, mia) {
     // El tamaño real del render y no el del elemento: el canvas de dibujo se
     // estira sobre el lienzo, y el lienzo tiene que tener la proporción del
     // video desde antes de que cargue el primer cuadro, o la pantalla salta.
-    // Va como un número y no como `ancho / alto` porque el CSS lo multiplica
-    // para llenar el escenario (ver `.lienzo` en `reproductor.css`).
-    $('#lienzo').style.setProperty('--proporcion', String(version.media.anchoReal / version.media.alto));
+    ponerProporcion(version.media.anchoReal / version.media.alto);
     pintar();
     return { ok: true, proxy: r.proxy, url: r.url };
+}
+
+/**
+ * La forma del video, en el `<body>`: la proporción como número y si es
+ * vertical u horizontal.
+ *
+ * Vivía en `#lienzo`, que es el único que la usaba, y en CSS una variable baja
+ * hacia los hijos y nunca sube: la grilla que reparte las columnas está arriba
+ * del lienzo y no la veía. En el iPad la forma del video decide el diseño
+ * entero —un vertical en el iPad acostado deja ancho de sobra a los costados,
+ * un horizontal en el iPad parado va arriba a todo lo ancho (ver
+ * `tactil.css`)—, así que la escribe el dueño, acá, donde la vea todo el
+ * documento, y la hoja decide. Es lo que hacen `data-pausado` y `data-foco`.
+ *
+ * Va como un número y no como `ancho / alto` porque el CSS lo multiplica para
+ * llenar el escenario (ver `.lienzo` en `reproductor.css`). Cuadrado cuenta
+ * como horizontal: un 1:1 entra arriba igual que un 16:9.
+ */
+function ponerProporcion(proporcion) {
+    const p = Number.isFinite(proporcion) && proporcion > 0 ? proporcion : 16 / 9;
+    document.body.style.setProperty('--proporcion', String(p));
+    document.body.dataset.forma = p < 0.95 ? 'vertical' : 'horizontal';
 }
 
 /**
@@ -449,7 +469,7 @@ function montarMotor(m, edicion) {
     const destino = $('#lienzo-preview');
     destino.hidden = false;
     video().hidden = true;
-    $('#lienzo').style.setProperty('--proporcion', String(m.videoWidth / m.videoHeight));
+    ponerProporcion(m.videoWidth / m.videoHeight);
 
     escuchar(m);
     destino.addEventListener('click', alternar);
@@ -760,6 +780,81 @@ function agarrarBorde(evento, marca, comentario) {
     window.addEventListener('pointercancel', () => soltar(false), { once: true });
 }
 
+// ─── Cuadro a cuadro con el dedo ──────────────────────────────
+
+/**
+ * Cuánto hay que subir el dedo desde la línea para entrar en modo fino, y
+ * cuántos píxeles de costado son un cuadro ahí adentro.
+ *
+ * Es el gesto del reproductor de iOS: arrastrar el cabezal y subir el dedo
+ * para ir más fino. Arrastrando normal, un iPad parado reparte una clase de
+ * diez minutos en 700 px y cada píxel son veinte cuadros: con el dedo, que
+ * tiembla más que eso, no hay manera de caer en el corte. Subiendo, el dedo
+ * deja de ser una posición en la línea y pasa a ser un dial: 12 px de costado
+ * son un cuadro, que a 30 fps es un segundo cada 360 px —lo bastante lento
+ * para elegir el cuadro y lo bastante rápido para recorrer un corte entero
+ * sin levantar el dedo—.
+ *
+ * 40 px arriba es más de lo que el dedo se corre sin querer mientras arrastra
+ * de costado, y menos de lo que hay entre la línea y el video en cualquier
+ * pantalla, así que el gesto nunca se va a tocar la imagen.
+ *
+ * Una vez adentro no se sale hasta levantar el dedo: volver a bajarlo no
+ * vuelve a la posición absoluta, que haría saltar el cabezal desde el cuadro
+ * que se acaba de elegir con cuidado hasta donde esté el dedo.
+ */
+const FINO = { subir: 40, porCuadro: 12 };
+
+/** Cuánto más arriba de la pista está el dedo, en píxeles. */
+function cuantoSubio(evento) {
+    return $('#linea-pista').getBoundingClientRect().top - evento.clientY;
+}
+
+/**
+ * El arrastre en modo fino, si corresponde. Devuelve si lo atendió.
+ *
+ * **El preview es el video.** El cuadro que se va a elegir no se muestra en
+ * una miniatura: el `<video>` salta a cada cuadro mientras el dedo se mueve,
+ * a tamaño completo y exacto, que es mejor que cualquier miniatura. Por la red
+ * eso es posible porque lo que se sirve es la versión liviana, con un cuadro
+ * clave cada medio segundo (ver `engine/proxy.js`): un salto decodifica a lo
+ * sumo medio segundo, y no la clase desde el último corte. Lo único que se
+ * agrega es el timecode, en la etiqueta que ya usaba el borde de las marcas.
+ */
+function arrastrarFino(e) {
+    const a = arrastrando;
+    if (!a.fino) {
+        if (cuantoSubio(e) < FINO.subir) return false;
+        a.fino = { x: e.clientX, cuadro: fmt.cuadroDe(tiempo(), fps()) };
+        $('#linea').classList.add('es-fino');
+    }
+    const cuadro = Math.max(0, a.fino.cuadro + Math.round((e.clientX - a.fino.x) / FINO.porCuadro));
+    if (cuadro !== fmt.cuadroDe(tiempo(), fps())) irA(fmt.segundosDe(cuadro, fps()), true);
+    etiquetarDedo(e);
+    return true;
+}
+
+/**
+ * La etiqueta del cabezal mientras lo arrastra un dedo: el timecode del cuadro
+ * y, en modo fino, que se está en modo fino.
+ *
+ * Va encima del dedo y no pegada a la línea: el dedo que subió para ir fino
+ * está justo donde la etiqueta de las marcas se dibuja, y la taparía. Fuera
+ * del modo fino dice cómo entrar, porque un gesto que no se anuncia no existe.
+ */
+function etiquetarDedo(e) {
+    const etiqueta = $('#linea-preview');
+    const dura = duracion();
+    if (!dura) return;
+    const fino = Boolean(arrastrando && arrastrando.fino);
+    etiqueta.textContent = fino
+        ? `Cuadro a cuadro · ${fmt.timecode(tiempo(), fps())}`
+        : `${fmt.timecode(tiempo(), fps())} · subí el dedo para ir cuadro a cuadro`;
+    etiqueta.style.left = `${Math.min(100, (tiempo() / dura) * 100)}%`;
+    etiqueta.style.bottom = `${Math.max(9, cuantoSubio(e) + 44)}px`;
+    etiqueta.hidden = false;
+}
+
 // ─── Cableado ─────────────────────────────────────────────────
 
 function tiempoDeClic(evento) {
@@ -858,20 +953,26 @@ export function wire() {
         if (e.target.closest('#linea-nombres')) return;
         const t = tiempoDeClic(e);
         if (t == null) return;
-        arrastrando = true;
+        arrastrando = e.pointerType === 'mouse' ? {} : { conDedo: true, fino: null };
         linea.setPointerCapture(e.pointerId);
         pausar();
         irA(t, true);
+        if (arrastrando.conDedo) etiquetarDedo(e);
     });
     linea.addEventListener('pointermove', e => {
         if (!arrastrando) return;
+        if (arrastrando.conDedo && arrastrarFino(e)) return;
         const t = tiempoDeClic(e);
         if (t != null) irA(t, true);
+        if (arrastrando.conDedo) etiquetarDedo(e);
     });
     const soltar = e => {
         if (!arrastrando) return;
         arrastrando = false;
         try { linea.releasePointerCapture(e.pointerId); } catch (err) { /* ya se soltó */ }
+        $('#linea-preview').hidden = true;
+        $('#linea-preview').style.removeProperty('bottom');
+        linea.classList.remove('es-fino');
         // Al soltar sí se ancla al cuadro: durante el arrastre anclar hace que
         // el cabezal tironee.
         irA(tiempo());

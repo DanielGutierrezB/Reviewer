@@ -96,7 +96,9 @@ function renglonDeClase(clase) {
         <span class="clase-vs">${cajitaDeVersion(clase)}</span>`;
     boton.addEventListener('click', e => clicEnClase(clase.id, e));
     boton.addEventListener('contextmenu', e => menuDeClase(clase.id, e));
+    mantenerParaMenu(boton, clase.id);
     li.appendChild(boton);
+    li.appendChild(botonDeMas(clase));
 
     // Eligiendo qué procesar, el renglón lleva su casilla delante y, cuando
     // el lote arranca, en qué anda. Va en el mismo renglón y no en una lista
@@ -109,6 +111,90 @@ function renglonDeClase(clase) {
 }
 
 /**
+ * El menú de la clase, con el dedo: un botón de tres puntos en el renglón.
+ *
+ * El menú abría solo con `contextmenu`, y Safari en el iPad no lo manda
+ * nunca: desde el iPad era inalcanzable. Un botón a la vista se encuentra sin
+ * saber que existe, que es lo que no tiene ningún gesto. Se dibuja siempre y
+ * lo muestra `tactil.css` solo con los dedos: en la Mac está el clic derecho,
+ * y un botón más por renglón le comería el nombre a veintitrés clases.
+ */
+function botonDeMas(clase) {
+    const mas = document.createElement('button');
+    mas.type = 'button';
+    mas.className = 'clase-mas';
+    mas.innerHTML = iconos.mas;
+    mas.title = 'Más opciones';
+    mas.setAttribute('aria-label', `Más opciones de ${clase.nombre}`);
+    mas.addEventListener('click', e => {
+        e.stopPropagation();
+        const caja = mas.getBoundingClientRect();
+        menuDeClase(clase.id, { preventDefault() {}, clientX: caja.right, clientY: caja.bottom });
+    });
+    return mas;
+}
+
+/** Cuánto hay que mantener el dedo sobre un renglón para que abra el menú, en ms. */
+const MANTENER = 500;
+
+/**
+ * Cuándo abrió el menú un dedo mantenido. Vive afuera del renglón porque abrir
+ * el menú repinta la lista (`elegir`): el dedo se levanta sobre un botón nuevo,
+ * y el clic que manda el navegador le llega a ese y no al que se apretó.
+ */
+let mantenidoEn = -Infinity;
+
+/**
+ * Y mantener el dedo sobre el renglón, que es el clic derecho de iOS. Es el
+ * atajo del que ya lo sabe; el botón es para el que no.
+ *
+ * El clic que viene al levantar el dedo se traga (ver `clicEnClase`): abrió el
+ * menú, no la clase.
+ */
+function mantenerParaMenu(boton, id) {
+    let reloj = null;
+    let desde = null;
+    const cortar = () => {
+        clearTimeout(reloj);
+        reloj = null;
+    };
+    boton.addEventListener('pointerdown', e => {
+        if (e.pointerType !== 'touch') return;
+        desde = { x: e.clientX, y: e.clientY };
+        cortar();
+        reloj = setTimeout(() => {
+            reloj = null;
+            if (menuClases.abierto()) return;
+            mantenidoEn = performance.now();
+            menuDeClase(id, { preventDefault() {}, clientX: desde.x, clientY: desde.y });
+        }, MANTENER);
+    });
+    // Desplazar la lista con el dedo no es mantenerlo: el que arrastra para
+    // ver más clases apoya y mueve, y sin esto le abría un menú a cada rato.
+    boton.addEventListener('pointermove', e => {
+        if (reloj && Math.hypot(e.clientX - desde.x, e.clientY - desde.y) > 10) cortar();
+    });
+    boton.addEventListener('pointerup', cortar);
+    boton.addEventListener('pointercancel', cortar);
+    // Chrome con pantalla táctil manda su propio `contextmenu` al mantener,
+    // que ya abre el menú: el clic que viene después tampoco es abrir la clase.
+    boton.addEventListener('contextmenu', () => {
+        if (!reloj) return;
+        cortar();
+        mantenidoEn = performance.now();
+    });
+}
+
+/** Si este clic es el que sigue a un dedo mantenido, y no un toque. */
+function vieneDeMantener(e) {
+    if (performance.now() - mantenidoEn > 1500) return false;
+    mantenidoEn = -Infinity;
+    e.preventDefault();
+    e.stopPropagation();
+    return true;
+}
+
+/**
  * Un clic en un renglón, con lo que diga el teclado.
  *
  * Mientras se eligen clases para Audio Pro, ⌘ y ⇧ no eligen: las casillas ya
@@ -118,6 +204,7 @@ function renglonDeClase(clase) {
  * las dos sin decir cuál. Ahí todo clic es el clic simple.
  */
 function clicEnClase(id, e) {
+    if (vieneDeMantener(e)) return;
     menuClases.cerrar();
     if (audio.eligiendo()) return pide.abrir(id);
     const r = seleccion.clic(estado.seleccion, idsDeLaLista(), id, {

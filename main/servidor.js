@@ -28,7 +28,9 @@
  * del dueño; un pedido por la red no lo es. Antes de llegar al handler, cada
  * ruta que su entrada de `canales.js` declara se compara —con los enlaces
  * resueltos, ver `engine/confinar.js`— contra la carpeta abierta, y lo que cae
- * afuera no llega. Acá, en un solo lugar, para que un canal nuevo no tenga que
+ * afuera no llega. La única ruta que no es de adentro es la de abrir una
+ * carpeta cuando la Mac no tiene ninguna, y esa tiene que ser una de sus
+ * recientes. Acá, en un solo lugar, para que un canal nuevo no tenga que
  * acordarse de nada más que de declarar sus rutas; los pedidos de la Mac no
  * pasan por acá y siguen como siempre.
  *
@@ -111,6 +113,17 @@ const TIPOS = {
  */
 const ARRANQUE = Date.now();
 
+/**
+ * Cada cuánto se vuelve a probar, al arrancar, si estaba prendido y no pudo.
+ *
+ * Al encender la Mac Reviewer abre antes de que Tailscale se conecte, y la
+ * primera vez no hay dirección donde escuchar. Se reintenta sin tope: el
+ * tailnet puede aparecer a los diez segundos o a la hora —el editor inicia
+ * sesión en Tailscale más tarde, la Mac despierta en otra red— y lo que cuesta
+ * cada vuelta es mirar las interfaces de red.
+ */
+const REINTENTO_MS = 15_000;
+
 /** Lo que este módulo necesita del resto del proceso principal. Lo pone `registrar`. */
 let puente = {
     // La lista blanca de `main.js`, el mismo objeto: lo que se habilita para la
@@ -121,15 +134,28 @@ let puente = {
     anotar: () => {},
     buscarDireccion: () => red.direccionTailnet(),
     puertos: () => Array.from({ length: red.INTENTOS }, (_, i) => red.PUERTO + i),
-    // El cerco de los pedidos remotos. La carpeta la tiene `main/carpeta.js`,
-    // y llega como función porque cambia mientras el servidor está prendido.
+    // El cerco de los pedidos remotos. La carpeta la tiene `main/carpeta.js`
+    // y las recientes `engine/ajustes.js`; llegan como funciones porque las
+    // dos cambian mientras el servidor está prendido.
     carpetaAbierta: () => null,
+    recientes: () => [],
     carpetaSubidas: () => subidas.carpeta(),
     // Las credenciales de la Mac, para no dejarlas salir (ver `escribir`), y
     // los archivos donde viven, que dicen cuándo hay que volver a leerlas.
     secretos: () => [],
-    fuentesDeSecretos: () => []
+    fuentesDeSecretos: () => [],
+    // Si el editor lo dejó prendido, para la próxima vez que abra la app. Por
+    // el puente y no contra los ajustes: las pruebas prenden y apagan este
+    // servidor cien veces, y no pueden escribir las preferencias del editor.
+    recordar: () => {},
+    recordado: () => false,
+    // Quien más tiene que pintar el interruptor sin ser una ventana: el menú
+    // de la barra.
+    alCambiar: () => {},
+    reintentarCada: REINTENTO_MS
 };
+
+let reintento = null;
 
 /** El servidor prendido, o `null`. */
 let prendido = null;
@@ -327,7 +353,8 @@ function fueraDelCerco(entrada, carga) {
     const abierta = puente.carpetaAbierta();
     return confinar.revisar(canales.rutasDe(entrada, carga), {
         raiz: abierta ? abierta.raiz : null,
-        tambien: [puente.carpetaSubidas()]
+        tambien: [puente.carpetaSubidas()],
+        recientes: () => puente.recientes() || []
     });
 }
 
@@ -733,6 +760,9 @@ async function encender() {
 }
 
 function apagar() {
+    // Antes del `return`: al salir puede estar reintentando sin haber prendido
+    // nunca, y una vuelta más en pleno cierre abriría el puerto otra vez.
+    dejarDeReintentar();
     if (!prendido) return;
     const { servidor, sockets, latido } = prendido;
     prendido = null;
@@ -759,7 +789,58 @@ function estado() {
 }
 
 function avisarCambio() {
-    puente.mandar('remoto-cambia', estado());
+    const ahora = estado();
+    puente.mandar('remoto-cambia', ahora);
+    puente.alCambiar(ahora);
+}
+
+function dejarDeReintentar() {
+    if (!reintento) return;
+    clearInterval(reintento);
+    reintento = null;
+}
+
+/**
+ * El editor lo prende, desde la ventana o desde la barra de menú.
+ *
+ * Se recuerda solo si prendió: el que lo intentó sin Tailscale vio el error y
+ * el interruptor apagado, y que mañana se prenda solo sería contradecir lo que
+ * vio.
+ */
+async function pedirEncendido() {
+    const r = await encender();
+    if (r.ok) {
+        dejarDeReintentar();
+        puente.recordar(true);
+    }
+    return r;
+}
+
+/** El editor lo apaga: se apaga y se olvida. */
+function pedirApagado() {
+    apagar();
+    puente.recordar(false);
+}
+
+/**
+ * Al arrancar: lo prende si el editor lo había dejado prendido.
+ *
+ * Si no puede no se olvida —el editor no lo apagó— y vuelve a probar solo
+ * (ver `REINTENTO_MS`).
+ */
+async function restaurar() {
+    if (prendido || reintento || !puente.recordado()) return;
+    const r = await encender();
+    if (r.ok || reintento) return;
+    puente.anotar('remoto.reintenta', { error: r.error });
+    reintento = setInterval(async () => {
+        if (prendido) {
+            dejarDeReintentar();
+            return;
+        }
+        if ((await encender()).ok) dejarDeReintentar();
+    }, puente.reintentarCada);
+    reintento.unref();
 }
 
 /** Engancha el servidor al resto del proceso principal, sin canales. Las pruebas entran por acá. */
@@ -772,11 +853,11 @@ function registrar(dependencias) {
     conectar(dependencias);
     puente.handle('remoto-estado', () => estado());
     puente.handle('remoto-encender', async () => {
-        await encender();
+        await pedirEncendido();
         return estado();
     });
     puente.handle('remoto-apagar', () => {
-        apagar();
+        pedirApagado();
         return estado();
     });
 }
@@ -786,6 +867,9 @@ module.exports = {
     conectar,
     encender,
     apagar,
+    pedirEncendido,
+    pedirApagado,
+    restaurar,
     estado,
     repartir,
     urlDeMedio,

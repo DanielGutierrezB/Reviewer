@@ -43,7 +43,11 @@ function nodo() {
     // Cualquier cosa que no sea elegir una opción lo cierra: un clic afuera,
     // la lista que se desplaza debajo, la ventana que pierde el foco. Un menú
     // que queda flotando sobre renglones que ya se movieron apunta a otros.
-    document.addEventListener('mousedown', e => {
+    //
+    // Al apoyar y no al `mousedown`: con el dedo, el `mousedown` lo inventa el
+    // navegador al levantar, y el dedo que mantuvo un renglón para abrir el
+    // menú lo cerraba en el mismo gesto. Con el mouse es el mismo instante.
+    document.addEventListener('pointerdown', e => {
         if (!caja.hidden && !caja.contains(e.target)) cerrar();
     }, true);
     document.addEventListener('keydown', e => {

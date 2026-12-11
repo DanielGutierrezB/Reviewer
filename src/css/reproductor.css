@@ -156,8 +156,10 @@
    render que entra en el escenario —el ancho entero, o el alto entero por esa
    proporción, el que sea menor— y el video se estira adentro.
 
-   La proporción la escribe `reproductor.js` en `--proporcion` al abrir, desde
-   el tamaño real del render y no desde el elemento, así que la caja existe con
+   La proporción la escribe `reproductor.js` en `--proporcion` al abrir —en el
+   `<body>`, de donde baja hasta acá y donde también la ve la grilla de las
+   columnas (ver `tactil.css`)—, desde el tamaño real del render y no desde
+   el elemento, así que la caja existe con
    su forma desde antes del primer cuadro. Que el navegador haga la cuenta en
    vez de medir con JS es lo que cuida los dibujos: los trazos se guardan de 0
    a 1 sobre esta caja, la caja nunca deja de tener la proporción del render, y

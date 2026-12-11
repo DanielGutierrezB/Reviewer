@@ -142,6 +142,13 @@ export const PIEZAS = {
     // La mano que agarra la imagen, como en After Effects.
     mano: `<path ${LINEA} d="M18 11V6a2 2 0 0 0-4 0M14 10V4a2 2 0 0 0-4 0v2M10 10.5V6a2 2 0 0 0-4 0v8"/>`
         + `<path ${LINEA} d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/>`,
+    // El modo dibujo: la yema de un dedo con el trazo que deja detrás. Es el
+    // dedo y no un lápiz porque el lápiz dibuja siempre: lo que el modo
+    // cambia es lo que hace el dedo.
+    dedo: `<path ${LINEA} d="M12 14.5 L16.6 5.6 A2.1 2.1 0 0 1 20.3 7.6 L15.7 16.5 Z"/>`
+        + `<path ${LINEA} d="M3.5 19.5 C6 15.5 8.5 21 11.5 17.5"/>`,
+    // Más opciones: los tres puntos de cualquier renglón de iOS.
+    mas: `<circle ${RELLENO} cx="6" cy="12" r="1.7"/><circle ${RELLENO} cx="12" cy="12" r="1.7"/><circle ${RELLENO} cx="18" cy="12" r="1.7"/>`,
     // La forma de onda: barras de alturas distintas alrededor de un centro.
     onda: `<path ${LINEA} d="M4 10.5 V13.5 M8 7 V17 M12 4.5 V19.5 M16 8.5 V15.5 M20 10.5 V13.5"/>`,
     adjuntar: `<path ${LINEA} d="M19.5 11.5 L12.2 18.8 A4.8 4.8 0 0 1 5.4 12 L12.9 4.5 A3.2 3.2 0 0 1 17.4 9 L10.2 16.2 A1.6 1.6 0 0 1 7.9 13.9 L14.6 7.2"/>`,
@@ -159,7 +166,12 @@ export const PIEZAS = {
         + ` A1.5 1.5 0 0 1 19.5 9 V17 A1.5 1.5 0 0 1 18 18.5 H6 A1.5 1.5 0 0 1 4.5 17 Z"/>`
         + `<circle ${LINEA} cx="12" cy="12.75" r="3.25"/>`,
     // Mandar el comentario: la flecha hacia arriba de cualquier chat.
-    enviar: `<path ${LINEA} d="M12 18.5 V5.5 M6.5 11 L12 5.5 L17.5 11"/>`
+    enviar: `<path ${LINEA} d="M12 18.5 V5.5 M6.5 11 L12 5.5 L17.5 11"/>`,
+    // Pantalla completa: las flechas hacia afuera que deja libres `encajar`, y
+    // para salir las mismas hacia adentro. Las escuadras ya son de volver a
+    // encajar la imagen, y a pantalla completa están las dos a la vista.
+    agrandar: `<path ${LINEA} d="M13.5 10.5 L18.5 5.5 M14.5 5.5 H18.5 V9.5 M10.5 13.5 L5.5 18.5 M5.5 14.5 V18.5 H9.5"/>`,
+    achicar: `<path ${LINEA} d="M18.5 5.5 L13.5 10.5 M13.5 6.5 V10.5 H17.5 M5.5 18.5 L10.5 13.5 M6.5 13.5 H10.5 V17.5"/>`
 };
 
 export const deshacer = svg(PIEZAS.deshacer);
@@ -170,9 +182,13 @@ export const quitarTramo = svg(PIEZAS.quitarTramo);
 export const limpiar = svg(PIEZAS.limpiar);
 export const onda = svg(PIEZAS.onda);
 export const mano = svg(PIEZAS.mano);
+export const modoDibujo = svg(PIEZAS.dedo);
+export const mas = svg(PIEZAS.mas, 16);
 export const encajar = svg(PIEZAS.encajar, 13);
 export const camara = svg(PIEZAS.camara);
 export const enviar = svg(PIEZAS.enviar, 14);
+export const agrandar = svg(PIEZAS.agrandar);
+export const achicar = svg(PIEZAS.achicar);
 export const lapices = {
     libre: svg(PIEZAS.libre),
     flecha: svg(PIEZAS.flecha),

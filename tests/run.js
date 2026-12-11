@@ -53,6 +53,7 @@ const FILES = [
     'borrado.test.js',
     'remoto.test.js',
     'remoto-seguridad.test.js',
+    'servicio.test.js',
     'arranque.test.js',
     'modulos.test.js',
     'version.test.js'

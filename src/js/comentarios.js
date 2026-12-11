@@ -266,6 +266,28 @@ async function mejorar(id) {
     decirEstado(`${c.id} reescrito por ${r.modelo}`, 'bien');
 }
 
+/**
+ * Con los dedos, las salidas del pie —refinar, copiar la ruta, exportar— van
+ * en un menú. Se abre con su botón y se cierra al elegir algo o al tocar
+ * afuera; qué se ve en cada caso lo dice `tactil.css` con `is-abierto`, y en
+ * la Mac el botón no está y los de siempre tampoco se mueven.
+ */
+function cablearMenuDelPie() {
+    const pie = $('#panel-pie');
+    const boton = $('#btn-panel-menu');
+    const abrir = si => {
+        pie.classList.toggle('is-abierto', si);
+        boton.setAttribute('aria-expanded', String(si));
+    };
+    boton.addEventListener('click', () => abrir(!pie.classList.contains('is-abierto')));
+    pie.addEventListener('click', e => {
+        if (e.target.closest('.panel-acciones, .panel-salidas') && e.target.closest('button')) abrir(false);
+    });
+    document.addEventListener('pointerdown', e => {
+        if (pie.classList.contains('is-abierto') && !pie.contains(e.target)) abrir(false);
+    }, true);
+}
+
 export function wire() {
     const lista = $('#comentarios');
 
@@ -278,6 +300,7 @@ export function wire() {
         '#btn-exportar': iconos.exportarTodo
     };
     for (const [boton, dibujo] of Object.entries(dibujos)) $(boton).insertAdjacentHTML('afterbegin', dibujo);
+    cablearMenuDelPie();
 
     lista.addEventListener('click', async evento => {
         const tarjetaNodo = evento.target.closest('.comentario');

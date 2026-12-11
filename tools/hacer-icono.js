@@ -7,7 +7,8 @@
  *   node tools/hacer-icono.js
  *
  * Lee la marca de `src/js/marca.js`, la dibuja sobre el fondo de la app, saca
- * un PNG de 1024 y lo convierte a `.icns` con las herramientas del sistema.
+ * un PNG de 1024 y lo convierte a `.icns` con las herramientas del sistema. Con
+ * el mismo dibujo saca también el ícono de la barra de menú (ver `BARRA`).
  *
  * Se genera en vez de dibujarse aparte por un motivo y no por comodidad: el
  * icono del Dock y el de la barra tienen que ser el MISMO dibujo. Con dos
@@ -78,13 +79,46 @@ function html(dibujo) {
 const TAMANOS = [16, 32, 64, 128, 256, 512, 1024];
 
 /**
- * Abre un Electron sin ventana a la vista, le da el SVG y se trae el PNG.
+ * El ícono de la barra de menú, que usa `main/servicio.js`.
+ *
+ * Va a `main/iconos/` y no a `build/` porque lo carga la app en runtime, y
+ * `build/` no se empaqueta. Negro sobre transparente y con `Template` en el
+ * nombre: es una imagen de plantilla, y macOS la pinta del color de la barra
+ * en modo claro y oscuro. 18 puntos es el alto de los íconos de la barra, con
+ * su `@2x` para Retina.
+ *
+ * El trazo es más grueso que el de la ventana —1.9 contra 1.5 en el viewBox
+ * de 24— porque a 18 px queda en 1.4 px reales, que es el grosor de los otros
+ * íconos de la barra; con 1.5 el cuadro se pierde al lado del reloj.
+ *
+ * Apagado es el mismo dibujo atenuado: así dice macOS «inactivo» en la barra.
+ */
+const BARRA = path.join(RAIZ, 'main', 'iconos');
+const BARRA_PUNTOS = 18;
+const BARRA_TRAZO = 1.9;
+const BARRA_APAGADO = 0.4;
+
+function htmlBarra(dibujo, lado, opacidad) {
+    return `<!DOCTYPE html><html><head><style>
+        html, body { margin: 0; padding: 0; overflow: hidden; background: transparent; }
+      </style></head><body>
+      <svg xmlns="http://www.w3.org/2000/svg" width="${lado}" height="${lado}" viewBox="0 0 24 24"
+           fill="none" stroke="#000" color="#000" stroke-width="${BARRA_TRAZO}"
+           stroke-linecap="round" stroke-linejoin="round" opacity="${opacidad}">${dibujo}</svg>
+      </body></html>`;
+}
+
+/**
+ * Abre un Electron sin ventana a la vista, le da cada SVG y se trae los PNG.
  *
  * Corre en un proceso aparte porque Electron necesita ser el que arranque el
  * programa: no se puede `require('electron')` desde un Node normal y pedirle
- * una ventana.
+ * una ventana. Todos los dibujos en una sola corrida, que levantar Electron
+ * es lo que tarda.
+ *
+ * @param {{html: string, lado: number, destino: string}[]} trabajos
  */
-function rasterizar(destino) {
+function rasterizar(trabajos) {
     const electron = path.join(
         RAIZ, 'node_modules', 'electron', 'dist',
         fs.readFileSync(path.join(RAIZ, 'node_modules', 'electron', 'path.txt'), 'utf8').trim()
@@ -98,17 +132,23 @@ function rasterizar(destino) {
         const fs = require('fs');
         const { app, BrowserWindow } = require('electron');
         app.disableHardwareAcceleration();
+        // Cerrar la ventana de un dibujo antes de abrir la del siguiente deja
+        // un instante sin ventanas, y por defecto Electron sale ahí.
+        app.on('window-all-closed', () => {});
         app.whenReady().then(async () => {
-            const win = new BrowserWindow({
-                width: 1024, height: 1024, show: false, frame: false,
-                webPreferences: { offscreen: true }
-            });
-            await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(${JSON.stringify(html(marca()))}));
-            // Un respiro para que el SVG esté pintado: capturar en el mismo
-            // tic devuelve un PNG en blanco.
-            await new Promise(r => setTimeout(r, 400));
-            const imagen = await win.capturePage();
-            fs.writeFileSync(${JSON.stringify(destino)}, imagen.toPNG());
+            for (const { html, lado, destino } of ${JSON.stringify(trabajos)}) {
+                const win = new BrowserWindow({
+                    width: lado, height: lado, show: false, frame: false, transparent: true,
+                    webPreferences: { offscreen: true }
+                });
+                await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
+                // Un respiro para que el SVG esté pintado: capturar en el mismo
+                // tic devuelve un PNG en blanco.
+                await new Promise(r => setTimeout(r, 400));
+                const imagen = await win.capturePage();
+                fs.writeFileSync(destino, imagen.toPNG());
+                win.destroy();
+            }
             app.quit();
         });
     `);
@@ -122,17 +162,31 @@ function rasterizar(destino) {
         fs.unlinkSync(guion);
     }
 
-    if (!fs.existsSync(destino) || fs.statSync(destino).size === 0) {
-        throw new Error('Electron no devolvió el PNG del icono.');
+    for (const { destino } of trabajos) {
+        if (!fs.existsSync(destino) || fs.statSync(destino).size === 0) {
+            throw new Error(`Electron no devolvió ${path.basename(destino)}.`);
+        }
     }
 }
 
 function main() {
     fs.mkdirSync(DESTINO, { recursive: true });
+    fs.mkdirSync(BARRA, { recursive: true });
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rv-icono-'));
     const png = path.join(tmp, 'icono.png');
 
-    rasterizar(png);
+    const dibujo = marca();
+    const trabajos = [{ html: html(dibujo), lado: 1024, destino: png }];
+    for (const [nombre, opacidad] of [['barra', 1], ['barra-apagado', BARRA_APAGADO]]) {
+        for (const escala of [1, 2]) {
+            trabajos.push({
+                html: htmlBarra(dibujo, BARRA_PUNTOS * escala, opacidad),
+                lado: BARRA_PUNTOS * escala,
+                destino: path.join(BARRA, `${nombre}Template${escala === 2 ? '@2x' : ''}.png`)
+            });
+        }
+    }
+    rasterizar(trabajos);
 
     // `iconutil` pide un `.iconset` con los nombres exactos, y cada tamaño con
     // su `@2x`: sin el @2x, el icono se ve borroso en una pantalla Retina, que
@@ -156,6 +210,7 @@ function main() {
     fs.rmSync(tmp, { recursive: true, force: true });
 
     console.log(`${icns}  (${Math.round(fs.statSync(icns).size / 1024)} KB)`);
+    console.log(`${BARRA}  (el de la barra de menú, prendido y apagado)`);
     console.log('electron-builder lo toma solo desde build/, así que el `.pkg`');
     console.log('y el atajo de desarrollo llevan el mismo icono.');
 }

@@ -53,6 +53,9 @@ function pintarResumenes() {
         ? 'Arranca solo'
         : 'A mano';
 
+    const barra = $('#aj-en-la-barra').checked ? 'Queda en la barra' : 'Cerrar es salir';
+    $('#aj-resumen-servicio').textContent = $('#aj-al-encender').checked ? `${barra} · abre al encender` : barra;
+
     const skill = $('#skill-aviso').textContent;
     const verSkill = skill.match(/versión ([\d.]+)/);
     $('#aj-resumen-skill').textContent = verSkill ? `Exportar · v${verSkill[1]}` : '';
@@ -225,6 +228,26 @@ async function pintarDoctor() {
     pintarResumenes();
 }
 
+function avisarServicio(alEncender) {
+    const aviso = $('#servicio-aviso');
+    aviso.textContent = alEncender.motivo
+        || (alEncender.aprobar ? 'macOS pide aprobarlo: Ajustes del Sistema → General → Ítems de inicio.' : '');
+    aviso.className = `campo-aviso${alEncender.aprobar ? ' is-mal' : ''}`;
+}
+
+/**
+ * Abrir al encender no se guarda en los ajustes: se le pregunta a macOS cada
+ * vez que se abre el panel, porque el editor lo puede sacar desde Ajustes del
+ * Sistema.
+ */
+async function pintarServicio() {
+    const { alEncender } = await window.rv.servicioLeer();
+    $('#aj-en-la-barra').checked = estado.ajustes.servicio.quedarseEnLaBarra;
+    $('#aj-al-encender').checked = alEncender.activo;
+    $('#aj-al-encender').disabled = !alEncender.disponible;
+    avisarServicio(alEncender);
+}
+
 export async function abrir() {
     estado.ajustes = await window.rv.ajustesLeer();
     $('#llm-proveedor').value = estado.ajustes.llm.proveedor;
@@ -240,6 +263,7 @@ export async function abrir() {
     const skill = await window.rv.skillDatos();
     $('#skill-aviso').textContent = `Sale como ${skill.archivo}, de la versión ${skill.version}.`;
     $('#skill-aviso').className = 'campo-aviso';
+    await pintarServicio();
     await pintarMicrofonos();
     await pintarDoctor();
     await actualizar.pintarEnAjustes();
@@ -311,6 +335,22 @@ export function wire() {
     // encuentre, y el de ahora se maneja desde su propia pestaña.
     $('#aj-taller-auto').addEventListener('change', async e => {
         estado.ajustes = await window.rv.ajustesParchear({ taller: { arranque: e.target.checked ? 'solo' : 'a-mano' } });
+        pintarResumenes();
+    });
+
+    // Vale desde la próxima vez que se cierre la ventana: no hay nada que
+    // encender ahora.
+    $('#aj-en-la-barra').addEventListener('change', async e => {
+        estado.ajustes = await window.rv.ajustesParchear({ servicio: { quedarseEnLaBarra: e.target.checked } });
+        pintarResumenes();
+    });
+
+    // La casilla queda como macOS diga, no como se tocó: si no lo registró,
+    // tildada mentiría.
+    $('#aj-al-encender').addEventListener('change', async e => {
+        const alEncender = await window.rv.servicioAlEncender(e.target.checked);
+        e.target.checked = alEncender.activo;
+        avisarServicio(alEncender);
         pintarResumenes();
     });
 

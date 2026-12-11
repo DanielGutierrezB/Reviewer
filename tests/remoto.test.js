@@ -129,7 +129,7 @@ module.exports = async function (t) {
         t.deep(viajes, [{ nombre: 'comentarioAgregar', args: ['/a.mp4', { texto: 'x' }] }]);
 
         viajes.length = 0;
-        for (const nombre of ['pantallas', 'borrarEjecutar', 'abrirCarpeta']) {
+        for (const nombre of ['pantallas', 'borrarEjecutar', 'elegirCarpeta']) {
             let error = null;
             try { await remoto[nombre]([1], 'clase', 'firma'); } catch (e) { error = e; }
             t.ok(error && error.message.includes(`«${nombre}»`), `«${nombre}» rechaza y dice cuál fue`);
@@ -434,7 +434,7 @@ module.exports = async function (t) {
 
     t.test('un canal no permitido por la red se rechaza aunque el cliente lo pida', async () => {
         pedidosAlMain.length = 0;
-        for (const metodo of ['borrarEjecutar', 'abrirEnFinder', 'remotoApagar', 'dictadoEmpezar', 'abrirCarpeta', 'olvidarCarpeta', 'carpetasRecientes', 'noExiste', 'alAvanzarProxy']) {
+        for (const metodo of ['borrarEjecutar', 'abrirEnFinder', 'remotoApagar', 'dictadoEmpezar', 'elegirCarpeta', 'olvidarCarpeta', 'noExiste', 'alAvanzarProxy']) {
             const r = await clienteA.pedir(metodo, [[1], 'clase', 'x']);
             t.eq(r.ok, false, `«${metodo}» rechazado`);
         }

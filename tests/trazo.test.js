@@ -81,22 +81,43 @@ module.exports = async function (t) {
         t.eq(trazo.sirve({ lapiz: 'flecha', puntos: [{ x: 0.2, y: 0.2 }, { x: 0.8, y: 0.8 }] }), true);
     });
 
-    t.test('el dedo dibuja hasta que aparece un lápiz, y después no', () => {
+    t.test('fuera del modo dibujo el dedo no dibuja; el lápiz y el mouse sí', () => {
         const palma = trazo.rechazoDePalma();
-        t.eq(palma.dibuja({ pointerType: 'touch' }), true, 'sin lápiz, el dedo dibuja');
-        t.eq(palma.dibuja({ pointerType: 'pen' }), true);
-        t.eq(palma.dibuja({ pointerType: 'touch' }), false, 'ahora el dedo es la palma');
-        t.eq(palma.dibuja({ pointerType: 'mouse' }), true, 'el mouse nunca es una palma');
+        t.eq(palma.dibuja({ pointerType: 'touch' }), false, 'el dedo es de mirar');
+        t.eq(palma.dibuja({ pointerType: 'pen' }), true, 'el lápiz dibuja siempre');
+        t.eq(palma.dibuja({ pointerType: 'mouse' }), true, 'el mouse de la Mac, como siempre');
     });
 
-    t.test('cada pizarra tiene su propio portero', () => {
-        // Si el «ya vi un lápiz» fuera uno solo, tocar el iPad una vez dejaría
-        // al mouse de la Mac sin poder dibujar.
-        const deLaMac = trazo.rechazoDePalma();
-        const delIPad = trazo.rechazoDePalma();
-        delIPad.dibuja({ pointerType: 'pen' });
-        t.eq(deLaMac.dibuja({ pointerType: 'touch' }), true);
-        t.eq(delIPad.dibuja({ pointerType: 'touch' }), false);
+    t.test('el modo dibujo se pregunta en cada apoyo', () => {
+        // Se prende y se apaga con la pizarra abierta: una respuesta tomada al
+        // crear el portero dejaría el interruptor sin efecto hasta recargar.
+        let modo = false;
+        const palma = trazo.rechazoDePalma({ dedoDibuja: () => modo });
+        t.eq(palma.dibuja({ pointerType: 'touch' }), false);
+        modo = true;
+        t.eq(palma.dibuja({ pointerType: 'touch' }), true, 'prendido, el dedo dibuja');
+        t.eq(palma.dibuja({ pointerType: 'pen' }), true, 'y el lápiz igual');
+        t.eq(palma.dibuja({ pointerType: 'touch' }), true, 'haber visto un lápiz no apaga el modo');
+    });
+
+    t.test('con el modo prendido, la palma al lado del lápiz no dibuja', () => {
+        const ventana = new EventTarget();
+        const palma = trazo.rechazoDePalma({ dedoDibuja: () => true });
+        palma.escuchar(ventana);
+        ventana.dispatchEvent(evento('pointerdown', 'pen', 2));
+        t.eq(palma.dibuja({ pointerType: 'touch' }), false, 'mientras el lápiz toca, el dedo es la palma');
+        ventana.dispatchEvent(evento('pointerup', 'pen', 2));
+        t.eq(palma.dibuja({ pointerType: 'touch' }), true, 'levantado el lápiz, vuelve a dibujar');
+    });
+
+    t.test('cada pizarra tiene su propio interruptor', () => {
+        // La segunda pantalla de la Mac no tiene modo dibujo: que el de la
+        // ventana principal valiera para ella pondría a dibujar dedos que no
+        // lo pidieron.
+        const principal = trazo.rechazoDePalma({ dedoDibuja: () => true });
+        const segunda = trazo.rechazoDePalma();
+        t.eq(principal.dibuja({ pointerType: 'touch' }), true);
+        t.eq(segunda.dibuja({ pointerType: 'touch' }), false);
     });
 
     /** Un evento de puntero que viaja por un `EventTarget`, como en la ventana. */
@@ -144,15 +165,111 @@ module.exports = async function (t) {
         t.eq(palma.lapizApoyado(), true);
     });
 
-    t.test('apoyar el lápiz no es haber dibujado con él', () => {
-        // El lápiz que toca la pantalla con la pizarra apagada —tocar el
-        // video, apretar un botón— no le quita el dibujo al dedo: eso lo
-        // decide solo un trazo de lápiz de verdad.
-        const ventana = new EventTarget();
-        const palma = trazo.rechazoDePalma();
-        palma.escuchar(ventana);
-        ventana.dispatchEvent(evento('pointerdown', 'pen', 2));
-        ventana.dispatchEvent(evento('pointerup', 'pen', 2));
-        t.eq(palma.dibuja({ pointerType: 'touch' }), true);
+    // ─── El toque ─────────────────────────────────────────────────
+
+    /** Un dedo, con dónde y cuándo: lo que el reconocedor lee de un evento. */
+    function dedo(id, x, y, ms) {
+        return { pointerId: id, pointerType: 'touch', clientX: x, clientY: y, timeStamp: ms };
+    }
+
+    /** Un reloj que no corre solo: `pasar` dispara lo que ya venció. */
+    function relojFalso() {
+        let ahora = 0;
+        let siguiente = 1;
+        const vivos = new Map();
+        return {
+            poner(fn, ms) { vivos.set(siguiente, { fn, cuando: ahora + ms }); return siguiente++; },
+            quitar(id) { vivos.delete(id); },
+            pasar(ms) {
+                ahora += ms;
+                for (const [id, v] of [...vivos]) {
+                    if (v.cuando <= ahora) { vivos.delete(id); v.fn(); }
+                }
+            }
+        };
+    }
+
+    function reconocedor() {
+        const reloj = relojFalso();
+        const vistos = [];
+        const r = trazo.toques({ alToque: () => vistos.push('toque'), alDobleToque: () => vistos.push('doble'), reloj });
+        return { r, reloj, vistos };
+    }
+
+    t.test('un toque sale recién cuando ya no puede ser doble', () => {
+        const { r, reloj, vistos } = reconocedor();
+        r.bajar(dedo(1, 100, 100, 0));
+        r.subir(dedo(1, 102, 101, 90));
+        t.deep(vistos, [], 'todavía puede venir el segundo');
+        reloj.pasar(trazo.TOQUE.espera - 1);
+        t.deep(vistos, []);
+        reloj.pasar(1);
+        t.deep(vistos, ['toque']);
+    });
+
+    t.test('el doble toque sale al subir el segundo dedo, sin esperar', () => {
+        const { r, vistos } = reconocedor();
+        r.bajar(dedo(1, 100, 100, 0));
+        r.subir(dedo(1, 100, 100, 80));
+        r.bajar(dedo(2, 108, 96, 160));
+        r.subir(dedo(2, 108, 96, 230));
+        t.deep(vistos, ['doble'], 'y el toque simple del primero no sale');
+    });
+
+    t.test('el doble que llega tarde son dos toques simples', () => {
+        const { r, reloj, vistos } = reconocedor();
+        r.bajar(dedo(1, 100, 100, 0));
+        r.subir(dedo(1, 100, 100, 80));
+        reloj.pasar(trazo.TOQUE.espera);
+        r.bajar(dedo(2, 100, 100, 500));
+        r.subir(dedo(2, 100, 100, 560));
+        reloj.pasar(trazo.TOQUE.espera);
+        t.deep(vistos, ['toque', 'toque']);
+    });
+
+    t.test('dos toques lejos uno del otro no son un doble', () => {
+        const { r, reloj, vistos } = reconocedor();
+        r.bajar(dedo(1, 100, 100, 0));
+        r.subir(dedo(1, 100, 100, 60));
+        r.bajar(dedo(2, 400, 300, 120));
+        r.subir(dedo(2, 400, 300, 180));
+        t.deep(vistos, ['toque'], 'el primero sale en el acto');
+        reloj.pasar(trazo.TOQUE.espera);
+        t.deep(vistos, ['toque', 'toque']);
+    });
+
+    t.test('arrastrar o quedarse apoyado no es un toque', () => {
+        const { r, reloj, vistos } = reconocedor();
+        r.bajar(dedo(1, 100, 100, 0));
+        r.mover(dedo(1, 160, 100, 40));
+        r.subir(dedo(1, 102, 100, 90));
+        r.bajar(dedo(2, 100, 100, 200));
+        r.subir(dedo(2, 100, 100, 200 + trazo.TOQUE.breve + 1));
+        reloj.pasar(1000);
+        t.deep(vistos, [], 'ida y vuelta al mismo lugar sigue siendo un arrastre');
+    });
+
+    t.test('un pellizco no deja ningún toque al levantar los dedos', () => {
+        // Los dedos se levantan de a uno, y el último sube quieto y rápido:
+        // sin acordarse de que hubo dos, parecería un toque y escondería la
+        // barra al terminar de acercar.
+        const { r, reloj, vistos } = reconocedor();
+        r.bajar(dedo(1, 100, 100, 0));
+        r.bajar(dedo(2, 200, 200, 20));
+        r.subir(dedo(2, 200, 200, 120));
+        r.subir(dedo(1, 100, 100, 140));
+        reloj.pasar(1000);
+        t.deep(vistos, []);
+        r.bajar(dedo(3, 100, 100, 2000));
+        r.subir(dedo(3, 100, 100, 2050));
+        reloj.pasar(1000);
+        t.deep(vistos, ['toque'], 'el gesto siguiente vuelve a contar');
+    });
+
+    t.test('la pizarra y el reconocedor comparten qué es un toque', () => {
+        t.ok(trazo.esToque({ x: 0, y: 0, t: 0 }, { x: 6, y: 6, t: 120 }));
+        t.ok(!trazo.esToque({ x: 0, y: 0, t: 0 }, { x: 20, y: 0, t: 120 }), 'se corrió');
+        t.ok(!trazo.esToque({ x: 0, y: 0, t: 0 }, { x: 0, y: 0, t: 900 }), 'se quedó apoyado');
+        t.ok(!trazo.esToque(null, { x: 0, y: 0, t: 0 }));
     });
 };

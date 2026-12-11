@@ -23,6 +23,7 @@ const path = require('path');
 const ajustesLib = require('../engine/ajustes');
 const audioProceso = require('../engine/audio-proceso');
 const borrado = require('../engine/borrado');
+const confinar = require('../engine/confinar');
 const copias = require('../engine/copias');
 const edicionLib = require('../engine/edicion');
 const entregaLib = require('../engine/entrega');
@@ -47,6 +48,20 @@ let abierta = null;
 
 /** El vigía de la carpeta abierta, o `null` si no hay ninguna. */
 let mirando = null;
+
+/**
+ * Cuántas aperturas empezaron, y cuántas siguen leyendo el disco.
+ *
+ * Arbitran la única vez que un remoto elige carpeta, que es con la Mac vacía.
+ * Escanear tarda, y en ese rato puede pedir otro dispositivo o abrir la Mac:
+ * mientras haya una leyendo, ningún remoto empieza otra (`porQueNoElige`), y
+ * la del remoto se adopta solo si al terminar no empezó ninguna después. Una
+ * de la Mac empezada en el medio gana siempre —la carpeta es suya—, y lo que
+ * leyó el remoto se tira sin haberse adoptado: nadie llega a entrar a una
+ * carpeta que un instante después queda afuera del cerco.
+ */
+let aperturas = 0;
+let leyendo = 0;
 
 /** Lo que este módulo necesita del resto del proceso principal. Lo pone `registrar`. */
 let puente = {
@@ -214,26 +229,26 @@ function claseParaVentana(clase) {
 /**
  * Lee `raiz` del disco y la deja como la carpeta abierta.
  *
- * La comparten abrir —que es de la Mac— y releer, que es como un remoto se
- * suma a la carpeta de la Mac o le pide la última foto del disco. Releer lleva
- * `siSigue`: el escaneo tarda, y si mientras tanto la Mac abrió otra, adoptar
- * lo leído la devolvería a la de antes y le vaciaría la lista blanca en medio
- * del video que está mirando. Ahí no se adopta nada; el remoto se entera de la
- * carpeta nueva por `carpeta-cambia`.
+ * La comparten abrir y releer, que es como un remoto se suma a la carpeta de
+ * la Mac o le pide la última foto del disco. El escaneo tarda, y lo que pasó
+ * mientras tanto puede hacer que lo leído ya no valga: `vale` lo decide justo
+ * antes de adoptar, sin otro `await` en el medio, y si contesta un motivo no
+ * se adopta nada. Releer no adopta si la Mac abrió otra —la devolvería a la de
+ * antes y le vaciaría la lista blanca en medio del video que está mirando—, y
+ * abrir desde un remoto, si alguien empezó otra apertura (ver `aperturas`).
  *
- * Cambiar de carpeta se les avisa a los demás —a los remotos, si fue la Mac—:
- * lo que tenían en pantalla ya cae afuera del cerco, y lo siguen.
+ * Cambiar de carpeta se les avisa a los demás: lo que tenían en pantalla ya
+ * cae afuera del cerco, y lo siguen.
  */
-async function adoptar(raiz, e, { siSigue = false } = {}) {
+async function adoptar(raiz, e, { vale = () => null } = {}) {
     const empezo = Date.now();
     const leido = await versiones.escanear(raiz);
     if (leido.error) {
         puente.anotar('carpeta.error', { error: leido.error });
         return { ok: false, error: leido.error };
     }
-    if (siSigue && (!abierta || abierta.raiz !== leido.raiz)) {
-        return { ok: false, error: 'La Mac cambió de carpeta mientras se leía.' };
-    }
+    const motivo = vale(leido);
+    if (motivo) return { ok: false, error: motivo };
 
     // Solo si es OTRA carpeta. Releer la misma no puede quitarle a nadie el
     // proxy o los PNG que está mirando: se habilitaron para esta carpeta y
@@ -269,6 +284,22 @@ async function adoptar(raiz, e, { siSigue = false } = {}) {
     };
 }
 
+/**
+ * Por qué la ventana que pregunta no puede elegir carpeta ahora, o `null`.
+ *
+ * La Mac puede siempre. Un remoto solo con la Mac vacía: con una abierta,
+ * abrir otra le cortaba a la Mac el video a mitad de los pedidos de rango. Y
+ * tampoco mientras alguien está abriendo una —la Mac, u otro remoto que pidió
+ * primero—: dos que piden a la vez no se reparten la carpeta, gana el
+ * primero, y el otro se entera de cuál quedó por `carpeta-cambia`.
+ */
+function porQueNoElige(e) {
+    if (!(e && e.remoto)) return null;
+    if (abierta) return 'La Mac ya tiene una carpeta abierta, y desde acá se sigue esa.';
+    if (leyendo) return 'Se está abriendo una carpeta en este momento.';
+    return null;
+}
+
 function registrar(dependencias) {
     puente = { ...puente, ...dependencias };
 
@@ -283,24 +314,57 @@ function registrar(dependencias) {
         return r.canceled ? null : r.filePaths[0];
     });
 
-    puente.handle('carpetas-recientes', () => {
+    // A un remoto que no puede elegir se le contesta una lista vacía y no un
+    // error: no es que algo salió mal, es que no hay nada que elegir.
+    puente.handle('carpetas-recientes', e => {
+        if (porQueNoElige(e)) return [];
         const { carpetasRecientes } = ajustesLib.leer();
         return carpetasRecientes.map(ruta => ({ ruta, existe: fs.existsSync(ruta) }));
     });
 
     puente.handle('olvidar-carpeta', (e, ruta) => ajustesLib.olvidarCarpeta(ruta).carpetasRecientes);
 
-    puente.handle('abrir-carpeta', async (e, raiz) => {
-        const r = await adoptar(raiz, e);
-        if (r.ok) ajustesLib.recordarCarpeta(raiz);
-        return r;
+    /**
+     * La de un remoto se abre con la ruta como la tiene escrita la Mac en sus
+     * recientes, no como llegó: el cerco ya comprobó que es la misma carpeta
+     * con los enlaces resueltos, pero la ventana de la Mac compara rutas como
+     * texto. No se adopta si no tiene videos —el iPad no podría entrar, y la
+     * Mac quedaría con una carpeta vacía que desde el iPad ya no se cambia—, y
+     * no se anota en las recientes: sería escribir un ajuste de la Mac desde
+     * la red, y ya está entre ellas.
+     */
+    puente.handle('abrir-carpeta', async (e, pedida) => {
+        const remoto = Boolean(e && e.remoto);
+        const no = porQueNoElige(e);
+        if (no) return { ok: false, error: no };
+        const raiz = remoto ? ajustesLib.leer().carpetasRecientes.find(c => confinar.mismaCarpeta(c, pedida)) : pedida;
+        if (!raiz) return { ok: false, error: 'Esa no es una de las carpetas recientes de la Mac.' };
+
+        const turno = ++aperturas;
+        leyendo++;
+        try {
+            const r = await adoptar(raiz, e, {
+                vale: leido => {
+                    if (!remoto) return null;
+                    if (turno !== aperturas) return 'La Mac abrió otra carpeta mientras se leía esta.';
+                    if (!leido.clases.length) return 'En esa carpeta no hay videos. Reviewer busca los renders sueltos, no adentro de subcarpetas.';
+                    return null;
+                }
+            });
+            if (r.ok && !remoto) ajustesLib.recordarCarpeta(raiz);
+            return r;
+        } finally {
+            leyendo--;
+        }
     });
 
     puente.handle('carpeta-abierta', () => (abierta ? abierta.raiz : null));
 
     puente.handle('releer-carpeta', e => {
         if (!abierta) return { ok: false, error: 'La Mac no tiene ninguna carpeta abierta.' };
-        return adoptar(abierta.raiz, e, { siSigue: true });
+        return adoptar(abierta.raiz, e, {
+            vale: leido => (!abierta || abierta.raiz !== leido.raiz ? 'La Mac cambió de carpeta mientras se leía.' : null)
+        });
     });
 
     /**

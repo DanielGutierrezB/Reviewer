@@ -25,7 +25,7 @@
  * **Qué se permite por la red.** El alcance de la ventana remota es *revisar*:
  * mirar, comentar, exportar. Lo que toca la Mac como máquina —instalar,
  * actualizar, el Finder, los diálogos, el micrófono, la segunda pantalla, el
- * render, Audio Pro, la papelera, qué carpeta está abierta— queda `SOLO_MAC`.
+ * render, Audio Pro, la papelera, cambiar la carpeta abierta— queda `SOLO_MAC`.
  *
  * **Lo bloqueado no contesta nada por la red: rechaza.** La ventana remota no
  * lo llama porque `src/js/app.js` no cablea lo que es de la Mac, y lo poco del
@@ -56,8 +56,10 @@
      * Las rutas que trae un pedido por la red, y cómo se acotan.
      *
      * `ADENTRO` es adentro de la carpeta abierta: todo lo que nombra un render,
-     * un comentario o un archivo que se va a leer o copiar. Es la única manera
-     * que hay: la carpeta la elige la Mac, y un remoto se suma a esa.
+     * un comentario o un archivo que se va a leer o copiar. `RECIENTE` es una
+     * de las carpetas que la Mac ya abrió, y solo mientras no tenga ninguna
+     * abierta: es lo único que un remoto puede abrir, y la lista la escribió
+     * la Mac.
      *
      * **Cada canal que viaja por la red dice qué rutas trae, aunque sean
      * ninguna**, y el servidor rechaza al que no lo dice. Es una decisión por
@@ -72,6 +74,7 @@
      * es `carga.ruta`, y `entradas.*.origen` es el `origen` de cada entrada.
      */
     const ADENTRO = 'adentro';
+    const RECIENTE = 'reciente';
     const SIN_RUTAS = { remoto: true, rutas: {} };
     const conRutas = rutas => ({ remoto: true, rutas });
     /** Para los avisos, que no traen nada del cliente. */
@@ -172,15 +175,24 @@
         // abrir no puede ser abrir cualquier ruta: la carpeta abierta es el
         // cerco de todo lo demás.
         //
-        // `carpetaAbierta` y `releerCarpeta` no llevan argumentos: un remoto no
-        // tiene cómo nombrar una carpeta, solo preguntar cuál es la de la Mac y
-        // volver a leerla. Cuando la Mac abre otra, `alCambiarCarpeta` les avisa
-        // a los remotos para que la sigan, porque la de antes ya queda afuera
-        // del cerco.
+        // La excepción es la Mac sin ninguna: ahí no hay video que cortar ni
+        // carpeta que quitarle, y el iPad que se agarra antes de tocar la Mac
+        // quedaba en un cartel sin salida. Mientras la Mac esté vacía, un
+        // remoto ve las recientes y abre una de ellas —`RECIENTE`, nunca una
+        // ruta cualquiera—, y la abre para todos: la Mac la sigue por
+        // `alCambiarCarpeta`. Con una abierta las recientes salen vacías y
+        // abrir se rechaza. Quién gana si dos piden a la vez lo decide
+        // `main/carpeta.js`. Olvidar una sigue siendo de la Mac: la lista es
+        // un ajuste suyo, y por la red no se escribe ninguno.
+        //
+        // `carpetaAbierta` y `releerCarpeta` no llevan argumentos: un remoto
+        // pregunta cuál es la de la Mac y vuelve a leerla. Cuando cambia,
+        // `alCambiarCarpeta` les avisa a los demás para que la sigan, porque
+        // la de antes ya queda afuera del cerco.
         invocar('elegirCarpeta', 'elegir-carpeta', SIN, SOLO_MAC),
-        invocar('carpetasRecientes', 'carpetas-recientes', SIN, SOLO_MAC),
+        invocar('carpetasRecientes', 'carpetas-recientes', SIN, SIN_RUTAS),
         invocar('olvidarCarpeta', 'olvidar-carpeta', DIRECTO, SOLO_MAC),
-        invocar('abrirCarpeta', 'abrir-carpeta', DIRECTO, SOLO_MAC),
+        invocar('abrirCarpeta', 'abrir-carpeta', DIRECTO, conRutas({ '.': RECIENTE })),
         invocar('carpetaAbierta', 'carpeta-abierta', SIN, SIN_RUTAS),
         invocar('releerCarpeta', 'releer-carpeta', SIN, SIN_RUTAS),
         escuchar('alCambiarCarpeta', 'carpeta-cambia', REMOTO, LOS_DEMAS),
@@ -321,6 +333,11 @@
         invocar('remotoApagar', 'remoto-apagar', SIN, SOLO_MAC),
         escuchar('alCambiarRemoto', 'remoto-cambia', SOLO_MAC),
 
+        // Abrir al encender la Mac. Toca los ítems de inicio del sistema, que
+        // es lo más «de la máquina» que hay.
+        invocar('servicioLeer', 'servicio-leer', SIN, SOLO_MAC),
+        invocar('servicioAlEncender', 'servicio-al-encender', DIRECTO, SOLO_MAC),
+
         escuchar('alAvanzarProxy', 'proxy-avance', REMOTO, QUIEN_PIDIO),
         escuchar('alCambiarTaller', 'taller-estado', SOLO_MAC),
         escuchar('alCambiarCurso', 'taller-curso', SOLO_MAC),
@@ -412,5 +429,5 @@
         return `${ARGUMENTO}${JSON.stringify(datos)}`;
     }
 
-    return { SUPERFICIE, TODOS, QUIEN_PIDIO, LOS_DEMAS, ADENTRO, ARGUMENTO, porNombre, pedido, aviso, carga, rutasDe, argumento };
+    return { SUPERFICIE, TODOS, QUIEN_PIDIO, LOS_DEMAS, ADENTRO, RECIENTE, ARGUMENTO, porNombre, pedido, aviso, carga, rutasDe, argumento };
 });

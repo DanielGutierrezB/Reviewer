@@ -188,7 +188,7 @@ function registrar(dependencias) {
     });
 
     puente.handle('pantalla-cerrar', () => {
-        if (segunda && !segunda.isDestroyed()) segunda.close();
+        cerrar();
         return { ok: true };
     });
 
@@ -253,4 +253,14 @@ function registrar(dependencias) {
     }
 }
 
-module.exports = { registrar };
+/**
+ * La cierra porque se fue la ventana de trabajo, que es la que le manda el
+ * video y el cabezal. Sin ella queda un cuadro congelado, sin marco y por
+ * encima de todo en el otro monitor, y con la app en la barra de menú no hay
+ * ventana desde donde apagarla.
+ */
+function cerrar() {
+    if (segunda && !segunda.isDestroyed()) segunda.close();
+}
+
+module.exports = { registrar, cerrar };

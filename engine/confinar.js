@@ -71,6 +71,12 @@ function dentroDe(base, ruta) {
     return donde === raiz || donde.startsWith(raiz + path.sep);
 }
 
+/** Si `a` y `b` son la misma carpeta en el disco, las dos ya resueltas. */
+function mismaCarpeta(a, b) {
+    const x = real(a);
+    return Boolean(x) && x === real(b);
+}
+
 /**
  * Lo que tiene de malo un pedido que llegó por la red, o `null` si se puede
  * atender.
@@ -79,14 +85,23 @@ function dentroDe(base, ruta) {
  * @param {object} lugares
  * @param {string|null} lugares.raiz la carpeta abierta
  * @param {string[]} [lugares.tambien] otras carpetas que la red puede nombrar (las subidas)
+ * @param {() => string[]} [lugares.recientes] las carpetas recientes de la Mac; se piden solo si hacen falta
  */
-function revisar(rutas, { raiz, tambien = [] }) {
+function revisar(rutas, { raiz, tambien = [], recientes = () => [] }) {
     for (const { donde, como, valor } of rutas) {
         // `null` es un campo vacío a propósito —el `origen` de un adjunto que
         // viaja en bytes— y no nombra nada. Una cadena vacía sí cuenta: para
         // los handlers es una ruta relativa al directorio de la app.
         if (valor === null || valor === undefined) continue;
         const cual = donde === '.' ? 'Esa ruta' : `«${donde}»`;
+        if (como === canales.RECIENTE) {
+            // Con una carpeta abierta no hay otra que un remoto pueda nombrar,
+            // ni siquiera la misma: abrir es salir de «la Mac está vacía», y
+            // sumarse a la de la Mac es `releerCarpeta`, que no lleva ruta.
+            if (raiz) return 'La Mac ya tiene una carpeta abierta, y desde acá se sigue esa.';
+            if (!recientes().some(c => mismaCarpeta(c, valor))) return `${cual} no es una de las carpetas recientes de la Mac.`;
+            continue;
+        }
         if (como !== canales.ADENTRO) return `${cual} no dice cómo acotarse.`;
         if (!raiz) return 'No hay ninguna carpeta abierta en la Mac.';
         if (![raiz, ...tambien].some(base => dentroDe(base, valor))) return `${cual} queda afuera de la carpeta abierta.`;
@@ -94,4 +109,4 @@ function revisar(rutas, { raiz, tambien = [] }) {
     return null;
 }
 
-module.exports = { real, dentroDe, revisar };
+module.exports = { real, dentroDe, mismaCarpeta, revisar };

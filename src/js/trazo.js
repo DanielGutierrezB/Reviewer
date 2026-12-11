@@ -15,6 +15,14 @@
  * compartido y es además el que compone el PNG que ve Claude. La línea está en
  * que el que pinta necesita un canvas y un tamaño, y el que arma no necesita
  * nada: así este módulo se puede probar sin ventana (`tests/trazo.test.js`).
+ *
+ * **Y acá vive también lo que NO es un trazo**: qué puntero dibuja y cuándo un
+ * dedo que bajó y subió fue un toque. Son la misma pregunta —¿esto que pasó
+ * sobre la imagen es un dibujo?— hecha desde la pizarra, que tira el toque que
+ * empezó a dibujar, y desde la pantalla completa, que con ese toque muestra u
+ * oculta los controles. Con una sola regla, el toque que la pizarra tira es
+ * exactamente el que la pantalla completa atiende, y nunca pasan las dos cosas
+ * ni ninguna.
  */
 
 /**
@@ -55,26 +63,30 @@ export function puntoEn(caja, evento) {
 }
 
 /**
- * El rechazo de palma de una pantalla: qué hace un dedo donde hay un lápiz.
+ * Qué dibuja en una pantalla: el lápiz siempre, el dedo solo en «Modo dibujo».
  *
- * Con una tableta o un iPad, la mano que apoya el borde de la palma genera
- * eventos `touch` mientras el lápiz dibuja. Son dos reglas de distinta fuerza,
- * y están juntas porque son la misma pregunta hecha por dos módulos:
+ * **El dedo es para mirar y moverse; el lápiz, para dibujar.** Antes era al
+ * revés de lo que se esperaba: el dedo dibujaba hasta que aparecía un lápiz,
+ * así que en el iPad tocar la imagen para ver mejor dejaba un trazo, y en el
+ * iPhone —donde no hay lápiz— no había ningún otro gesto para la imagen que
+ * dibujar. Ahora el dedo dibuja solo si se lo pidió, con el interruptor
+ * «Modo dibujo» de la paleta (`dedoDibuja`), y fuera de eso es de los gestos:
+ * un toque, dos toques, pellizcar (ver `toques`, abajo, y `encuadre.js`).
  *
- * - `dibuja` es pegajosa. Una vez que un lápiz dibujó en esta pizarra, el dedo
- *   deja de dibujar para siempre: en una pantalla donde hay lápiz, el dedo
- *   sirve para otra cosa —pellizcar, moverse— y cada roce sería un trazo.
- * - `lapizApoyado` dura lo que dura el apoyo. Mientras el lápiz toca la
- *   pantalla los dedos no sirven ni para eso: son la palma, y dos puntos de
- *   palma acercarían la imagen a mitad del trazo y lo correrían de lugar.
+ * Con un lápiz el modo no cambia nada: el Pencil dibuja siempre, con o sin él.
+ * Lo que sí sigue valiendo con el modo prendido es la palma: mientras el lápiz
+ * toca la pantalla (`lapizApoyado`) el dedo no dibuja ni pellizca, porque esos
+ * dedos son el borde de la mano que se apoyó para escribir.
  *
- * Es una fábrica y no un estado del módulo porque las dos son de cada
- * pantalla. La Mac puede tener un mouse mientras el iPad tiene un Pencil, y un
- * `huboLapiz` compartido entre las dos dejaría al mouse de la Mac sin poder
- * dibujar en cuanto alguien tocara el iPad una vez.
+ * Es una fábrica y no un estado del módulo porque las dos reglas son de cada
+ * pantalla: la segunda pantalla de la Mac no tiene interruptor y la ventana
+ * principal sí, y un lápiz apoyado en el iPad no es una palma en la Mac.
+ *
+ * @param {{dedoDibuja?: () => boolean}} [opciones] Si el modo está prendido,
+ *   preguntado en cada apoyo: se prende y se apaga mientras la pizarra sigue
+ *   abierta.
  */
-export function rechazoDePalma() {
-    let huboLapiz = false;
+export function rechazoDePalma({ dedoDibuja = () => false } = {}) {
     const apoyados = new Set();
     const apoya = evento => {
         if (evento.pointerType === 'pen') apoyados.add(evento.pointerId);
@@ -83,13 +95,10 @@ export function rechazoDePalma() {
         if (evento.pointerType === 'pen') apoyados.delete(evento.pointerId);
     };
     return {
-        /** Si este puntero dibuja o es la palma apoyada. */
+        /** Si este puntero dibuja, o es un dedo de mirar o la palma apoyada. */
         dibuja(evento) {
-            if (evento.pointerType === 'pen') {
-                huboLapiz = true;
-                return true;
-            }
-            return !(huboLapiz && evento.pointerType === 'touch');
+            if (evento.pointerType !== 'touch') return true;
+            return Boolean(dedoDibuja()) && apoyados.size === 0;
         },
         lapizApoyado() {
             return apoyados.size > 0;
@@ -144,4 +153,100 @@ export function sirve(trazo) {
     if (!Array.isArray(p) || p.length < 2) return false;
     if (trazo.lapiz === 'libre') return true;
     return Math.hypot(p[p.length - 1].x - p[0].x, p[p.length - 1].y - p[0].y) >= MINIMO;
+}
+
+// ─── El toque ─────────────────────────────────────────────────────────
+
+/**
+ * Qué es un toque y cuánto se espera al segundo.
+ *
+ * `espera` es la contra del doble toque y se eligió sabiendo lo que cuesta:
+ * para saber que un toque fue uno solo hay que ver que no llegue otro, así que
+ * el toque simple —mostrar u ocultar los controles— sale `espera` ms después
+ * de levantar el dedo. 280 es lo que dos toques seguidos de una mano tranquila
+ * caben con margen —entre que se levanta el primero y se levanta el segundo
+ * pasan unos 150 a 220 ms— y lo que se tarda en notar que la barra se fue; los
+ * reproductores de iOS esperan parecido. El doble no espera nada: sale en el
+ * momento en que sube el segundo dedo, porque es play y pausa, y eso el editor
+ * lo quiere en el acto.
+ *
+ * `quieto` es en píxeles de pantalla y no en fracción del cuadro: un dedo
+ * tiembla lo mismo sobre un video chico que sobre uno grande. Diez es lo que
+ * un dedo se corre sin querer al apoyarse; más que eso ya es arrastrar.
+ */
+export const TOQUE = { quieto: 10, breve: 300, espera: 280, cerca: 40 };
+
+/** Si un dedo que bajó en `baja` y subió en `sube` fue un toque y no un arrastre. */
+export function esToque(baja, sube) {
+    if (!baja || !sube) return false;
+    return sube.t - baja.t <= TOQUE.breve
+        && Math.hypot(sube.x - baja.x, sube.y - baja.y) <= TOQUE.quieto;
+}
+
+/** Lo que de un evento de puntero le importa a un toque. */
+export function puntoDeToque(evento) {
+    return { x: evento.clientX, y: evento.clientY, t: evento.timeStamp };
+}
+
+/**
+ * El reconocedor de toques y dobles toques de los dedos sobre la imagen.
+ *
+ * Se le pasan los eventos de los dedos —solo los `touch`: el lápiz dibuja y el
+ * mouse hace clic— y avisa `alToque` o `alDobleToque`. Un gesto en el que se
+ * apoyó más de un dedo no es ningún toque: es un pellizco, y al terminarlo
+ * los dedos se levantan de a uno y el último parecería un toque suelto.
+ *
+ * El reloj se inyecta para poder probar la espera sin esperar.
+ */
+export function toques({
+    alToque = () => {},
+    alDobleToque = () => {},
+    reloj = { poner: (fn, ms) => setTimeout(fn, ms), quitar: id => clearTimeout(id) }
+} = {}) {
+    const apoyados = new Map();
+    let varios = false;
+    let pendiente = null;
+
+    const soltarPendiente = () => {
+        if (!pendiente) return;
+        reloj.quitar(pendiente.reloj);
+        pendiente = null;
+    };
+
+    return {
+        bajar(evento) {
+            apoyados.set(evento.pointerId, { ...puntoDeToque(evento), lejos: false });
+            if (apoyados.size > 1) varios = true;
+        },
+        mover(evento) {
+            const a = apoyados.get(evento.pointerId);
+            if (a && Math.hypot(evento.clientX - a.x, evento.clientY - a.y) > TOQUE.quieto) a.lejos = true;
+        },
+        subir(evento) {
+            const a = apoyados.get(evento.pointerId);
+            if (!a) return;
+            apoyados.delete(evento.pointerId);
+            const eraPellizco = varios;
+            if (!apoyados.size) varios = false;
+            const s = puntoDeToque(evento);
+            if (eraPellizco || a.lejos || !esToque(a, s)) return;
+
+            if (pendiente && Math.hypot(s.x - pendiente.x, s.y - pendiente.y) <= TOQUE.cerca) {
+                soltarPendiente();
+                alDobleToque(evento);
+                return;
+            }
+            // Un segundo toque lejos del primero no lo completa: son dos
+            // toques simples, y el primero ya no tiene por qué esperar.
+            if (pendiente) {
+                soltarPendiente();
+                alToque(evento);
+            }
+            pendiente = { ...s, reloj: reloj.poner(() => { pendiente = null; alToque(evento); }, TOQUE.espera) };
+        },
+        cancelar(evento) {
+            apoyados.delete(evento.pointerId);
+            if (!apoyados.size) varios = false;
+        }
+    };
 }

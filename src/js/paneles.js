@@ -44,9 +44,16 @@
  * cierra el otro. En el iPad parado los costados siguen siendo columnas; en el
  * celular son hojas que suben desde abajo, con una barra para elegir cuál.
  *
+ * En un iPad acostado y angosto con un video horizontal hay una cuarta,
+ * `cajon`: los comentarios siguen siendo su columna, como en `tres`, y las
+ * clases son un cajón que se abre desde el borde encima del video y se cierra
+ * al elegir una o al tocar afuera. Con tres columnas fijas en 1024 px el video
+ * se quedaba con un 15 % de la pantalla, y la lista de clases es de ir y
+ * volver, no de tener abierta.
+ *
  * **Cuál regla manda lo dice la hoja de estilos, no este archivo.** El CSS
- * escribe `--costados` —`tres`, `uno` u `hojas`— en `.vista-revision` según
- * el ancho, y acá se lee. Así los cortes viven en un solo lugar: con un
+ * escribe `--costados` —`tres`, `cajon`, `uno` u `hojas`— en `.vista-revision`
+ * según el ancho y la forma del video, y acá se lee. Así los cortes viven en un solo lugar: con un
  * `matchMedia` acá habría dos copias de cada número de píxeles, y el día que
  * se mueva uno la pantalla mostraría hojas mientras este archivo cree que hay
  * tres columnas.
@@ -117,15 +124,20 @@ let lado = null;
 /** El último `--costados` que se leyó, para enterarse cuando cambia. */
 let modoVisto = 'tres';
 
-/** `tres`, `uno` u `hojas`: lo decide `tactil.css` según el ancho. */
+/** `tres`, `cajon`, `uno` u `hojas`: lo decide `tactil.css`. */
 function modo() {
     const vista = $('#vista-revision');
     return (vista && getComputedStyle(vista).getPropertyValue('--costados').trim()) || 'tres';
 }
 
+/** Si la columna de comentarios es la de la postura guardada, como en la Mac. */
+function comentariosComoSiempre() {
+    return modoVisto === 'tres' || modoVisto === 'cajon';
+}
+
 /** Si la columna de comentarios está a la vista, que es dónde va el redactor. */
 function comentariosAbiertos() {
-    if (modoVisto === 'tres') return sesion.comentarios;
+    if (comentariosComoSiempre()) return sesion.comentarios;
     // En el celular el redactor es una hoja propia, aunque la de comentarios
     // esté arriba: adentro de ella quedaría detrás del teclado.
     return modoVisto === 'uno' && lado === 'comentarios';
@@ -211,7 +223,7 @@ function aplicar() {
     const vista = $('#vista-revision');
     const tres = modoVisto === 'tres';
     const clases = tres ? sesion.clases : lado === 'clases';
-    const comentarios = tres ? sesion.comentarios : lado === 'comentarios';
+    const comentarios = comentariosComoSiempre() ? sesion.comentarios : lado === 'comentarios';
     vista.classList.toggle('sin-clases', !clases);
     vista.classList.toggle('sin-panel', !comentarios);
     vista.classList.toggle('sin-onda', !sesion.onda);
@@ -262,7 +274,8 @@ export function refrescar() {
 
 export function alternar(cual) {
     if (!(cual in sesion)) return;
-    if (modoVisto !== 'tres' && cual !== 'onda') {
+    const propia = cual === 'onda' || (cual === 'comentarios' && comentariosComoSiempre());
+    if (modoVisto !== 'tres' && !propia) {
         lado = lado === cual ? null : cual;
         aplicar();
         return;
@@ -285,6 +298,7 @@ function mirarModo() {
     const ahora = modo();
     if (ahora === modoVisto) return;
     modoVisto = ahora;
+    // El cajón arranca cerrado: se abre para ir a otra clase, no para mirar.
     if (ahora === 'uno') lado = sesion.comentarios ? 'comentarios' : (sesion.clases ? 'clases' : null);
     else lado = null;
     aplicar();
@@ -461,11 +475,20 @@ export function wire() {
     }
     // En el celular, elegir una clase es querer verla: la hoja baja sola y
     // queda el video. Con ⌘ o ⇧ se está eligiendo varias, y la hoja se queda.
+    // El cajón del iPad acostado, igual: está encima del video que se eligió.
     $('#clases-lista').addEventListener('click', e => {
-        if (modoVisto !== 'hojas' || e.metaKey || e.shiftKey || !e.target.closest('.clase')) return;
+        if (!['hojas', 'cajon'].includes(modoVisto) || e.metaKey || e.shiftKey || !e.target.closest('.clase')) return;
         lado = null;
         aplicar();
     });
+    // Y se cierra tocando afuera, como cualquier cajón: abierto tapa la mitad
+    // del cuadro, y buscar el borde para cerrarlo es un viaje de más.
+    document.addEventListener('pointerdown', e => {
+        if (modoVisto !== 'cajon' || lado !== 'clases') return;
+        if (e.target.closest('#clases, #plegar-clases, .menu-clases')) return;
+        lado = null;
+        aplicar();
+    }, true);
 
     vigilarElLienzo();
     mirarModo();

@@ -13,14 +13,28 @@
 
    - `tres`, de 1024 para arriba —el iPad acostado—: las tres columnas de
      siempre, con los blancos de toque agrandados.
+   - `cajon`, el iPad acostado de menos de 1280 con un video horizontal: los
+     comentarios en su columna y las clases en un cajón que se abre desde el
+     borde. Tres columnas fijas en 1024 px dejaban el video en un 15 % de la
+     pantalla.
    - `uno`, de 700 a 1023 —el iPad parado—: el visor y un solo costado. Es el
      plegado de ⌘S y ⌘E (`sin-clases`, `sin-panel`) con otra regla: abrir uno
      cierra el otro.
    - `hojas`, abajo de 700 —el celular—: una sola columna con el video arriba,
-     y las clases y los comentarios en hojas que suben desde abajo. */
+     y las clases y los comentarios en hojas que suben desde abajo.
+
+   **La otra variable es la forma del video**, que `reproductor.js` escribe en
+   el `<body>` (`data-forma` y `--proporcion`). Un vertical es la mitad del
+   material de un curso con shorts y no se acomoda como un horizontal: en el
+   iPad va en una columna de alto completo con todo lo demás al costado, y en
+   el celular se lleva más alto. Ver «El espacio, según la forma», abajo. */
 
 .vista-revision { --costados: tres; }
 .hojas { display: none; }
+
+/* Lo que existe solo para los dedos. Está en el HTML siempre y acá se
+   esconde; abajo, con `pointer: coarse`, se muestra. */
+.modo-dibujo, .clase-mas, .panel-pie .panel-menu, .hojas .hojas-dibujo { display: none; }
 
 /* ── Los dedos ───────────────────────────────────────────────────────
 
@@ -50,11 +64,23 @@
         -webkit-touch-callout: none;
     }
     .zoom-pastilla { min-height: 44px; padding: 0 14px; }
+    /* La onda también es de sus gestos (`onda.js`): un dedo elige un tramo y
+       dos acercan. Con el pellizco de la página prendido, abrir los dedos
+       encima acercaba Safari entero y lo único que se enteraba la onda era
+       del primer dedo, que marcaba entrada y salida. */
+    .onda-lienzo { touch-action: none; }
 
-    /* La línea de tiempo se arrastra de costado; de arriba abajo sigue
-       siendo de la página, que en el celular se desplaza. La pista mide 6 px
-       y lo que se agarra son los 44 que la rodean. */
-    .linea { touch-action: pan-y; padding: 19px 0; }
+    /* La línea de tiempo es entera de su gesto, también de arriba abajo:
+       subir el dedo mientras se arrastra el cabezal es entrar al cuadro a
+       cuadro (`reproductor.js`), y con `pan-y` Safari se quedaba con ese
+       movimiento para desplazar la página y cortaba el arrastre. La pista
+       mide 6 px y lo que se agarra son los 44 que la rodean. */
+    .linea { touch-action: none; padding: 19px 0; }
+    /* La etiqueta flota encima del dedo, que la mueve hacia arriba con él
+       (ver `etiquetarDedo`). Más grande que la del mouse: se lee a un brazo
+       de distancia y con el dedo al lado. */
+    .linea-preview { font-size: 13px; padding: 5px 10px; }
+    .linea.es-fino .linea-preview { color: #06111f; background: var(--accent); border-color: var(--accent); }
 
     .mandos-transporte { gap: 2px; }
     .mandos-transporte .icono { min-width: 44px; height: 44px; }
@@ -66,6 +92,60 @@
     .grupo-dibujo { flex-wrap: wrap; justify-content: center; }
     .grupo-dibujo .icono-dibujo, .lapiz { width: 44px; height: 44px; }
     .color { width: 44px; height: 44px; padding: 9px; }
+
+    /* «Modo dibujo», con su nombre escrito. Prendido se pinta de acento, el
+       único botón de la paleta que lo hace: tiene que leerse de lejos que el
+       dedo está dibujando, y que ese es el botón para dejar de hacerlo. */
+    .modo-dibujo {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        min-height: 44px;
+        padding: 0 12px;
+        font: inherit;
+        font-size: 13px;
+        white-space: nowrap;
+        color: var(--text-dim);
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        cursor: pointer;
+    }
+    .modo-dibujo svg { flex: none; }
+    .modo-dibujo[aria-pressed="true"] {
+        color: #06111f;
+        background: var(--accent);
+        border-color: var(--accent);
+        font-weight: 600;
+    }
+
+    /* Los tres puntos del renglón: el menú de la clase, que en la Mac es el
+       clic derecho y en iOS no tenía cómo abrirse. */
+    .clases-lista li { gap: 0; -webkit-touch-callout: none; }
+    .clase-mas {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex: none;
+        width: 40px;
+        min-height: 44px;
+        padding: 0;
+        color: var(--text-mute);
+        background: transparent;
+        border: 0;
+        border-radius: var(--radius-sm);
+        cursor: pointer;
+    }
+
+    /* Las salidas del pie, en un menú: un botón a lo ancho, y lo de siempre
+       apilado debajo solo cuando se abre (ver `comentarios.js`). */
+    .panel-pie .panel-menu { display: flex; min-height: 44px; }
+    .panel-pie:not(.is-abierto) > :is(.panel-acciones, .panel-salidas) { display: none; }
+    .panel-pie.is-abierto > :is(.panel-acciones, .panel-salidas) { flex-direction: column; }
+    .panel-pie.is-abierto .btn:not(.panel-menu) { justify-content: flex-start; min-height: 44px; }
+    .panel-pie.is-abierto { box-shadow: 0 -14px 40px rgba(0, 0, 0, .4); }
+    .panel-menu[aria-expanded="true"] { background: var(--surface-3); color: var(--text); }
 
     .herramientas { min-height: 56px; }
     .herramientas .icono-dibujo { width: 44px; height: 44px; }
@@ -116,12 +196,14 @@
 
 /* La barra del transporte cuando la columna del medio es angosta, con los
    botones de 44. A 800 px ya se partía en dos renglones (`reproductor.css`);
-   con la paleta de 464 px en vez de 288, el renglón de arriba tampoco entra
-   y la paleta pasa a tener uno propio. Más angosto todavía —el iPad parado
-   con una columna abierta— el reloj tampoco entra al lado del transporte y
-   sube a su renglón. El play sigue en el centro en los dos casos. */
+   con la paleta de 575 px —once botones de 44 y el nombre del modo dibujo—
+   en vez de 288, el renglón de arriba tampoco entra y la paleta pasa a tener
+   uno propio, entero, con el transporte y el reloj juntos debajo: dos
+   renglones y no tres, que es alto que vuelve al video. Más angosto todavía
+   —el iPad parado con una columna abierta— el reloj tampoco entra al lado
+   del transporte y sube a su renglón. El play sigue en el centro siempre. */
 @media (pointer: coarse) {
-    @container controles (width < 700px) {
+    @container controles (width < 800px) {
         .mandos {
             grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
             grid-template-areas:
@@ -166,6 +248,178 @@
     .visor-izquierda { grid-area: izquierda; }
     .visor-titulo { grid-area: titulo; }
     .visor-derecha { grid-area: derecha; }
+}
+
+/* ── El espacio, según la forma ─────────────────────────────────────
+
+   Con tres columnas a lo ancho, el video es lo que sobra entre las dos, y en
+   un iPad eso es poco: en uno acostado de 1024 px era un 15 % de la pantalla.
+   Acá el video se mide primero —lo más grande que entra— y lo demás se
+   acomoda en lo que deja, según dos cosas: cómo está el iPad y cómo es el
+   video.
+
+   - **Vertical, en cualquier postura**: una columna de alto completo para el
+     video y todo lo demás al costado. Un 9:16 es alto y angosto, así que no
+     quita espacio: lo libera. Acostado, las dos columnas siguen siendo dos;
+     parado no entran, y comparten el costado con pestañas.
+   - **Horizontal, acostado y angosto**: el cajón de las clases (`cajon`).
+   - **Horizontal, parado**: arriba a todo lo ancho, y abajo los mandos y,
+     con pestañas, las clases o los comentarios.
+
+   Para eso el visor se disuelve (`display: contents`) y sus piezas —la
+   cabecera, el escenario, la onda, las herramientas y la barra— pasan a ser
+   celdas de la grilla de la vista, con un lugar cada una. Todas van ubicadas
+   a mano: la grilla no reparte nada sola, así que esconder una columna no
+   corre a las demás de casillero (ver la regla de las columnas vacías en
+   `cine.css`, que es el mismo peligro).
+
+   Nada de esto vale a pantalla completa, que tiene su propia disposición. */
+
+@media (pointer: coarse) and (min-width: 1024px) and (max-width: 1279px) {
+    body:not([data-forma="vertical"]) .vista-revision { --costados: cajon; }
+    body:not(.es-cine):not([data-forma="vertical"]) .vista-revision {
+        grid-template-columns: var(--franja-ancha) minmax(0, 1fr) minmax(0, min(var(--panel-ancho), 34vw));
+    }
+    body:not(.es-cine):not([data-forma="vertical"]) .vista-revision > .visor { grid-column: 2; grid-row: 1; }
+    body:not(.es-cine):not([data-forma="vertical"]) .vista-revision > .panel { grid-column: 3; grid-row: 1; }
+    body:not(.es-cine):not([data-forma="vertical"]) .vista-revision > .clases { grid-column: 1; grid-row: 1; }
+    /* Abierto, flota encima del video desde el borde en vez de empujarlo:
+       el cuadro no cambia de tamaño cada vez que se va a buscar otra clase. */
+    body:not(.es-cine):not([data-forma="vertical"]) .vista-revision:not(.sin-clases) > .clases {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: 0;
+        z-index: 20;
+        width: min(340px, 40vw);
+        box-shadow: 14px 0 40px rgba(0, 0, 0, .45);
+        animation: cajon-sale .2s cubic-bezier(.2, .8, .2, 1);
+    }
+    body:not(.es-cine):not([data-forma="vertical"]) .vista-revision .tirador { display: none; }
+}
+
+@media (pointer: coarse) and (min-width: 700px) and (min-height: 500px) {
+    /* La barra de arriba, revisando, no tiene nada que hacer en el iPad: lo
+       que en la Mac son Ajustes, la carpeta y la red, por la red no está
+       (`remoto.css`), y lo que queda es la marca. Son 52 px de alto que en
+       un iPad acostado son el 6 % de la pantalla, y se los lleva el video. */
+    :root[data-remoto] .app:has(> #vista-revision:not([hidden])) > .topbar { display: none; }
+
+    /* Lo que mide la columna del video vertical: el alto que hay —la ventana
+       menos el margen del escenario— por la proporción, sin pasar de la mitad
+       del ancho, que es lo mínimo que necesitan los comentarios para leerse. */
+    body:not(.es-cine)[data-forma="vertical"] .vista-revision {
+        --video-ancho: min(calc((100dvh - 12px) * var(--proporcion)), 52vw);
+    }
+    body:not(.es-cine)[data-forma="vertical"] .vista-revision > .visor { display: contents; }
+    body:not(.es-cine)[data-forma="vertical"] .escenario { grid-area: escenario; padding: 6px; }
+    body:not(.es-cine)[data-forma="vertical"] .visor-cabecera { grid-area: cabecera; background: var(--bg); }
+    body:not(.es-cine)[data-forma="vertical"] .onda { grid-area: onda; }
+    /* Al costado de un vertical la fila mide unos 390 px: sin el aire de los
+       separadores y con los botones de 40, «Comentar» entra en el renglón en
+       vez de bajar solo al de abajo. */
+    body:not(.es-cine)[data-forma="vertical"] .herramientas { grid-area: herramientas; flex-wrap: wrap; padding: 6px 10px; gap: 2px; }
+    body:not(.es-cine)[data-forma="vertical"] .herramientas .icono-dibujo { width: 40px; }
+    body:not(.es-cine)[data-forma="vertical"] .herramientas-sep { margin: 0 2px; }
+    body:not(.es-cine)[data-forma="vertical"] .controles { grid-area: controles; }
+    body:not(.es-cine)[data-forma="vertical"] .vista-revision > .clases { grid-area: clases; }
+    body:not(.es-cine)[data-forma="vertical"] .vista-revision > .panel { grid-area: panel; border-left: 0; }
+    body:not(.es-cine)[data-forma="vertical"] #tirador-panel { display: none; }
+
+    /* Acostado: las clases en su columna, el video al lado y el resto en la
+       tercera, con la barra abajo de todo, donde descansa la mano. */
+    body:not(.es-cine)[data-forma="vertical"] .vista-revision {
+        grid-template-columns: minmax(0, var(--clases-ancho)) var(--video-ancho) minmax(0, 1fr);
+        grid-template-rows: auto minmax(0, 1fr) auto auto auto;
+        grid-template-areas:
+            "clases escenario cabecera"
+            "clases escenario panel"
+            "clases escenario onda"
+            "clases escenario herramientas"
+            "clases escenario controles";
+    }
+}
+
+/* El iPad parado, con pestañas: el costado de al lado del video vertical, o
+   el de abajo del horizontal, es uno solo y lo comparten las clases y los
+   comentarios. Son la barra de las hojas del celular puesta arriba de ese
+   costado, con la misma regla (`paneles.js`): una a la vez, y «Video» es
+   ninguna, que le deja todo el lugar al cuadro. */
+@media (pointer: coarse) and (min-width: 700px) and (max-width: 1023px) and (min-height: 500px) {
+    body:not(.es-cine) .vista-revision .tirador,
+    body:not(.es-cine) .vista-revision .franja,
+    body:not(.es-cine) .vista-revision .plegar { display: none !important; }
+    body:not(.es-cine) .vista-revision.sin-clases > .clases,
+    body:not(.es-cine) .vista-revision.sin-panel > .panel { display: none; }
+    body:not(.es-cine) .vista-revision > .clases { border-right: 0; }
+    body:not(.es-cine) .vista-revision > .panel { border-left: 0; }
+    body:not(.es-cine) .hojas {
+        display: flex;
+        grid-area: hojas;
+        gap: 4px;
+        padding: 6px 8px;
+        background: var(--surface);
+        border-top: 1px solid var(--border-soft);
+        border-bottom: 1px solid var(--border-soft);
+    }
+    body:not(.es-cine) .hojas button {
+        flex: 1;
+        min-height: 40px;
+        font: inherit;
+        font-size: 13px;
+        color: var(--text-dim);
+        background: transparent;
+        border: 0;
+        border-radius: var(--radius);
+        cursor: pointer;
+    }
+    body:not(.es-cine) .hojas button[aria-pressed="true"] { color: var(--text); background: var(--surface-3); font-weight: 600; }
+
+    body:not(.es-cine)[data-forma="vertical"] .vista-revision {
+        grid-template-columns: var(--video-ancho) minmax(0, 1fr);
+        grid-template-rows: auto auto minmax(0, 1fr) auto auto auto;
+        grid-template-areas:
+            "escenario cabecera"
+            "escenario hojas"
+            "escenario panel"
+            "escenario onda"
+            "escenario herramientas"
+            "escenario controles";
+    }
+    body:not(.es-cine)[data-forma="vertical"] .vista-revision > .clases { grid-area: panel; }
+
+    /* El horizontal, arriba a todo lo ancho. El alto es el del cuadro a ese
+       ancho, sin pasar de la mitad de la pantalla: más que eso deja los
+       comentarios en un renglón. Con «Video» elegido no hay costado, y el
+       escenario se queda con lo que sobra. */
+    body:not(.es-cine):not([data-forma="vertical"]) .vista-revision {
+        --escenario-alto: min(calc(100vw / var(--proporcion) + 12px), 50dvh);
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto var(--escenario-alto) auto auto auto auto minmax(0, 1fr);
+        grid-template-areas:
+            "cabecera"
+            "escenario"
+            "onda"
+            "herramientas"
+            "controles"
+            "hojas"
+            "panel";
+    }
+    body:not(.es-cine):not([data-forma="vertical"]) .vista-revision.sin-clases.sin-panel {
+        grid-template-rows: auto minmax(var(--escenario-alto), 1fr) auto auto auto auto 0;
+    }
+    body:not(.es-cine) .vista-revision .visor { display: contents; }
+    body:not(.es-cine) .escenario { grid-area: escenario; padding: 6px; }
+    body:not(.es-cine) .visor-cabecera { grid-area: cabecera; }
+    body:not(.es-cine) .onda { grid-area: onda; }
+    body:not(.es-cine) .herramientas { grid-area: herramientas; }
+    body:not(.es-cine) .controles { grid-area: controles; }
+    body:not(.es-cine) .vista-revision > .clases,
+    body:not(.es-cine) .vista-revision > .panel { grid-area: panel; }
+}
+
+@keyframes cajon-sale {
+    from { transform: translateX(-100%); }
 }
 
 /* ── El celular: una columna y dos hojas ────────────────────────────
@@ -377,8 +631,283 @@
     :root[data-teclado] :is(.topbar, .visor-cabecera) { display: none; }
     :root[data-teclado] .escenario { top: 0; }
     :root[data-teclado] .redactor-compacto { padding-bottom: 10px; }
+
+    /* El modo dibujo, en el celular, es la única manera de dibujar: no hay
+       lápiz. Su botón va en la barra de abajo, la de las hojas, que es lo que
+       el pulgar tiene siempre a mano y no le quita alto a nada: debajo del
+       video, con un vertical, un renglón más quedaba fuera de la pantalla.
+       Prendido se pinta de acento, igual que el de la paleta, y es por donde
+       se sale.
+
+       Fuera del modo la paleta no tiene para qué estar —elegir un color para
+       un dedo que no dibuja—. Adentro sube entera a ser lo primero debajo del
+       cuadro: es lo que se usa mientras se dibuja, y ahí el pulgar llega sin
+       tapar nada de la imagen. A pantalla completa no hay barra de hojas, y
+       el botón vuelve a ser el de la paleta (ver más abajo). */
+    .hojas .hojas-dibujo { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+    /* Cuatro en 390 px: cada uno toma lo que pide su nombre, y el nombre no se
+       parte en dos renglones. */
+    .hojas button { flex: 1 1 auto; padding: 0 4px; white-space: nowrap; font-size: 12.5px; }
+    .hojas .hojas-dibujo[aria-pressed="true"] { color: #06111f; background: var(--accent); font-weight: 600; }
+    body:not([data-modo-dibujo]):not(.es-cine) .mandos > .grupo-dibujo,
+    body:not(.es-cine) .mandos > .grupo-dibujo > .modo-dibujo { display: none; }
+    body:not([data-modo-dibujo]).es-cine .mandos > .grupo-dibujo > :not(.modo-dibujo) { display: none; }
+    body[data-modo-dibujo] .mandos {
+        grid-template-areas:
+            "dibujo dibujo dibujo"
+            "lado lado lado"
+            ". transporte .";
+    }
+    body[data-modo-dibujo] .mandos > .grupo-dibujo { gap: 2px; padding: 4px 0 2px; }
 }
 
+/* El celular parado con un video vertical: el cuadro se lleva más alto, el de
+   su ancho entero si entra. Un 9:16 a 56 vw de alto mediría 120 px de ancho,
+   una estampilla. Las variables van en el `<body>`, que es donde está la
+   forma, y `--techo` se vuelve a calcular acá porque una variable se resuelve
+   donde se declara: la de la raíz seguiría usando el alto de la raíz. */
+@media (max-width: 699px) {
+    body[data-forma="vertical"] {
+        --escenario-alto: min(calc(100vw / var(--proporcion)), 58dvh);
+        --techo: calc(var(--cabeceras) + var(--escenario-alto));
+    }
+    :root[data-teclado] body[data-forma="vertical"] {
+        --techo: calc(var(--visible-arriba, 0px) + var(--escenario-alto));
+    }
+}
+
+/* El celular acostado: el video a la izquierda con todo el alto y los mandos
+   a la derecha. En una columna, con 390 px de alto, la barra de arriba, la
+   cabecera y las hojas le dejaban al video 195 px de los 390. La barra de
+   arriba no está —en el teléfono no tiene nada que no esté en otra parte— y
+   las hojas suben por el costado derecho y no tapan el cuadro. */
+@media (pointer: coarse) and (max-height: 499px) and (orientation: landscape) {
+    :root {
+        --cabeceras: env(safe-area-inset-top);
+        --escenario-alto: calc(100dvh - var(--hojas-alto) - env(safe-area-inset-bottom));
+        --video-ancho: min(calc(var(--escenario-alto) * var(--proporcion, 1.7778)), 62vw);
+    }
+    body[data-forma] {
+        --video-ancho: min(calc(var(--escenario-alto) * var(--proporcion)), 62vw);
+    }
+    body:not(.es-cine) .topbar { display: none; }
+    body:not(.es-cine) .visor {
+        display: grid;
+        grid-template-columns: calc(var(--video-ancho) + env(safe-area-inset-left)) minmax(0, 1fr);
+        grid-template-rows: auto auto auto 1fr;
+        grid-template-areas:
+            "escenario cabecera"
+            "escenario onda"
+            "escenario herramientas"
+            "escenario controles";
+        align-content: start;
+        padding-right: env(safe-area-inset-right);
+    }
+    body:not(.es-cine) .escenario {
+        grid-area: escenario;
+        top: 0;
+        height: var(--escenario-alto);
+        padding-left: env(safe-area-inset-left);
+        background: #000;
+    }
+    /* Un renglón: el título y las versiones. Con 844 px de ancho el teléfono
+       acostado entra en la regla del iPad parado, que parte la cabecera en
+       dos, y en 56 px de alto el segundo renglón se le encimaba a la onda. */
+    body:not(.es-cine) .visor-cabecera {
+        grid-area: cabecera;
+        position: static;
+        height: auto;
+        min-height: 56px;
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas: "titulo derecha";
+    }
+    body:not(.es-cine) .onda { grid-area: onda; }
+    body:not(.es-cine) .herramientas { grid-area: herramientas; }
+    body:not(.es-cine) .controles { grid-area: controles; }
+    body:not(.es-cine) :is(.clases, .panel) {
+        top: env(safe-area-inset-top);
+        left: calc(var(--video-ancho) + env(safe-area-inset-left));
+        border-radius: 14px 0 0 0;
+    }
+    body:not(.es-cine) .redactor-compacto {
+        left: calc(var(--video-ancho) + env(safe-area-inset-left));
+        max-height: var(--visible, 100dvh);
+    }
+}
+
+/* ── A pantalla completa, con los dedos ──────────────────────────────
+
+   Los mismos motivos que en la Mac (`cine.js`), más los dos del dedo: un
+   toque aparta los controles, y en modo dibujo la paleta se queda. Lo que
+   cambia es que no hay teclas, y en la Mac la pantalla completa se apoya en
+   ellas: la fila de herramientas no está porque I, O, M y ⌘Z la reemplazan.
+
+   Acá vuelve, adentro de la barra del transporte: entrada, salida, quitar el
+   tramo, la onda y deshacer a la izquierda del play, «Comentar» a la derecha
+   junto al reloj. Antes era una columna flotando al costado derecho del
+   cuadro, y tapaba justo un borde de la imagen. `--herramientas: barra` es lo
+   que le dice a `cine.js` que las mude.
+
+   El play no se corre: los dos costados del transporte miden lo mismo (ver
+   `.mandos` en `reproductor.css`). En un renglón entra si la barra mide más
+   de 900 px —el iPad acostado—; más angosta, las herramientas y el reloj
+   suben juntos a un renglón propio, una a cada punta, y el transporte queda
+   solo y centrado abajo. En el celular parado ni eso entra, y son tres.
+
+   La paleta sigue siendo su columna a la izquierda, que es la que el editor
+   quiere así. Parada la pantalla, el cuadro ocupa el ancho entero y la
+   columna le taparía un costado: se acuesta en dos renglones debajo de la
+   cabecera. En el celular baja junto a la barra, que es donde llega el
+   pulgar, y adentro de ella el botón del modo va primero. */
+@media (pointer: coarse) {
+    body.es-cine { --herramientas: barra; }
+    #btn-cine { width: 44px; height: 44px; padding: 0; flex: none; }
+
+    body.es-cine .plegar { display: none; }
+    body.es-cine .visor-cabecera {
+        padding-top: max(14px, env(safe-area-inset-top));
+        padding-left: max(16px, env(safe-area-inset-left));
+        padding-right: max(16px, env(safe-area-inset-right));
+    }
+    body.es-cine .visor {
+        padding: 0 max(28px, env(safe-area-inset-right)) calc(var(--cine-onda, 0px) + max(12px, env(safe-area-inset-bottom))) max(28px, env(safe-area-inset-left));
+    }
+    /* La barra deja de ser un contenedor: esa contención la vuelve la caja
+       contra la que se ubica lo fijo de adentro, y la paleta, que vive en
+       ella, quedaría pegada a la barra en vez de al borde de la pantalla. Los
+       cortes de abajo son por eso de pantalla y no de contenedor. */
+    body.es-cine .controles { container-type: normal; }
+    body.es-cine .linea { padding: 19px 0; }
+    body.es-cine .mandos {
+        grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+        grid-template-areas: "herramientas transporte lado";
+    }
+    body.es-cine .mandos-lado { flex-wrap: nowrap; justify-content: flex-end; gap: 4px 10px; }
+
+    /* Las herramientas, sueltas en la barra: sin el velo ni la forma de fila
+       que tienen en la ventana normal. Quién las ve lo deciden los motivos de
+       `cine.css`, los mismos que la barra. */
+    body.es-cine .mandos > .herramientas {
+        grid-area: herramientas;
+        justify-self: start;
+        display: flex;
+        gap: 2px;
+        min-height: 0;
+        padding: 0;
+        border: 0;
+        background: none;
+    }
+    body.es-cine .mandos > .herramientas .herramientas-spacer { display: none; }
+    body.es-cine .mandos > .herramientas .herramientas-sep { margin: 0 4px; }
+    body.es-cine .mandos-lado #btn-comentar { min-height: 44px; padding: 0 16px; font-size: 14px; margin: 0; flex: none; }
+
+    /* La paleta: dos botones de ancho, en el medio del alto, con el mismo velo
+       que la barra. El modo arriba de todo y a lo ancho, con el nombre debajo
+       del dibujo para que entre en 92 px. */
+    body.es-cine .mandos > .grupo-dibujo {
+        position: fixed;
+        top: 50%;
+        left: max(12px, env(safe-area-inset-left));
+        transform: translateY(-50%);
+        display: grid;
+        grid-template-columns: 44px 44px;
+        grid-template-areas: "modo modo" "mano limpiar" "lapices colores";
+        gap: 4px;
+        padding: 6px;
+        border-radius: 12px;
+        background: color-mix(in srgb, #05070b 90%, transparent);
+        box-shadow: 0 18px 50px rgba(0, 0, 0, .5);
+        /* Se arrastra con el dedo para ver lo que tapa (`cine.js`): sin esto
+           Safari se quedaba con el arrastre para mover la página. */
+        touch-action: none;
+    }
+    /* Agarrada, se levanta un poco: es lo que dice que se está moviendo y no
+       apretando el botón de abajo del dedo. */
+    body.es-cine .mandos > .grupo-dibujo.is-moviendo {
+        box-shadow: 0 24px 60px rgba(0, 0, 0, .65), 0 0 0 1px rgba(255, 255, 255, .18);
+    }
+    body.es-cine #btn-modo-dibujo {
+        grid-area: modo;
+        flex-direction: column;
+        gap: 2px;
+        min-height: 54px;
+        padding: 4px;
+        font-size: 11px;
+    }
+    body.es-cine #btn-mano { grid-area: mano; }
+    body.es-cine #btn-limpiar { grid-area: limpiar; }
+    body.es-cine .lapices { grid-area: lapices; flex-direction: column; gap: 4px; }
+    body.es-cine .colores { grid-area: colores; flex-direction: column; gap: 4px; }
+}
+
+/* La barra angosta: el iPad parado y el celular acostado. Las herramientas y
+   el reloj comparten el renglón de arriba sin repartirse columnas —cada uno
+   va contra su punta, cruzando las tres—, porque con columnas iguales el lado
+   más ancho no entraba en un tercio. */
+@media (pointer: coarse) and (max-width: 1023px) {
+    body.es-cine .mandos { grid-template-areas: "arriba arriba arriba" ". transporte ."; }
+    body.es-cine .mandos > .herramientas { grid-area: arriba; justify-self: start; }
+    body.es-cine .mandos-lado { grid-area: arriba; justify-self: end; }
+}
+
+@media (pointer: coarse) and (orientation: portrait), (pointer: coarse) and (max-height: 499px) {
+    body.es-cine .mandos > .grupo-dibujo {
+        top: calc(var(--cine-cabecera, 56px) + 8px);
+        transform: none;
+        grid-template-columns: auto 44px auto;
+        grid-template-areas: "modo mano lapices" "modo limpiar colores";
+    }
+    body.es-cine #btn-modo-dibujo { min-height: 0; padding: 4px 8px; }
+    body.es-cine :is(.lapices, .colores) { flex-direction: row; }
+}
+
+/* El celular: la paleta junto a la barra, del lado del pulgar. Parado, al
+   medio; acostado, contra el borde izquierdo, donde está la otra mano. Fuera
+   del modo dibujo es solo su botón (ver el bloque del celular, arriba), y
+   aparece también con la barra despierta y el video andando: en el teléfono
+   no hay otra manera de dibujar, y entrar no puede pedir pausar primero. */
+@media (max-width: 699px), (pointer: coarse) and (max-height: 499px) {
+    body.es-cine .mandos > .grupo-dibujo {
+        top: auto;
+        bottom: calc(var(--cine-pie, 160px) + 8px);
+    }
+    body.es-cine[data-despierto]:not([data-apartado]) .mandos > .grupo-dibujo {
+        visibility: visible;
+        opacity: 1;
+        transition: opacity .2s ease;
+    }
+    body.es-cine:not([data-modo-dibujo]) .mandos > .grupo-dibujo { grid-template-columns: auto; grid-template-areas: "modo"; }
+}
+@media (max-width: 699px) {
+    body.es-cine .mandos > .grupo-dibujo { left: 50%; transform: translateX(-50%); }
+    body.es-cine .mandos {
+        grid-template-areas: "herramientas herramientas herramientas" "lado lado lado" ". transporte .";
+    }
+    body.es-cine .mandos > .herramientas { grid-area: herramientas; justify-self: center; }
+    body.es-cine .mandos-lado { grid-area: lado; justify-self: stretch; justify-content: space-between; }
+    body.es-cine .mandos-reloj { flex: none; }
+    body.es-cine .mandos-reloj .reloj { white-space: nowrap; }
+}
+
+/* El celular: lo que ahí es de las hojas se va entero. A diferencia de la
+   grilla de la Mac (ver `cine.css`), acá las columnas son hojas fijas y
+   sacarlas no corre a nadie de lugar. Parado, el reloj no entra al lado del
+   transporte y sube a su renglón. */
+@media (max-width: 699px), (pointer: coarse) and (max-height: 499px) {
+    body.es-cine :is(.hojas, .clases, .panel) { display: none; }
+    body.es-cine .visor { overflow: hidden; }
+    /* Un renglón, el título y las versiones, también acostado: ahí el iPad
+       parado le pone el título abajo, y en 390 px de alto la cabecera de dos
+       renglones se comía un tercio de la pantalla. */
+    body.es-cine .visor-cabecera { height: auto; grid-template-areas: "titulo derecha"; }
+    /* Sin el alto fijo ni el `z-index` de la columna: el alto lo da el
+       `inset` del visor, y el número volvería al escenario un contexto de
+       apilado que dejaría el cuadro debajo del telón de las luces bajas. */
+    body.es-cine .escenario { height: auto; z-index: auto; }
+    body.es-cine .redactor-compacto {
+        padding: 10px max(12px, env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+    }
+}
 @keyframes hoja-sube {
     from { transform: translateY(100%); }
 }

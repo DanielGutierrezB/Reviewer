@@ -211,10 +211,52 @@ const DEFAULTS = {
          */
         anchoClases: ANCHOS.clases.porDefecto,
         anchoComentarios: ANCHOS.comentarios.porDefecto
+    },
+    /**
+     * Reviewer como servicio: lo que pasa sin ventana.
+     *
+     * Abrir al encender la Mac NO está acá: lo sabe macOS, y el editor lo
+     * puede sacar desde Ajustes del Sistema sin pasar por la app. Una copia
+     * guardada acá diría «sí» el día que él lo sacó desde allá.
+     */
+    servicio: {
+        /**
+         * Cerrar la ventana deja la app en la barra de menú, sin ícono en el
+         * Dock. Apagado, cerrar la ventana cierra Reviewer.
+         *
+         * Encendido de fábrica porque es lo que ya pasaba —en macOS cerrar la
+         * ventana nunca cerró la app, y el servidor seguía prendido—, solo que
+         * a escondidas: un proceso sin ventana que le sirve la carpeta al
+         * iPad. Con el ícono en la barra eso deja de ser invisible. Apagarlo
+         * es para el que prefiere que cerrar sea cerrar, y en ese caso se
+         * cierra de verdad, servidor incluido: quedarse en el Dock sin ventana
+         * era la mitad de un servicio, sin el menú para manejarlo.
+         */
+        quedarseEnLaBarra: true,
+        /**
+         * El servidor para el iPad estaba prendido, y al arrancar se prende
+         * solo. Lo escribe el interruptor —el de la ventana o el de la barra—
+         * cuando el editor lo prende o lo apaga, nunca el cierre de la app:
+         * salir apaga el servidor y no por eso quiere decir «no lo quiero».
+         *
+         * Apagado de fábrica: abrir un puerto en la red es algo que el editor
+         * tiene que haber hecho alguna vez a mano.
+         */
+        servidorPrendido: false
     }
 };
 
+/**
+ * Dónde viven los ajustes.
+ *
+ * `REVIEWER_AJUSTES` es para levantar una segunda instancia —con su propio
+ * `--user-data-dir`— sin que lea ni escriba las preferencias del editor: sin
+ * esto prendería el servidor, el worker de render y la carpeta de ayer de la
+ * instancia de verdad. Un `HOME` falso no es la alternativa: macOS guarda en
+ * el `HOME` el llavero, los permisos y los ítems de inicio.
+ */
 function archivo() {
+    if (process.env.REVIEWER_AJUSTES) return path.resolve(process.env.REVIEWER_AJUSTES);
     return path.join(os.homedir(), 'Library', 'Application Support', 'Reviewer', 'ajustes.json');
 }
 
@@ -267,6 +309,7 @@ function sanear(crudo) {
     const pantalla = (crudo && crudo.pantalla) || {};
     const paneles = (crudo && crudo.paneles) || {};
     const atajos = (crudo && crudo.atajos) || {};
+    const servicio = (crudo && crudo.servicio) || {};
     const recientes = (crudo && Array.isArray(crudo.carpetasRecientes) ? crudo.carpetasRecientes : [])
         .filter(d => typeof d === 'string' && d);
 
@@ -350,6 +393,12 @@ function sanear(crudo) {
             onda: paneles.onda !== false,
             anchoClases: ancho('clases', paneles.anchoClases),
             anchoComentarios: ancho('comentarios', paneles.anchoComentarios)
+        },
+        servicio: {
+            quedarseEnLaBarra: servicio.quedarseEnLaBarra !== false,
+            // `=== true` y no `!== false`, al revés que el de arriba: lo que
+            // falta o no se entiende tiene que dejar el puerto cerrado.
+            servidorPrendido: servicio.servidorPrendido === true
         }
     };
 }
@@ -480,7 +529,8 @@ const POR_LA_RED = {
     pantalla: NO_SALE,
     visor: { fondo: SALE },
     atajos: { cine: SALE, foco: SALE },
-    paneles: { clases: SALE, comentarios: SALE, onda: SALE, anchoClases: SALE, anchoComentarios: SALE }
+    paneles: { clases: SALE, comentarios: SALE, onda: SALE, anchoClases: SALE, anchoComentarios: SALE },
+    servicio: NO_SALE
 };
 
 function segunLaTabla(tabla, valor, fabrica) {

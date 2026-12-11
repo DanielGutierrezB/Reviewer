@@ -7,6 +7,13 @@
          ignora. `viewport-fit=cover` es lo que deja respetar el borde
          redondeado y la barra de inicio del iPhone con `env(safe-area-…)`. -->
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+    <!-- Agregada a la pantalla de inicio, abre sin las barras de Safari. En el
+         iPhone es la única pantalla completa de verdad que una página puede
+         tener: la de Safari es solo para un `<video>` suelto (ver
+         `js/cine.js`). Electron las ignora. -->
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black">
     <!-- `media-src` y `img-src` dejan pasar el protocolo propio y nada más: el
          video, los proxies y los PNG de los comentarios salen por ahí, y el
          resto del disco sigue fuera de alcance. -->
@@ -105,7 +112,11 @@
                 </div>
                 <p class="remoto-nota" id="remoto-nota"></p>
                 <div class="remoto-qr" id="remoto-qr" hidden></div>
-                <code class="remoto-url" id="remoto-url" hidden></code>
+                <div class="remoto-direccion" id="remoto-direccion" hidden>
+                    <code class="remoto-url" id="remoto-url"></code>
+                    <button type="button" class="icono icono-chico" id="remoto-copiar"
+                            title="Copiar la dirección" aria-label="Copiar la dirección"></button>
+                </div>
             </div>
         </div>
 
@@ -339,6 +350,12 @@
                      crezca lo que crezca el reloj—. -->
                 <div class="mandos">
                     <div class="grupo-dibujo" id="grupo-dibujo" hidden>
+                        <!-- «Modo dibujo»: si el dedo dibuja. Solo con los
+                             dedos (ver `css/tactil.css`): en la Mac no hay
+                             dedo que cambiar. Con el nombre escrito y no solo
+                             el dibujo, porque en el iPhone es la única manera
+                             de dibujar y tiene que encontrarse sin buscarla. -->
+                        <button type="button" class="modo-dibujo" id="btn-modo-dibujo" data-alternar="modo-dibujo" aria-pressed="false"><span>Modo dibujo</span></button>
                         <button type="button" class="lapiz" id="btn-mano"
                                 title="Mano (H): arrastrar para moverse por la imagen acercada. También: mantener el espacio y arrastrar. Pellizcar o ⌥ + rueda acerca; ⌘F vuelve a encajar."></button>
                         <div class="lapices" id="lapices"></div>
@@ -376,6 +393,11 @@
                                         title="El audio procesado con Audio Pro, que es el que tiene el render">Después</button>
                             </div>
                         </div>
+                        <!-- Entrar y salir de pantalla completa, solo por la red
+                             (ver `css/remoto.css`): en la Mac es la F y el botón
+                             verde de la ventana. Al final de la barra, donde lo
+                             busca la mano en cualquier reproductor. -->
+                        <button type="button" class="icono icono-dibujo" id="btn-cine"></button>
                     </div>
                 </div>
             </div>
@@ -501,7 +523,13 @@
                 </div>
             </section>
 
-            <footer class="panel-pie">
+            <footer class="panel-pie" id="panel-pie">
+                <!-- Con los dedos los botones de abajo van en un menú que abre
+                     este (ver `css/tactil.css`): se tocan una vez por sesión, y
+                     apilados a todo lo ancho se comían el alto de la columna
+                     de comentarios en un iPad. En la Mac no se ve. -->
+                <button type="button" class="btn btn-ghost btn-chico panel-menu" id="btn-panel-menu"
+                        aria-expanded="false" aria-controls="panel-pie">Exportar y más</button>
                 <!-- Los dibujos los pone `comentarios.js` al arrancar, con los de
                      `iconos.js`. El texto queda acá: es el nombre del botón, y
                      el dibujo solo lo deja encontrar más rápido. -->
@@ -548,6 +576,11 @@
             <button type="button" data-hoja="clases">Clases</button>
             <button type="button" data-hoja="video" aria-pressed="true">Video</button>
             <button type="button" data-hoja="comentarios">Comentarios</button>
+            <!-- El mismo «Modo dibujo» de la paleta, en el celular: ahí es la
+                 única manera de dibujar, y esta barra es lo único que el
+                 pulgar tiene siempre a mano. Lo pinta `dibujo.js` junto con el
+                 de la paleta; solo se ve en el teléfono (`css/tactil.css`). -->
+            <button type="button" class="hojas-dibujo" data-alternar="modo-dibujo" aria-pressed="false">Modo dibujo</button>
         </nav>
     </main>
 
@@ -770,6 +803,33 @@
                         <button class="btn btn-ghost btn-chico" id="btn-skill">Exportar skill…</button>
                         <span class="campo-aviso" id="skill-aviso"></span>
                     </div>
+                    </div>
+                </details>
+
+                <!-- Abrir al encender empieza apagado: una app que se instala
+                     sola en el arranque sin que nadie se lo pida es de las que
+                     hacen desconfiar. Por qué quedarse en la barra empieza
+                     encendido está en `engine/ajustes.js`. -->
+                <details class="aj-seccion" name="ajustes-reviewer" id="aj-servicio">
+                    <summary>
+                        <span class="aj-titulo">Sin ventana</span>
+                        <span class="aj-resumen" id="aj-resumen-servicio"></span>
+                    </summary>
+                    <div class="aj-contenido">
+                    <p class="bloque-nota">
+                        Para usar Reviewer desde el iPad sin tenerla abierta en el escritorio.
+                        Sin ventana queda en la barra de menú, arriba a la derecha: desde ahí se
+                        abre, se prende o se apaga el servidor y se sale de verdad.
+                    </p>
+                    <label class="check">
+                        <input type="checkbox" id="aj-en-la-barra">
+                        Al cerrar la ventana, seguir en la barra de menú (si no, cerrar la ventana cierra Reviewer)
+                    </label>
+                    <label class="check">
+                        <input type="checkbox" id="aj-al-encender">
+                        Abrir al encender la Mac, sin ventana, directo en la barra de menú
+                    </label>
+                    <p class="campo-aviso" id="servicio-aviso"></p>
                     </div>
                 </details>
 

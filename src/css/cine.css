@@ -151,7 +151,8 @@ body.es-cine .visor-cabecera {
 }
 
 body.es-cine .visor-cabecera,
-body.es-cine .controles {
+body.es-cine .controles,
+body.es-cine .herramientas {
     border: 0;
     opacity: 0;
     pointer-events: none;
@@ -192,7 +193,12 @@ body.es-cine .linea { padding: 6px 0 8px; }
    - «Comentar»: M o C, y el primer trazo abre la caja solo.
 
    La paleta sí se queda, en la barra del transporte, porque no tiene teclas:
-   el color y la forma se eligen con el mouse. */
+   el color y la forma se eligen con el mouse.
+
+   Con los dedos no hay teclas, y la fila vuelve adentro de la barra, a los
+   costados del play (ver `tactil.css` y `cine.ubicarHerramientas`). Por eso
+   está en las reglas de quién se ve y cuándo, junto a la barra: es la misma
+   decisión, y aparece y se va con ella. */
 body.es-cine .herramientas { display: none; }
 
 /* La cabecera: el título de la clase y las versiones, sobre un velo que las
@@ -218,7 +224,7 @@ body.es-cine .visor-cabecera {
    La paleta se apaga con `visibility` y no sacándola: su columna sigue ahí,
    del mismo ancho que la del reloj, y el play no se mueve ni la barra cambia
    de alto cuando entra o sale. */
-body.es-cine:is([data-despierto], [data-pausado], [data-trazos], [data-redactando]) :is(.visor-cabecera, .controles) {
+body.es-cine:is([data-despierto], [data-pausado], [data-trazos], [data-redactando]) :is(.visor-cabecera, .controles, .herramientas) {
     opacity: 1;
     pointer-events: auto;
 }
@@ -227,11 +233,47 @@ body.es-cine .mandos > .grupo-dibujo {
     opacity: 0;
     transition: opacity .2s ease, visibility 0s .2s;
 }
-body.es-cine:is([data-pausado], [data-trazos], [data-redactando]) .mandos > .grupo-dibujo {
+body.es-cine:is([data-pausado], [data-trazos], [data-redactando], [data-modo-dibujo]) .mandos > .grupo-dibujo {
     visibility: visible;
     opacity: 1;
     transition: opacity .2s ease;
 }
+
+/* Con los dedos hay dos más, y van después porque mandan sobre los de arriba:
+
+   - `data-apartado`: el editor tocó la imagen para verla limpia (`cine.js`).
+     Le gana a todos los motivos menos a redactar, porque la caja de un
+     comentario a medio escribir no se esconde con un roce.
+   - `data-modo-dibujo`: el dedo dibuja (`dibujo.js`). La paleta se queda
+     fija pase lo que pase con la barra: es donde está el botón para salir del
+     modo, y un modo del que no se ve la salida es una trampa.
+
+   La paleta vive adentro de la barra, y una opacidad en la barra apaga todo
+   lo de adentro, también lo que está fijo en otro lado de la pantalla. Así
+   que en modo dibujo la barra «escondida» no se desvanece entera: se queda
+   sin velo y sin nada adentro salvo la paleta. */
+body.es-cine[data-apartado]:not([data-redactando]) :is(.visor-cabecera, .controles, .herramientas) {
+    opacity: 0;
+    pointer-events: none;
+}
+body.es-cine[data-apartado]:not([data-redactando], [data-modo-dibujo]) .mandos > .grupo-dibujo {
+    visibility: hidden;
+    opacity: 0;
+    transition: opacity .2s ease, visibility 0s .2s;
+}
+body.es-cine[data-modo-dibujo]:not([data-despierto], [data-pausado], [data-trazos], [data-redactando]) .controles,
+body.es-cine[data-modo-dibujo][data-apartado]:not([data-redactando]) .controles {
+    opacity: 1;
+    background: transparent;
+    box-shadow: none;
+}
+body.es-cine[data-modo-dibujo]:not([data-despierto], [data-pausado], [data-trazos], [data-redactando]) :is(.controles > :not(.mandos), .mandos > :not(.grupo-dibujo)),
+body.es-cine[data-modo-dibujo][data-apartado]:not([data-redactando]) :is(.controles > :not(.mandos), .mandos > :not(.grupo-dibujo)) {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .2s ease;
+}
+body.es-cine[data-modo-dibujo] .mandos > .grupo-dibujo { pointer-events: auto; }
 /* El cursor se va con los controles, que es decir sin ninguno de los cuatro.
    Con trazos en la pizarra la barra se queda, y el cursor con ella: seguir un
    dibujo sin verlo es dibujar a ciegas. */

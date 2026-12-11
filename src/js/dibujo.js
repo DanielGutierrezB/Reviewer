@@ -24,8 +24,9 @@
  */
 
 import { $ } from './chrome.js';
+import { estado as app } from './estado.js';
 import * as iconos from './iconos.js';
-import { puntoEn, rechazoDePalma, estirar, sirve } from './trazo.js';
+import { puntoEn, rechazoDePalma, estirar, sirve, esToque, puntoDeToque } from './trazo.js';
 
 export const COLORES = ['#ff4d4f', '#ffd666', '#4f9cf9', '#3ecf8e'];
 export const LAPICES = [
@@ -51,14 +52,18 @@ const estado = {
     enCurso: null,
     /** El puntero que dibuja `enCurso`: con varios dedos apoyados, solo ese estira el trazo. */
     puntero: null,
-    activo: false
+    /** Dónde y cuándo bajó ese puntero: un dedo que no se movió fue un toque. */
+    inicio: null,
+    activo: false,
+    /** «Modo dibujo»: si el dedo dibuja (ver `trazo.rechazoDePalma`). */
+    modoDibujo: false
 };
 
 /**
  * El rechazo de palma de esta ventana, que vive en `trazo.js`. Es uno solo para
  * la pizarra y para el encuadre (ver `lapizApoyado`).
  */
-const palma = rechazoDePalma();
+const palma = rechazoDePalma({ dedoDibuja: () => estado.modoDibujo });
 
 /** Quien escucha. Lo pone `app.js`. */
 export const al = { primerTrazo: () => {}, cambio: () => {}, eleccion: () => {} };
@@ -72,6 +77,51 @@ export function hayTrazos() {
 /** Si hay un lápiz tocando la pantalla: mientras tanto, los dedos son la palma. */
 export function lapizApoyado() {
     return palma.lapizApoyado();
+}
+
+export function modoDibujo() {
+    return estado.modoDibujo;
+}
+
+/**
+ * Prende o apaga el «Modo dibujo»: el dedo pasa de mirar a dibujar.
+ *
+ * Es el mismo interruptor en el iPad y en el iPhone, con el mismo nombre,
+ * aunque no pese lo mismo: en el iPad es la alternativa al Pencil, que dibuja
+ * con o sin él; en el iPhone es la única manera de dibujar. Por eso vive en la
+ * paleta y no en Ajustes —se prende y se apaga mientras se trabaja, mirando la
+ * imagen— y por eso se escribe en el `<body>`: con el modo prendido la paleta
+ * se queda fija y a la vista (`cine.css`, `tactil.css`), porque una paleta
+ * que se va con el toque deja al que está dibujando sin saber cómo salir.
+ *
+ * Se recuerda en el dispositivo y no en la Mac: `ajustesParchear`, abierta por
+ * la red, escribe en el almacenamiento del iPad (`navegador.js`). El que dibuja
+ * con el dedo en el teléfono lo quiere prendido mañana en el teléfono, y eso no
+ * dice nada de cómo usa el iPad.
+ */
+export function alternarModoDibujo(si = !estado.modoDibujo) {
+    estado.modoDibujo = Boolean(si);
+    pintarModo();
+    al.eleccion();
+    if (!app.ajustes) return;
+    window.rv.ajustesParchear({ tactil: { modoDibujo: estado.modoDibujo } })
+        .then(ajustes => { app.ajustes = ajustes; }, () => {});
+}
+
+/**
+ * Los botones del modo: el de la paleta y, en el celular, el de la barra de
+ * abajo (ver `index.html`). Son dos mandos de la misma cosa y se pintan juntos.
+ */
+const botonesDelModo = () => document.querySelectorAll('[data-alternar="modo-dibujo"]');
+
+function pintarModo() {
+    document.body.toggleAttribute('data-modo-dibujo', estado.modoDibujo);
+    for (const boton of botonesDelModo()) {
+        boton.setAttribute('aria-pressed', String(estado.modoDibujo));
+        boton.title = estado.modoDibujo
+            ? 'Salir del modo dibujo: el dedo vuelve a ser para mirar (el lápiz dibuja igual)'
+            : 'Modo dibujo: dibujar con el dedo. Dos dedos siguen acercando la imagen';
+    }
 }
 
 /**
@@ -426,6 +476,7 @@ export function wire() {
         try { c.setPointerCapture(e.pointerId); } catch (err) { /* se dibuja sin ella */ }
         estado.enCurso = { lapiz: estado.lapiz, color: estado.color, puntos: [puntoEn(caja(), e)] };
         estado.puntero = e.pointerId;
+        estado.inicio = puntoDeToque(e);
         repintar();
     });
 
@@ -445,8 +496,12 @@ export function wire() {
         const trazo = estado.enCurso;
         estado.enCurso = null;
         // Un clic suelto no es un trazo: sin esto, cada clic para pausar el
-        // video dejaba un punto.
-        if (!sirve(trazo)) {
+        // video dejaba un punto. Con el dedo, tampoco un toque aunque el
+        // temblor le haya dejado dos puntos: ese toque es el que muestra u
+        // oculta los controles (`cine.js`), en modo dibujo también, y si
+        // además dejara una mancha haría dos cosas a la vez.
+        const fueToque = e.pointerType === 'touch' && esToque(estado.inicio, puntoDeToque(e));
+        if (fueToque || !sirve(trazo)) {
             repintar();
             return;
         }
@@ -464,6 +519,13 @@ export function wire() {
 
     $('#btn-limpiar').innerHTML = iconos.limpiar;
     $('#btn-limpiar').addEventListener('click', limpiar);
+
+    for (const boton of botonesDelModo()) {
+        boton.insertAdjacentHTML('afterbegin', iconos.modoDibujo);
+        boton.addEventListener('click', () => alternarModoDibujo());
+    }
+    estado.modoDibujo = Boolean(app.ajustes && app.ajustes.tactil && app.ajustes.tactil.modoDibujo);
+    pintarModo();
 
     // Las herramientas se arman una vez y no cambian. Cada botón dice en un
     // `data-` cuál representa: es lo que le permite a `pintarEleccion` marcar

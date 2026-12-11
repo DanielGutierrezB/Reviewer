@@ -325,6 +325,7 @@ async function arrancar() {
         await sondear('remoto', remoto.revisar);
     }
     await carpeta.pintarInicio();
+    await carpeta.retomar();
 
     // Si falta algo, se dice ahora y con botón para instalarlo, antes de que
     // nadie intente abrir una carpeta y se encuentre con que no se puede.

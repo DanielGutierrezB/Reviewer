@@ -215,6 +215,7 @@ module.exports = async function (t) {
         // lista es firmarla.
         const PERMITIDOS = [
             'appInfo', 'doctor', 'ajustesLeer', 'carpetaAbierta', 'releerCarpeta', 'alCambiarCarpeta',
+            'carpetasRecientes', 'abrirCarpeta',
             'prepararVideo', 'formaDeOnda', 'abrirEdicion', 'exportarFeedback',
             'comentariosLeer', 'comentarioAgregar', 'comentarioEditar', 'comentarioBorrar',
             'comentarioImagenes', 'comentariosAplicar', 'adjuntosUsos', 'adjuntoOjear', 'comentarioAdjuntar',
@@ -236,7 +237,7 @@ module.exports = async function (t) {
     t.test('cada canal que viaja por la red dice qué rutas trae', () => {
         // El servidor rechaza al que no lo dice, así que olvidarlo no abre nada:
         // deja un botón del iPad contestando un error. Esto lo dice antes.
-        const comos = new Set([canales.ADENTRO]);
+        const comos = new Set([canales.ADENTRO, canales.RECIENTE]);
         for (const e of canales.SUPERFICIE) {
             if (!e.remoto || e.tipo !== 'invoke') continue;
             t.ok(e.rutas && typeof e.rutas === 'object' && !Array.isArray(e.rutas), `«${e.nombre}» declara sus rutas`);

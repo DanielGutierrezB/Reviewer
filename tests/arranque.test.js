@@ -158,6 +158,76 @@ module.exports = async function (t) {
         t.deep(deLaMac, [], 'ningún canal de la Mac revisando');
     });
 
+    t.test('por la red, con la Mac vacía, pregunta las recientes y no abre ninguna sola', async () => {
+        const anotados = [];
+        const viajes = [];
+        const POR_LA_RED = {
+            ajustesLeer: () => ajustesLib.paraLaRed(ajustesLib.DEFAULTS),
+            carpetaAbierta: () => null,
+            carpetasRecientes: () => [{ ruta: RAIZ, existe: true }]
+        };
+        const rv = armarRemoto(canales.SUPERFICIE, {
+            pedir: async (nombre, args) => {
+                viajes.push(nombre);
+                if (nombre === 'anotar') anotados.push(args[0]);
+                const de = POR_LA_RED[nombre] || DE_LA_MAC[nombre];
+                return de ? de() : null;
+            },
+            escuchar: () => {}
+        }, null);
+        const errores = await arrancar('red-vacia', { remoto: true, rv, listo: () => anotados.includes('ventana.lista') });
+        t.deep(errores.map(e => e.message), [], 'no tiró nada');
+        t.ok(viajes.includes('carpetasRecientes'), 'le pidió las recientes a la Mac');
+        t.ok(!viajes.includes('abrirCarpeta') && !viajes.includes('releerCarpeta'), 'y no entró a ninguna sin que la eligieran');
+    });
+
+    t.test('en la Mac, lo que abre un remoto se abre también', async () => {
+        const anotados = [];
+        const pedidos = [];
+        const oidos = {};
+        const AL_ENTRAR = {
+            releerCarpeta: () => CARPETA,
+            referenciasListar: () => [],
+            comentariosLeer: () => SIN_COMENTARIOS,
+            prepararVideo: () => ({ ok: true, url: `reviewer://media/${encodeURIComponent(RENDER)}`, proxy: false, media: MEDIA }),
+            formaDeOnda: () => ({ ok: false, sinAudio: true, error: 'sin onda en la prueba' }),
+            // La busca un reloj del arranque, que en esta prueba llega a correr.
+            actualizacionBuscar: () => ({ hay: false, versionActual: '9.9.9' })
+        };
+        const rv = {};
+        for (const e of canales.SUPERFICIE) {
+            if (e.tipo === 'escuchar') rv[e.nombre] = fn => { oidos[e.nombre] = fn; };
+            else if (e.tipo === 'local') rv[e.nombre] = () => null;
+            else {
+                rv[e.nombre] = async (...args) => {
+                    pedidos.push(e.nombre);
+                    if (e.nombre === 'anotar') anotados.push(args[0]);
+                    if (e.nombre === 'ajustesLeer') return ajustesLib.sanear(null);
+                    const de = AL_ENTRAR[e.nombre] || DE_LA_MAC[e.nombre];
+                    return de ? de() : null;
+                };
+            }
+        }
+        const errores = await arrancar('mac-sigue', {
+            remoto: false,
+            rv,
+            listo: () => anotados.includes('ventana.lista'),
+            despues: async ventana => {
+                t.ok(oidos.alCambiarCarpeta, 'la Mac escucha el cambio de carpeta');
+                // El estado es el mismo módulo para todas las pruebas, y la
+                // de antes dejó una carpeta puesta: esta Mac arranca vacía.
+                Object.assign(estado, { raiz: null, claseId: null, version: null });
+                await oidos.alCambiarCarpeta({ raiz: RAIZ });
+                await hasta(() => anotados.includes('version.abre'), ventana);
+            }
+        });
+        t.deep(errores.map(e => e.message), [], 'no tiró nada');
+        t.ok(pedidos.includes('releerCarpeta'), 'se sumó a la carpeta que quedó abierta');
+        t.ok(!pedidos.includes('abrirCarpeta'), 'sin volver a abrirla');
+        t.eq(estado.raiz, RAIZ, 'y la Mac quedó en esa');
+        t.ok(anotados.includes('version.abre'), 'con su clase abierta');
+    });
+
     t.test('en la Mac, sí pregunta lo suyo', async () => {
         const anotados = [];
         const pedidos = [];

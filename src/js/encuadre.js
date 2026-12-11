@@ -23,7 +23,10 @@
  * ahí no llega ninguna rueda: el trackpad de la Mac traduce sus gestos a
  * `wheel`, una pantalla táctil manda un `pointer` por dedo. Con dos dedos
  * apoyados la distancia entre ellos es la escala y el punto medio es lo que se
- * mueve, las dos cosas a la vez, como en Fotos. El escenario tiene
+ * mueve, las dos cosas a la vez, como en Fotos. Vale también en «Modo
+ * dibujo»: el segundo dedo que baja tira el trazo que había empezado el
+ * primero y acerca. Y fuera del modo, acercada la imagen, un dedo solo la
+ * arrastra: el dedo es para moverse. El escenario tiene
  * `touch-action: none` (ver `tactil.css`) para que Safari no se quede con el
  * gesto y acerque la página entera en vez de la imagen.
  */
@@ -312,7 +315,12 @@ export function wire() {
                 return;
             }
         }
-        const conMano = ev.button === 1 || (ev.button === 0 && (sesion.mano || sesion.espacio));
+        // Fuera del modo dibujo el dedo no dibuja: es para moverse, y con la
+        // imagen acercada un dedo la arrastra como en Fotos, sin tener que ir
+        // a buscar la manito.
+        const dedoQueMueve = ev.pointerType === 'touch' && acercado()
+            && !dibujo.modoDibujo() && !dibujo.lapizApoyado() && !ev.target.closest('button');
+        const conMano = dedoQueMueve || ev.button === 1 || (ev.button === 0 && (sesion.mano || sesion.espacio));
         if (!conMano) return;
         ev.preventDefault();
         ev.stopPropagation();

@@ -16,6 +16,15 @@
  * acá, para que pasar el mouse por encima no cambie lo que se ve—, y ⇧Z
  * alterna entre la clase entera y el último zoom que se puso.
  *
+ * **En el iPad y el celular se acerca pellizcando la onda misma**, y ahí no
+ * llega ninguna rueda: una pantalla táctil manda un `pointer` por dedo. Es el
+ * modelo de `encuadre.js` con otra cuenta: un solo gesto a la vez, y el
+ * segundo dedo que baja convierte en pellizco lo que el primero había
+ * empezado como selección, que se tira entera. Lo que queda quieto debajo de
+ * los dedos es el instante que había entre ellos, y como con zoom el cabezal
+ * está en el centro, para que ese instante no se mueva lo que se mueve es el
+ * cabezal: abrir los dedos acerca, y arrastrarlos de costado recorre el audio.
+ *
  * **Arrastrar sobre la onda selecciona un tramo, como en Pro Tools**, y ese
  * tramo es el mismo que marcan Entrada y Salida: si hay un comentario abierto
  * en el redactor pasa a ser su tramo, y si no queda listo para el próximo
@@ -76,7 +85,15 @@ const sesion = {
     // siguiera centrada en el cabezal, mover el mouse movería la onda debajo
     // del mouse y la selección no llegaría nunca a donde uno apunta.
     congelada: null,
-    arrastre: null,
+    // Lo que hace el puntero sobre la onda, uno solo a la vez: `null`, la
+    // selección —`{ tipo: 'seleccion', puntero, x, t, seleccionando }`, la
+    // lleva el puntero que apretó— o el pellizco —`{ tipo: 'pinza', d, ancho,
+    // u }`, lo llevan los dos primeros dedos—.
+    gesto: null,
+    // Los dedos apoyados sobre la onda, por `pointerId`. El primero se anota
+    // aunque esté seleccionando: si baja el segundo, el pellizco sale de dónde
+    // están los dos.
+    dedos: new Map(),
     seleccion: null,
     anclaje: 0,
     cuadro: 0,
@@ -423,7 +440,8 @@ export function cerrar() {
     sesion.ruta = null;
     sesion.datos = null;
     sesion.congelada = null;
-    sesion.arrastre = null;
+    sesion.gesto = null;
+    sesion.dedos.clear();
     sesion.seleccion = null;
     franja().hidden = true;
     decir('');
@@ -431,12 +449,69 @@ export function cerrar() {
     c.getContext('2d').clearRect(0, 0, c.width, c.height);
 }
 
-/** El segundo que hay debajo de un punto de la franja. */
-function tiempoEn(evento) {
+/** El segundo que hay debajo de una x de la pantalla, sobre la franja. */
+function tiempoEn(clientX) {
     const caja = lienzo().getBoundingClientRect();
-    const x = Math.max(0, Math.min(caja.width, evento.clientX - caja.left));
+    const x = Math.max(0, Math.min(caja.width, clientX - caja.left));
     const { desde, hasta } = ventana(reproductor.tiempo());
     return Math.max(0, Math.min(duracion(), desde + (x / caja.width) * (hasta - desde)));
+}
+
+/**
+ * El punto medio entre los dos dedos y cuánto se separan.
+ *
+ * La separación es la de verdad y no solo la horizontal, aunque el zoom sea
+ * de tiempo: dos dedos apoyados casi uno encima del otro tienen dos píxeles
+ * de diferencia en x, y abrirlos un poco sería acercar cincuenta veces. En una
+ * franja de 52 px de alto la parte vertical no llega a pesar.
+ */
+function medirPinza() {
+    const [a, b] = [...sesion.dedos.values()];
+    return { x: (a.x + b.x) / 2, d: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) };
+}
+
+/**
+ * Bajó el segundo dedo. La selección que había empezado el primero se tira
+ * sin marcar nada: era el comienzo del pellizco, no un tramo que el editor
+ * quiso elegir, y dejarla puesta como entrada y salida era justo lo que
+ * pasaba antes.
+ *
+ * Todo el gesto se calcula contra este comienzo —el ancho y el instante que
+ * quedó entre los dedos— y no paso a paso, por lo mismo que en el encuadre:
+ * sumar sesenta cambios chicos por segundo acumula error y la onda termina
+ * resbalando debajo de los dedos.
+ */
+function empezarPinza() {
+    sesion.seleccion = null;
+    sesion.congelada = null;
+    reproductor.pausar();
+    const m = medirPinza();
+    sesion.gesto = { tipo: 'pinza', d: m.d, ancho: sesion.ancho || duracion(), u: tiempoEn(m.x) };
+}
+
+/**
+ * La escala la marca cuánto se abrieron los dedos, y el cabezal se corre para
+ * que el instante de entre los dedos los siga. Con la clase entera a la vista
+ * no hay nada que correr: lo que se ve no depende del cabezal.
+ */
+function seguirPinza() {
+    const g = sesion.gesto;
+    const m = medirPinza();
+    ponerAncho(g.ancho * g.d / m.d);
+    if (!sesion.ancho) return;
+    const caja = lienzo().getBoundingClientRect();
+    const fraccion = (m.x - caja.left) / (caja.width || 1);
+    reproductor.irA(g.u - (fraccion - 0.5) * sesion.ancho, true);
+}
+
+/**
+ * El pellizco termina cuando se levanta cualquiera de los dos dedos, y el que
+ * queda no hace nada hasta que se levanta: arrastrarlo no empieza una
+ * selección nueva. El cabezal, que se movió libre, se ancla al cuadro.
+ */
+function terminarPinza() {
+    sesion.gesto = null;
+    reproductor.irA(reproductor.tiempo());
 }
 
 export function wire() {
@@ -468,25 +543,51 @@ export function wire() {
         sesion.anclaje = setTimeout(() => reproductor.irA(reproductor.tiempo()), 160);
     }, { passive: false });
 
+    // Cada dedo se captura, no solo el que selecciona: el pellizco se sigue
+    // con los movimientos de los dos, y el segundo se sale de la franja en
+    // cuanto se abren un poco, que en el celular mide 52 px de alto.
     c.addEventListener('pointerdown', e => {
-        if (!sesion.datos || e.button !== 0) return;
+        if (!sesion.datos) return;
+        if (e.pointerType === 'touch') {
+            sesion.dedos.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            try { c.setPointerCapture(e.pointerId); } catch (err) { /* se sigue sin captura */ }
+            if (sesion.dedos.size >= 2) {
+                if (sesion.dedos.size === 2) empezarPinza();
+                return;
+            }
+        }
+        if (e.button !== 0 || sesion.gesto) return;
         sesion.congelada = sesion.ancho ? ventana(reproductor.tiempo()) : null;
-        sesion.arrastre = { x: e.clientX, t: anclar(tiempoEn(e)), seleccionando: false };
-        c.setPointerCapture(e.pointerId);
+        sesion.gesto = { tipo: 'seleccion', puntero: e.pointerId, x: e.clientX, t: anclar(tiempoEn(e.clientX)), seleccionando: false };
+        try { c.setPointerCapture(e.pointerId); } catch (err) { /* se arrastra sin captura */ }
     });
     c.addEventListener('pointermove', e => {
-        const a = sesion.arrastre;
-        if (!a) return;
-        if (!a.seleccionando && Math.abs(e.clientX - a.x) < UMBRAL_ARRASTRE) return;
-        a.seleccionando = true;
-        const t = anclar(tiempoEn(e));
-        sesion.seleccion = { desde: Math.min(a.t, t), hasta: Math.max(a.t, t) };
+        const dedo = sesion.dedos.get(e.pointerId);
+        if (dedo) {
+            dedo.x = e.clientX;
+            dedo.y = e.clientY;
+        }
+        const g = sesion.gesto;
+        if (g?.tipo === 'pinza') {
+            if (dedo && sesion.dedos.size === 2) seguirPinza();
+            return;
+        }
+        if (g?.tipo !== 'seleccion' || g.puntero !== e.pointerId) return;
+        if (!g.seleccionando && Math.abs(e.clientX - g.x) < UMBRAL_ARRASTRE) return;
+        g.seleccionando = true;
+        const t = anclar(tiempoEn(e.clientX));
+        sesion.seleccion = { desde: Math.min(g.t, t), hasta: Math.max(g.t, t) };
     });
     const soltar = e => {
-        const a = sesion.arrastre;
-        if (!a) return;
-        sesion.arrastre = null;
+        const eraDedo = sesion.dedos.delete(e.pointerId);
         try { c.releasePointerCapture(e.pointerId); } catch (err) { /* ya se soltó */ }
+        const a = sesion.gesto;
+        if (a?.tipo === 'pinza') {
+            if (eraDedo) terminarPinza();
+            return;
+        }
+        if (a?.tipo !== 'seleccion' || a.puntero !== e.pointerId) return;
+        sesion.gesto = null;
         const sel = sesion.seleccion;
         sesion.seleccion = null;
         sesion.congelada = null;
@@ -502,4 +603,7 @@ export function wire() {
     };
     c.addEventListener('pointerup', soltar);
     c.addEventListener('pointercancel', soltar);
+    // Safari tiene además sus gestos propios, y con ellos acerca la página
+    // aunque el CSS diga `touch-action: none`. En la Mac este evento no existe.
+    c.addEventListener('gesturestart', e => e.preventDefault());
 }

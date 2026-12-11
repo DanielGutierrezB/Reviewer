@@ -17,7 +17,8 @@
  * `main/comentarios.js` son los comentarios de una versión y sus adjuntos,
  * `main/redaccion.js` es el modelo escribiendo, `main/ajustes.js` las
  * preferencias, `main/actualizaciones.js` la versión nueva, `main/sistema.js`
- * lo que se le pide a la máquina— y cada uno expone un `registrar(puente)`.
+ * lo que se le pide a la máquina, `main/servicio.js` la app sin ventana, en la
+ * barra de menú— y cada uno expone un `registrar(puente)`.
  *
  * Lo que queda acá es lo que no es de ningún grupo y es de todos: arrancar y
  * cerrar la app, la ventana de trabajo, el protocolo `reviewer://` con su
@@ -54,6 +55,7 @@ const comentarios = require('./main/comentarios');
 const dependencias = require('./main/dependencias');
 const pantalla = require('./main/pantalla');
 const redaccion = require('./main/redaccion');
+const servicio = require('./main/servicio');
 const servidor = require('./main/servidor');
 const sistema = require('./main/sistema');
 const skill = require('./main/skill');
@@ -94,14 +96,20 @@ function atender(canal, evento, carga) {
 }
 
 let ventana = null;
+/** Desde `before-quit`: lo que cierra las ventanas de ahí en más es la salida, no el editor. */
+let saliendo = false;
 
 /**
- * La ventana de trabajo, para quien la necesite.
+ * La ventana de trabajo, para quien la necesite, o `null` si está cerrada.
  *
  * Se pasa como función y no como valor porque se reasigna: en macOS cerrar la
- * última ventana no cierra la app, y volver al Dock crea una nueva. Un módulo
+ * ventana no cierra la app, y volver a abrirla crea una nueva. Un módulo
  * que se hubiera guardado el `BrowserWindow` de antes abriría sus diálogos
  * contra una ventana destruida.
+ *
+ * Con la ventana cerrada la app sigue atendiendo al iPad, así que nada de lo
+ * que un remoto pueda pedir puede depender de esto: los que la usan son los
+ * diálogos y la pantalla completa, que son de la Mac.
  */
 function ventanaPrincipal() {
     return ventana;
@@ -198,7 +206,16 @@ const CON_PRELOAD = Object.freeze({
     sandbox: true
 });
 
-function crearVentana() {
+/**
+ * @param {object} [opciones]
+ * @param {boolean} [opciones.alFrente] traer la app adelante aunque el editor
+ *   esté en otra: viene del menú de la barra, y tocar ese menú no activa la app.
+ */
+function crearVentana({ alFrente = false } = {}) {
+    // El Dock vuelve con la ventana, y la ventana se muestra recién cuando el
+    // Dock ya volvió: mostrada antes, macOS la deja detrás de la app que
+    // estaba al frente.
+    const dock = app.dock ? app.dock.show() : Promise.resolve();
     ventana = new BrowserWindow({
         width: 1440,
         height: 900,
@@ -220,8 +237,49 @@ function crearVentana() {
     ventana.on('enter-full-screen', () => mandar('ventana-llena-cambia', { lleno: true }));
     ventana.on('leave-full-screen', () => mandar('ventana-llena-cambia', { lleno: false }));
 
-    ventana.once('ready-to-show', () => ventana.show());
-    ventana.loadFile('src/index.html');
+    const esta = ventana;
+    esta.once('ready-to-show', () => {
+        dock.then(() => {
+            if (esta.isDestroyed()) return;
+            esta.show();
+            if (alFrente) app.focus({ steal: true });
+        });
+    });
+    esta.on('closed', () => {
+        if (ventana === esta) ventana = null;
+        alCerrarLaVentana();
+    });
+    esta.loadFile('src/index.html');
+}
+
+/** Desde el menú de la barra o al volver a abrir la app desde el Finder. */
+function abrirVentana() {
+    if (!ventana) {
+        crearVentana({ alFrente: true });
+        return;
+    }
+    if (ventana.isMinimized()) ventana.restore();
+    ventana.show();
+    app.focus({ steal: true });
+}
+
+/**
+ * Lo que queda cuando el editor cierra la ventana: un servicio en la barra de
+ * menú, o nada.
+ *
+ * El Dock se esconde solo si el ícono de la barra está puesto: sin Dock y sin
+ * ese ícono no habría por dónde volver a la app ni por dónde cerrarla. En ese
+ * caso queda como siempre fue en macOS, en el Dock sin ventana.
+ */
+function alCerrarLaVentana() {
+    if (saliendo) return;
+    pantalla.cerrar();
+    if (process.platform !== 'darwin') return;
+    if (!ajustesLib.leer().servicio.quedarseEnLaBarra) {
+        app.quit();
+        return;
+    }
+    if (servicio.disponible()) app.dock.hide();
 }
 
 // ─── Que no se caiga en silencio ──────────────────────────────────────
@@ -251,7 +309,6 @@ app.whenReady().then(() => {
     });
 
     protocol.handle('reviewer', request => mediaServer.responder(request, permitidas));
-    crearVentana();
 
     // Todos los canales, de una. Acá y no al cargar el archivo porque
     // `main/pantalla.js` le pregunta a `screen`, que antes de `whenReady` no
@@ -318,9 +375,10 @@ app.whenReady().then(() => {
     // La ventana por la red. Recibe la lista blanca misma —no `permitir`: no
     // amplía nada, solo sirve lo que otros habilitaron— y `atender`, que es
     // la puerta a los mismos handlers que usa la ventana de la Mac. Y lo que
-    // necesita para acotar lo que pide un remoto —la carpeta abierta— y las
-    // credenciales que no pueden salir, con los archivos donde viven para que
-    // sepa cuándo volver a leerlas.
+    // necesita para acotar lo que pide un remoto —la carpeta abierta, y las
+    // recientes para cuando no hay ninguna— y las credenciales que no pueden
+    // salir, con los archivos donde viven para que sepa cuándo volver a
+    // leerlas.
     servidor.registrar({
         handle,
         permitidas,
@@ -328,22 +386,50 @@ app.whenReady().then(() => {
         mandar,
         anotar,
         carpetaAbierta: carpeta.carpetaAbierta,
+        recientes: () => ajustesLib.leer().carpetasRecientes,
         secretos: () => {
             const token = adobeLib.leerToken();
             return [...ajustesLib.secretos(ajustesLib.leer()), ...(token ? [token] : [])];
         },
-        fuentesDeSecretos: () => [ajustesLib.archivo(), adobeLib.archivoToken()]
+        fuentesDeSecretos: () => [ajustesLib.archivo(), adobeLib.archivoToken()],
+        // Lo que el editor dejó prendido, para el próximo arranque. Abrir al
+        // encender la Mac sin el servidor no serviría para usarla desde el iPad.
+        recordar: prendido => ajustesLib.parchear({ servicio: { servidorPrendido: prendido } }),
+        recordado: () => ajustesLib.leer().servicio.servidorPrendido,
+        alCambiar: estado => servicio.pintar(estado)
     });
+    // El ícono de la barra de menú. Prende y apaga por los mismos caminos que
+    // el interruptor de la ventana, así que lo que se recuerda es lo mismo
+    // venga de donde venga.
+    servicio.registrar({
+        handle,
+        anotar,
+        abrirVentana,
+        salir: () => app.quit(),
+        servidor: { estado: servidor.estado, prender: servidor.pedirEncendido, apagar: servidor.pedirApagado }
+    });
+
+    // La ventana después de los `registrar`, que es cuando ya hay quién la
+    // atienda y cuando se sabe si el ícono de la barra quedó puesto: sin él no
+    // se arranca escondida, porque no habría cómo abrirla.
+    if (servicio.disponible() && servicio.abrioEscondida()) {
+        anotar('app.escondida', {});
+        app.dock.hide();
+    } else {
+        crearVentana();
+    }
 
     // El render arranca con la app, sobre el último curso, sin esperar a que
     // se abra una carpeta: la pestaña Render está desde la primera pantalla.
     // Después de los `registrar`, para que lo que el worker avise tenga a
-    // quién llegarle, y con la ventana ya creada por el mismo motivo.
+    // quién llegarle.
     taller.restaurar();
+    servidor.restaurar();
 
-    app.on('activate', () => {
-        if (BrowserWindow.getAllWindows().length === 0) crearVentana();
-    });
+    // Volver a abrir la app desde el Finder o el Dock con la ventana cerrada.
+    // Con la ventana abierta la trae adelante, que es lo que se espera de
+    // ese gesto.
+    app.on('activate', () => abrirVentana());
 });
 
 app.on('window-all-closed', () => {
@@ -351,6 +437,7 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', () => {
+    saliendo = true;
     // El modelo de dictado es un proceso aparte y no se entera de que la app
     // cerró: sin esto queda cargado ocupando medio giga hasta que alguien lo
     // mate a mano.

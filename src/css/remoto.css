@@ -6,8 +6,9 @@
    ancho de la pantalla, que dice si algo entra y no de quién es.
 
    Lo que se esconde acá es lo que desde otro dispositivo no tiene a dónde ir:
-   el diálogo de elegir carpeta y el cambiar de carpeta —la elige la Mac, y el
-   iPad se suma a esa—, el Finder de la Mac, el micrófono y el dictado —el
+   el diálogo de elegir carpeta y el cambiar de carpeta —con una abierta la
+   elige la Mac y el iPad se suma; sin ninguna, el iPad abre una de las
+   recientes de la lista—, el Finder de la Mac, el micrófono y el dictado —el
    modelo corre en la Mac—, Audio Pro, las pestañas de Render, la segunda
    pantalla, el interruptor de la red, Ajustes y las referencias del curso,
    que se eligen con el diálogo de la Mac. `js/app.js` no los cablea; esto es
@@ -37,6 +38,11 @@
 /* El clip del redactor: la cámara o el carrete del teléfono, subidos a la Mac.
    En la Mac no hace falta, porque ahí los archivos se sueltan o se pegan. */
 :root:not([data-remoto]) #redactor-adjuntar { display: none; }
+
+/* El botón de pantalla completa: en la Mac ya están la F y el botón verde de
+   la ventana, y uno más en la barra sería cambiarle el reproductor al que no
+   lo pidió. Por la red es el único camino que hay (ver `js/cine.js`). */
+:root:not([data-remoto]) #btn-cine { display: none; }
 
 /* Sin los botones de la ventana de macOS a la izquierda, el lugar que la barra
    les reservaba es un hueco. Con la especificidad de `.topbar` y nada más: en
