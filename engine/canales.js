@@ -15,7 +15,7 @@
  * se la llamó en la ventana, porque no es uniforme:
  *
  *   - `SIN`: `appInfo()` → el handler no recibe nada
- *   - `DIRECTO`: `prepararVideo(ruta)` → recibe `ruta`
+ *   - `DIRECTO`: `formaDeOnda(ruta)` → recibe `ruta`
  *   - una lista: `comentarioAgregar(ruta, comentario)` → recibe
  *     `{ ruta, comentario }`
  *
@@ -196,7 +196,13 @@
         invocar('carpetaAbierta', 'carpeta-abierta', SIN, SIN_RUTAS),
         invocar('releerCarpeta', 'releer-carpeta', SIN, SIN_RUTAS),
         escuchar('alCambiarCarpeta', 'carpeta-cambia', REMOTO, LOS_DEMAS),
-        invocar('prepararVideo', 'preparar-video', DIRECTO, conRutas({ '.': ADENTRO })),
+        // `red` es lo que midió el iPad al conectarse y la calidad que eligió el
+        // editor: con eso la Mac decide si le manda el original o una copia
+        // (ver `proxy.queMandar`). Viaja con cada pedido y no guardado por
+        // sesión porque es del dispositivo, que la vuelve a medir al
+        // reconectarse, y así el pedido dice todo lo que hace falta para
+        // contestarlo. La ventana de la Mac no lo manda.
+        invocar('prepararVideo', 'preparar-video', ['ruta', 'red'], conRutas({ ruta: ADENTRO })),
         invocar('formaDeOnda', 'forma-de-onda', DIRECTO, conRutas({ '.': ADENTRO })),
 
         // Procesar el audio con Audio Pro. El token de Adobe no pasa por acá en

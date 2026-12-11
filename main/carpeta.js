@@ -300,6 +300,79 @@ function porQueNoElige(e) {
     return null;
 }
 
+/**
+ * El proxy o la liviana de un render: la que ya estaba, o una nueva con su
+ * avance contado a quien la pidió.
+ */
+async function armarCopia(e, ruta, media, { motivo, evento, falla, yaHecho, armar, extra = {} }) {
+    const hecho = yaHecho(ruta);
+    if (hecho) return { ok: true, url: puente.permitir(hecho, e), proxy: true, reusado: true, media, ...extra };
+
+    puente.mandar('proxy-avance', { ruta, pct: 0, motivo }, e);
+    puente.anotar(evento, { codec: media.codec, pixFmt: media.pixFmt, ancho: media.anchoReal, dur: media.duracion });
+    const r = await armar(ruta, media, pct => puente.mandar('proxy-avance', { ruta, pct, motivo }, e));
+    puente.mandar('proxy-avance', { ruta, pct: 1, motivo, listo: true }, e);
+    if (!r.ok) {
+        puente.anotar(falla, { error: r.error });
+        return { ok: false, error: `No se pudo preparar el video: ${r.error}` };
+    }
+    return { ok: true, url: puente.permitir(r.ruta, e), proxy: true, reusado: Boolean(r.reusado), media, ...extra };
+}
+
+/**
+ * Lo que se le manda a un iPad o a un celular. El criterio es otro que el de
+ * la ventana de la Mac: ahí la pregunta es si el reproductor entiende el
+ * códec, y acá además cuánto pesa cruzar un túnel. Quién gana lo decide
+ * `proxy.queMandar`, con la red que midió el remoto y el peso de este render.
+ *
+ * Lo que se decidió vuelve en `calidad`, para que el selector del iPad diga
+ * qué está mirando: «automático» sin decir qué eligió no deja saber si lo que
+ * se ve blando es la red o el render.
+ */
+function paraLaRed(e, ruta, media, red) {
+    const pedido = red && typeof red === 'object' ? red : {};
+    const nativo = proxy.abreSafari(media);
+    const proxyHecho = nativo ? null : proxy.yaHecho(ruta);
+    const decision = proxy.queMandar({
+        caudalKbps: pedido.kbps,
+        eleccion: pedido.eleccion,
+        nativo,
+        kbpsOriginal: media.kbps,
+        kbpsProxy: proxy.kbpsDeArchivo(proxyHecho, media.duracion)
+    });
+    puente.anotar('video.red', {
+        manda: decision.manda,
+        eleccion: decision.eleccion,
+        caudal: Number(pedido.kbps) || null,
+        kbps: media.kbps || null,
+        codec: media.codec
+    });
+    const calidad = { manda: decision.manda, eleccion: decision.eleccion, motivo: decision.motivo };
+
+    if (decision.manda === 'original') {
+        return { ok: true, url: puente.permitir(ruta, e), proxy: false, media, calidad };
+    }
+    if (decision.manda === 'proxy') {
+        const falta = proxy.haceFalta(media);
+        return armarCopia(e, ruta, media, {
+            motivo: falta.hace ? falta.motivo : `Safari no abre ${(media.codec || 'ese codec').toUpperCase()} directo`,
+            evento: 'proxy.arma',
+            falla: 'proxy.falla',
+            yaHecho: proxy.yaHecho,
+            armar: proxy.armar,
+            extra: { calidad }
+        });
+    }
+    return armarCopia(e, ruta, media, {
+        motivo: 'para mandarlo por la red',
+        evento: 'proxy.liviano',
+        falla: 'proxy.liviano-falla',
+        yaHecho: proxy.yaHechoLiviano,
+        armar: proxy.armarLiviano,
+        extra: { calidad }
+    });
+}
+
 function registrar(dependencias) {
     puente = { ...puente, ...dependencias };
 
@@ -373,53 +446,31 @@ function registrar(dependencias) {
      * Si hace falta proxy se arma acá y el avance viaja por `proxy-avance`: la
      * ventana lo muestra en el lugar del video, porque una espera de tres minutos
      * sin nada en pantalla se lee como una app colgada.
+     *
+     * `red` lo manda solo un remoto: lo que midió al conectarse y lo que eligió
+     * el editor en el selector. La Mac no lo manda y, aunque lo mandara, no se
+     * mira: la pregunta de la red es de los que miran por el túnel.
      */
-    puente.handle('preparar-video', async (e, ruta) => {
+    puente.handle('preparar-video', async (e, { ruta, red } = {}) => {
         const encontrado = versionAbierta(ruta);
         if (!encontrado) return { ok: false, error: 'Ese video no es de la carpeta abierta.' };
 
         const media = encontrado.version.media;
         if (!media.ok) return { ok: false, error: media.error };
 
-        // Por la red se manda la versión liviana, siempre. El criterio es otro
-        // que el del proxy de la ventana: ahí la pregunta es si el reproductor
-        // entiende el códec, y acá es cuánto pesa cruzar un túnel. Un render
-        // que en la Mac se abre tal cual puede ser de 870 MB, y por la subida
-        // de una conexión hogareña eso no se reproduce.
-        if (e && e.remoto) {
-            const motivo = 'para mandarlo por la red';
-            const listo = proxy.yaHechoLiviano(ruta);
-            if (listo) return { ok: true, url: puente.permitir(listo, e), proxy: true, reusado: true, media };
-
-            puente.mandar('proxy-avance', { ruta, pct: 0, motivo }, e);
-            puente.anotar('proxy.liviano', { ancho: media.anchoReal, dur: media.duracion });
-            const l = await proxy.armarLiviano(ruta, media, pct => puente.mandar('proxy-avance', { ruta, pct, motivo }, e));
-            puente.mandar('proxy-avance', { ruta, pct: 1, motivo, listo: true }, e);
-            if (!l.ok) {
-                puente.anotar('proxy.liviano-falla', { error: l.error });
-                return { ok: false, error: `No se pudo preparar el video: ${l.error}` };
-            }
-            return { ok: true, url: puente.permitir(l.ruta, e), proxy: true, reusado: Boolean(l.reusado), media };
-        }
+        if (e && e.remoto) return paraLaRed(e, ruta, media, red);
 
         const falta = proxy.haceFalta(media);
         if (!falta.hace) {
             return { ok: true, url: puente.permitir(ruta, e), proxy: false, media };
         }
-
-        const hecho = proxy.yaHecho(ruta);
-        if (hecho) return { ok: true, url: puente.permitir(hecho, e), proxy: true, reusado: true, media };
-
-        puente.mandar('proxy-avance', { ruta, pct: 0, motivo: falta.motivo }, e);
-        puente.anotar('proxy.arma', { codec: media.codec, pixFmt: media.pixFmt });
-        const r = await proxy.armar(ruta, media, pct => puente.mandar('proxy-avance', { ruta, pct, motivo: falta.motivo }, e));
-        puente.mandar('proxy-avance', { ruta, pct: 1, motivo: falta.motivo, listo: true }, e);
-
-        if (!r.ok) {
-            puente.anotar('proxy.falla', { error: r.error });
-            return { ok: false, error: `No se pudo preparar el video: ${r.error}` };
-        }
-        return { ok: true, url: puente.permitir(r.ruta, e), proxy: true, reusado: false, media };
+        return armarCopia(e, ruta, media, {
+            motivo: falta.motivo,
+            evento: 'proxy.arma',
+            falla: 'proxy.falla',
+            yaHecho: proxy.yaHecho,
+            armar: proxy.armar
+        });
     });
 
     /**

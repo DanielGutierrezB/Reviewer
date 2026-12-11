@@ -14,6 +14,7 @@
  *   - `/media/…` → `engine/media-server.js`, con rangos.
  *   - `/rv` → el WebSocket: `{ id, metodo, args }` va, `{ id, ok, valor }` vuelve.
  *   - `POST /subir` → una foto del teléfono, a `engine/subidas.js`.
+ *   - `/red/muestra` → bytes al azar, para que el iPad mida cuánto da la red.
  *
  * **Escucha solo en la dirección del tailnet** (ver `engine/red.js`). Sin
  * Tailscale no arranca y lo dice; no hay un «mientras tanto en 0.0.0.0».
@@ -55,6 +56,7 @@
  * handlers y `mandar` llegan por `registrar`, como en todos.
  */
 
+const crypto = require('crypto');
 const fs = require('fs');
 const http = require('http');
 const path = require('path');
@@ -547,6 +549,32 @@ function servirMedio(req, res, resto) {
     flujo.pipe(res);
 }
 
+/** El tope de una muestra, y lo que se manda si no se pide otra cosa. */
+const MUESTRA_TOPE = 8 * 1024 * 1024;
+let muestra = null;
+
+/**
+ * Bytes para que el iPad mida la red al conectarse (ver `src/js/calidad.js`).
+ *
+ * Al azar y no ceros: con ceros, cualquier cosa del camino que comprima haría
+ * medir la compresión y no la red. Se arman una vez y se reusan, porque al
+ * que mide le da igual que sean los mismos. No hay nada adentro que cuidar,
+ * así que no pasa por la lista blanca; lo que la protege es lo mismo que al
+ * resto del servidor: el tailnet y el `Host`.
+ */
+function servirMuestra(req, res, pedidos) {
+    const n = Number(pedidos);
+    const largo = Number.isInteger(n) && n > 0 ? Math.min(n, MUESTRA_TOPE) : MUESTRA_TOPE;
+    if (!muestra) muestra = crypto.randomBytes(MUESTRA_TOPE);
+    res.writeHead(200, {
+        'Content-Type': 'application/octet-stream',
+        'Content-Length': largo,
+        // Una muestra que sale de la caché de Safari mide el iPad, no la red.
+        'Cache-Control': 'no-store'
+    });
+    res.end(req.method === 'HEAD' ? undefined : muestra.subarray(0, largo));
+}
+
 function contestarJson(res, estado, cuerpo) {
     contestar(res, estado, JSON.stringify(cuerpo), 'application/json; charset=utf-8');
 }
@@ -644,7 +672,7 @@ function alPedido(req, res) {
         contestar(res, 421, 'host desconocido');
         return;
     }
-    const { pathname } = new URL(req.url, 'http://x');
+    const { pathname, searchParams } = new URL(req.url, 'http://x');
     if (req.method === 'POST' && pathname === '/subir') {
         recibirSubida(req, res, req.headers.host);
         return;
@@ -654,6 +682,7 @@ function alPedido(req, res) {
         return;
     }
     if (pathname.startsWith('/media/')) servirMedio(req, res, pathname.slice('/media/'.length));
+    else if (pathname === '/red/muestra') servirMuestra(req, res, searchParams.get('bytes'));
     else if (pathname === '/' || pathname === '/index.html') servirPagina(req, res, req.headers.host);
     else if (pathname === '/js/canales.js') servirArchivo(req, res, path.join(RAIZ, 'engine', 'canales.js'));
     else servirEstatico(req, res, pathname);

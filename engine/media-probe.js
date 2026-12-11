@@ -2,7 +2,7 @@
 /**
  * media-probe.js — Qué es cada render, medido con ffprobe.
  *
- * De acá salen las cuatro cosas de las que depende todo lo demás:
+ * De acá salen las cinco cosas de las que depende todo lo demás:
  *
  * - **Los cuadros por segundo reales**, que son los que convierten un segundo en
  *   un número de cuadro y en un timecode. Un render a 29.97 contado como 30 se
@@ -13,6 +13,8 @@
  * - **El tamaño**, que dice si es 16:9 o 9:16 y a qué resolución hay que componer
  *   el dibujo para que el PNG sea del tamaño del video y no del de la ventana.
  * - **La duración**, para la barra de tiempo.
+ * - **El peso por segundo**, que dice si el render cruza la red tal cual hasta
+ *   un iPad o hace falta mandarle la versión liviana (`proxy.queMandar`).
  *
  * Nunca lanza: el fallo viaja en `error`. Una carpeta con un archivo corrupto
  * tiene que abrirse igual, con ese archivo marcado.
@@ -76,6 +78,20 @@ function nombreDePista(stream) {
 }
 
 /**
+ * Cuánto pesa por segundo, en kilobits, todo junto: video, audio y contenedor.
+ *
+ * Todo junto porque es lo que importa para lo único que lo usa, que es decidir
+ * si cruza la red (`proxy.queMandar`): por el túnel viaja el archivo, no la
+ * pista de video. Si ffprobe no lo dice se saca del tamaño y la duración, que
+ * es lo mismo con otra cuenta.
+ */
+function kbpsDe(formato, bytes, duracion) {
+    const dicho = Number(formato && formato.bit_rate);
+    if (dicho > 0) return Math.round(dicho / 1000);
+    return bytes > 0 && duracion > 0 ? Math.round((bytes * 8) / duracion / 1000) : null;
+}
+
+/**
  * Un archivo → lo que Reviewer necesita saber de él.
  *
  * @returns {Promise<object>} siempre resuelve; mirá `ok`
@@ -115,6 +131,7 @@ async function medir(filePath) {
 
     const fps = fpsDe(video);
     const duracion = parseFloat((data.format && data.format.duration) || video.duration || 0) || 0;
+    const bytes = Number(data.format && data.format.size) || 0;
     // El tamaño con el que se MUESTRA, no el de los píxeles: un render anamórfico
     // tiene 1440x1080 de píxeles y 1920x1080 de imagen, y el dibujo tiene que
     // caer sobre lo que el editor ve.
@@ -139,7 +156,8 @@ async function medir(filePath) {
         duracion,
         cuadros: Math.max(1, Math.round(duracion * fps.value)),
         contenedor: (data.format && data.format.format_name) || null,
-        bytes: Number(data.format && data.format.size) || 0,
+        bytes,
+        kbps: kbpsDe(data.format, bytes, duracion),
         conAudio: Boolean(audio),
         audioCodec: audio ? audio.codec_name : null,
         audioHandler: nombreDePista(audio)
@@ -163,4 +181,4 @@ async function medirVarios(rutas) {
     return rutas.map(r => resultados.get(r));
 }
 
-module.exports = { medir, medirVarios, parseRate, fpsDe, nombreDePista, CONCURRENCIA };
+module.exports = { medir, medirVarios, parseRate, fpsDe, nombreDePista, kbpsDe, CONCURRENCIA };

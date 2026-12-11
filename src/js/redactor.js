@@ -105,7 +105,7 @@ export function abierto() {
  * `estado`, para `paneles.js`, y en el `<body>`, para `cine.css`, que con la
  * caja abierta deja los controles a la vista a pantalla completa. Una sola
  * función para las dos cosas, o un camino que se olvide de una deja la caja
- * desvaneciéndose a los 2,5 s con el texto adentro.
+ * desvaneciéndose a los pocos segundos con el texto adentro.
  */
 function marcarAbierto(si) {
     estado.redactando = si;

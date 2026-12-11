@@ -225,6 +225,20 @@
                     <span class="visor-ficha" id="visor-ficha"></span>
                 </div>
                 <div class="visor-derecha">
+                    <!-- Qué video manda la Mac por la red. Solo existe en el
+                         iPad y el celular (`css/remoto.css`), y al lado de las
+                         versiones porque es una pregunta sobre lo que se está
+                         mirando. El rótulo dice qué llegó; el `<select>` va
+                         encima, transparente, para que tocarlo abra la rueda
+                         del sistema y no un menú dibujado a mano. -->
+                    <label class="calidad" id="calidad" title="Qué video manda la Mac">
+                        <span id="calidad-rotulo">Auto</span>
+                        <select id="calidad-elegir" aria-label="Qué video manda la Mac">
+                            <option value="auto" id="calidad-auto">Automático, según la red</option>
+                            <option value="original">Original: el render tal cual</option>
+                            <option value="liviana">Liviana: 540p, más ágil cuadro a cuadro</option>
+                        </select>
+                    </label>
                     <div class="versiones" id="versiones" role="tablist" aria-label="Versiones"></div>
                     <button class="icono icono-chico plegar" id="plegar-panel"
                             title="Ocultar los comentarios (⌘E)">⟩</button>

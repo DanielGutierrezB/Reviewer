@@ -212,7 +212,8 @@ body.es-cine .visor-cabecera {
 /* Quién se ve y cuándo. Los motivos están explicados en `cine.js`; acá solo
    se obedece. Cada uno es un atributo del `<body>` que escribe su dueño:
 
-   - `data-despierto`: se movió el mouse hace menos de 2,5 s (`cine.js`);
+   - `data-despierto`: se movió el mouse hace menos de 1,5 s, o se tocó hace
+     menos de 2 (`cine.js`);
    - `data-pausado`: el video está quieto (`reproductor.js`);
    - `data-trazos`: hay trazos en la pizarra (`dibujo.js`);
    - `data-redactando`: la caja del comentario está abierta (`redactor.js`).

@@ -77,9 +77,10 @@ const ANCHO_MAXIMO = 1920;
  * 10 Mbps, y con la subida de una conexión de casa eso no se reproduce, se
  * corta cada pocos segundos. Y cuando el render ya es H.264 no hay proxy y se
  * serviría el original, que puede pesar 870 MB. Así que la liviana se arma
- * SIEMPRE que se pida, haga falta proxy o no: el criterio acá es el peso, no el
- * códec. Convive con el proxy en vez de reemplazarlo; la ventana local sigue
- * mirando lo de siempre.
+ * cuando la red no alcanza para otra cosa, haga falta proxy o no: el criterio
+ * acá es el peso, no el códec, y quien lo decide es `queMandar`. Convive con
+ * el proxy en vez de reemplazarlo; la ventana local sigue mirando lo de
+ * siempre.
  *
  * Entra en 960x540 y el tope es del total que cruza la red, no solo del video:
  * 2300 de video más 128 de audio son unos 2,4 Mbps, con margen para el
@@ -105,6 +106,33 @@ const LIVIANO_AUDIO = '128k';
  * «optimizarlo» hacia arriba, probá el paso de cuadro en un iPad por Tailscale.
  */
 const LIVIANO_GOP_SEGUNDOS = 0.5;
+
+/**
+ * Cuántas veces el peso del archivo tiene que dar la red para mandarlo sin
+ * convertir.
+ *
+ * La regla es relativa al archivo y no un número fijo porque los renders no
+ * pesan lo mismo: medidos, la clase 01 son 12,4 Mbps y la 03 son 7,6. Una red
+ * de 15 alcanza para la segunda y no para la primera. Y el margen existe
+ * porque la medición es de un momento y el video dura once minutos: el wifi
+ * de una casa baja a la mitad cuando alguien más empieza a mirar algo, y un
+ * video que se traba es peor que uno en 540p.
+ */
+const MARGEN_RED = 1.5;
+
+/**
+ * Lo que se supone que pesa el proxy mientras todavía no existe.
+ *
+ * Su peso de verdad depende de la imagen y no se sabe hasta armarlo; armarlo
+ * para medirlo sería gastar justo lo que se quería ahorrar. Un 1080p a CRF 20
+ * pasa los 10 Mbps, así que se supone de más: con la duda, gana la liviana.
+ * En cuanto existe —la Mac lo arma la primera vez que abre ese render— se
+ * usa lo que pesa de verdad.
+ */
+const PROXY_SUPUESTO_KBPS = 12000;
+
+/** Lo que el editor puede elegir en el iPad. `auto` decide la red. */
+const ELECCIONES = ['auto', 'original', 'liviana'];
 
 function carpetaCache() {
     return path.join(os.homedir(), 'Library', 'Caches', 'Reviewer', 'proxies');
@@ -136,6 +164,90 @@ function haceFalta(media) {
         return { hace: true, motivo: `El reproductor no abre el audio en ${(media.audioCodec || '?').toUpperCase()}` };
     }
     return { hace: false, motivo: null };
+}
+
+/**
+ * ¿Lo abre Safari tal cual, en cualquier iPad o iPhone?
+ *
+ * Más estricto que `haceFalta`, que contesta por el Chromium de Electron.
+ * Safari no es Chromium: HEVC solo si viene etiquetado `hvc1` y no `hev1`,
+ * VP9 y AV1 según el modelo y la versión de iOS, Vorbis nunca. Desde la Mac no
+ * se sabe qué aparato pregunta, así que por la red el original va solo si es
+ * lo que cualquier Safari abre: H.264 de 8 bits con AAC o MP3. El resto pasa
+ * por el proxy, que es exactamente eso.
+ */
+function abreSafari(media) {
+    if (!media || !media.ok || haceFalta(media).hace) return false;
+    if (media.codec !== 'h264') return false;
+    return !media.conAudio || ['aac', 'mp3'].includes(media.audioCodec);
+}
+
+/** Kilobits por segundo de un archivo de la caché, por su tamaño. */
+function kbpsDeArchivo(ruta, duracion) {
+    if (!ruta || !(duracion > 0)) return null;
+    try {
+        return Math.round((fs.statSync(ruta).size * 8) / duracion / 1000);
+    } catch (e) {
+        return null;
+    }
+}
+
+const enMbps = kbps => `${(kbps / 1000).toFixed(1).replace('.', ',')} Mbps`;
+
+/**
+ * Qué se le manda a un iPad o a un celular: el original, el proxy normal o la
+ * versión liviana.
+ *
+ * Armar la liviana cuesta ffmpeg —unos 40 s la primera vez para una clase de
+ * once minutos— y le baja la imagen a 540p. Si la red alcanza para el render
+ * tal cual, las dos cosas sobran. Las reglas, en orden:
+ *
+ * 1. **El códec manda.** Lo que Safari no abre (`abreSafari`) no se manda
+ *    crudo nunca, ni aunque el editor lo pida: con buena red va el proxy
+ *    normal, y si no, la liviana.
+ * 2. **Lo que elige el editor gana sobre la medición**, porque la medición
+ *    puede errar y el que ve el video trabarse es él.
+ * 3. **En automático, el original solo si la red da `MARGEN_RED` veces lo que
+ *    pesa ESE render.** Lo mismo con el proxy y su peso.
+ * 4. **Ante la duda, la liviana.** Sin medición, o con un peso que no se sabe,
+ *    no se apuesta: una medición optimista termina en un video que se traba.
+ *
+ * **El costo del original, que hay que saber antes de elegirlo:** los renders
+ * traen un cuadro clave cada 2 s y la liviana uno cada medio segundo (ver
+ * `LIVIANO_GOP_SEGUNDOS`). Para mostrar un cuadro el video decodifica desde el
+ * clave anterior, así que cada paso del cuadro a cuadro son hasta 60 cuadros
+ * hacia atrás en vez de 15, y por la red, más bytes por paso. **El paso sigue
+ * siendo exacto; solo es más lento.** Con una red que alcanza casi no se
+ * nota, pero el cuadro a cuadro con el dedo es justo lo que el editor más usa
+ * en el iPad, y si se siente pesado, la liviana es la que va.
+ *
+ * @param {object} p
+ * @param {number|null} p.caudalKbps lo que midió el iPad al conectarse
+ * @param {string} [p.eleccion] `auto`, `original` o `liviana`
+ * @param {boolean} p.nativo si Safari abre el original (`abreSafari`)
+ * @param {number|null} p.kbpsOriginal el peso del render (`media.kbps`)
+ * @param {number|null} [p.kbpsProxy] el del proxy, si ya existe
+ * @returns {{manda: 'original'|'proxy'|'liviana', eleccion: string, motivo: string}}
+ */
+function queMandar({ caudalKbps, eleccion, nativo, kbpsOriginal, kbpsProxy }) {
+    const elegida = ELECCIONES.includes(eleccion) ? eleccion : 'auto';
+    const sinConvertir = nativo ? 'original' : 'proxy';
+    const decir = (manda, motivo) => ({ manda, eleccion: elegida, motivo });
+
+    if (elegida === 'liviana') return decir('liviana', 'la eligió el editor');
+    if (elegida === 'original') {
+        return nativo
+            ? decir('original', 'la eligió el editor')
+            : decir('proxy', 'el editor pidió el original, pero Safari no abre ese códec');
+    }
+
+    const caudal = Number(caudalKbps);
+    if (!(caudal > 0)) return decir('liviana', 'no hay medición de la red');
+    const peso = nativo ? Number(kbpsOriginal) : Number(kbpsProxy) || PROXY_SUPUESTO_KBPS;
+    if (!(peso > 0)) return decir('liviana', 'no se sabe cuánto pesa el render');
+    const hace = peso * MARGEN_RED;
+    if (caudal >= hace) return decir(sinConvertir, `la red da ${enMbps(caudal)} y hacen falta ${enMbps(hace)}`);
+    return decir('liviana', `la red da ${enMbps(caudal)} y harían falta ${enMbps(hace)}`);
 }
 
 /**
@@ -435,8 +547,14 @@ module.exports = {
     ANCHO_MAXIMO,
     LIVIANO_GOP_SEGUNDOS,
     LIVIANO_TOPE_KBPS,
+    MARGEN_RED,
+    PROXY_SUPUESTO_KBPS,
+    ELECCIONES,
     carpetaCache,
     haceFalta,
+    abreSafari,
+    kbpsDeArchivo,
+    queMandar,
     rutaDeProxy,
     rutaDeAntes,
     rutaDeLiviano,

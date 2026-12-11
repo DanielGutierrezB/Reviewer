@@ -15,6 +15,7 @@ import { $, anotar, avisar, escapar } from './chrome.js';
 import { estado, claseActual, rutaActual } from './estado.js';
 import * as fmt from './formato.js';
 import { nombreCorto } from './formato.js';
+import * as calidad from './calidad.js';
 import * as reproductor from './reproductor.js';
 import * as dibujo from './dibujo.js';
 import * as panel from './comentarios.js';
@@ -211,7 +212,7 @@ async function cambioElAudio({ ruta, procesado, ficha }) {
 
     let url = null;
     if (!(version.proxy && version.proxy.hace)) {
-        const r = await window.rv.prepararVideo(ruta);
+        const r = await calidad.prepararVideo(ruta);
         if (estado.version !== version) return;
         const fresca = r.ok ? `${r.url}?v=${Date.now()}` : null;
         if (fresca && await reproductor.cambiarFuente(fresca)) url = fresca;
@@ -225,6 +226,35 @@ async function cambioElAudio({ ruta, procesado, ficha }) {
         url = abierto.url;
     }
     montar(version, url, { conservarOnda: true });
+}
+
+/** Cuál es el último cambio de calidad pedido: uno viejo que tarda no pisa al nuevo. */
+let cambioDeCalidad = 0;
+
+/**
+ * El mismo render con otra calidad, desde un iPad: el editor la cambió en el
+ * selector, o la conexión volvió por otra red (ver `calidad.js`).
+ *
+ * Mientras la Mac arma la copia nueva, si hace falta, sigue sonando la de
+ * antes: cambiar de calidad no es motivo para quedarse mirando un cartel. Y el
+ * cambio es en el mismo cuadro y sonando si sonaba, como con Audio Pro.
+ */
+export async function cambiarCalidad() {
+    const version = estado.version;
+    if (!version || version.edicion) return;
+    const mio = ++cambioDeCalidad;
+    const r = await calidad.prepararVideo(version.ruta);
+    if (mio !== cambioDeCalidad || estado.version !== version) return;
+    if (!r.ok) {
+        avisar(`No se pudo cambiar la calidad: ${r.error}`, 'mal');
+        return;
+    }
+    // La misma url es la misma decisión: volver a cargarla sería un parpadeo,
+    // y con el original por la red, volver a bajar lo que ya estaba.
+    if (reproductor.tieneFuente(r.url)) return;
+    if (await reproductor.cambiarFuente(r.url) && estado.version === version) {
+        montar(version, r.url, { conservarOnda: true });
+    }
 }
 
 export function wire() {

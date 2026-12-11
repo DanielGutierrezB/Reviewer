@@ -861,25 +861,22 @@
     body.es-cine :is(.lapices, .colores) { flex-direction: row; }
 }
 
-/* El celular: la paleta junto a la barra, del lado del pulgar. Parado, al
-   medio; acostado, contra el borde izquierdo, donde está la otra mano. Fuera
-   del modo dibujo es solo su botón (ver el bloque del celular, arriba), y
-   aparece también con la barra despierta y el video andando: en el teléfono
-   no hay otra manera de dibujar, y entrar no puede pedir pausar primero. */
+/* El celular: la paleta junto a la barra, contra el borde izquierdo, parado y
+   acostado. Parado iba al medio, y al medio de la pantalla está el medio del
+   cuadro, que es lo que se mira: el botón quedaba flotando justo encima.
+   Fuera del modo dibujo es solo su botón (ver el bloque del celular, arriba),
+   y aparece con los mismos motivos que en la Mac —en pausa, con trazos, con
+   la caja abierta—, no con la barra despierta y el video andando. Para
+   dibujar el editor pausa primero igual, y con el video corriendo el botón
+   era un cartel más encima de la imagen. */
 @media (max-width: 699px), (pointer: coarse) and (max-height: 499px) {
     body.es-cine .mandos > .grupo-dibujo {
         top: auto;
         bottom: calc(var(--cine-pie, 160px) + 8px);
     }
-    body.es-cine[data-despierto]:not([data-apartado]) .mandos > .grupo-dibujo {
-        visibility: visible;
-        opacity: 1;
-        transition: opacity .2s ease;
-    }
     body.es-cine:not([data-modo-dibujo]) .mandos > .grupo-dibujo { grid-template-columns: auto; grid-template-areas: "modo"; }
 }
 @media (max-width: 699px) {
-    body.es-cine .mandos > .grupo-dibujo { left: 50%; transform: translateX(-50%); }
     body.es-cine .mandos {
         grid-template-areas: "herramientas herramientas herramientas" "lado lado lado" ". transporte .";
     }
@@ -904,10 +901,121 @@
        `inset` del visor, y el número volvería al escenario un contexto de
        apilado que dejaría el cuadro debajo del telón de las luces bajas. */
     body.es-cine .escenario { height: auto; z-index: auto; }
+    /* La caja, adentro de la barra y arriba de la línea de tiempo, como en la
+       Mac, y no como la hoja suelta de la vista normal. Suelta y pegada al
+       piso tapaba la mitad de abajo de la barra —el play, el reloj y el botón
+       de salir—: con un comentario abierto no había cómo dejar la pantalla
+       completa. El tope de alto es suyo: el de la hoja resta el alto del
+       video de la vista normal, que acá no existe y acostado da negativo. */
     body.es-cine .redactor-compacto {
-        padding: 10px max(12px, env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+        position: static;
+        max-height: 40dvh;
+        padding: 4px 0 8px;
+        background: none;
+        border: 0;
+        border-radius: 0;
+        box-shadow: none;
+        animation: none;
     }
 }
+/* ── Escribiendo, con el teclado arriba ─────────────────────────────
+
+   Lo que se ve se reduce a dos cosas, una encima de la otra: el cuadro que se
+   está comentando y la caja, apoyada en el teclado. La línea de tiempo, el
+   transporte, las herramientas, la onda y la paleta se van hasta que el
+   teclado baje: entre un teclado de 380 px y la caja no les queda lugar, y
+   lo que estaba pasando era que le ganaban el lugar al campo.
+
+   El cuadro se achica a lo que deja la caja, en vez de que la caja reste el
+   alto del cuadro. Así era antes, y con un video vertical la cuenta daba
+   negativa: el alto del vertical es `58dvh`, que no se entera del teclado, y
+   con 390 px visibles la hoja quedaba en sus 21 px de relleno con el campo
+   adentro, recortado, detrás del teclado. Con la caja en el flujo no hay
+   cuenta: el cuadro toma lo que sobra.
+
+   Solo mientras se redacta. Con el teclado arriba para otra cosa —el nombre
+   de una carpeta, Ajustes— la pantalla de abajo sigue siendo la de siempre.
+
+   A pantalla completa vale también en el iPad, que no tiene las reglas del
+   celular: ahí la caja va adentro de la barra, abajo de todo, y la barra
+   queda detrás del teclado igual. */
+@media (pointer: coarse) {
+    :root[data-teclado] body.es-cine[data-redactando] .app {
+        position: fixed;
+        left: 0;
+        right: 0;
+        top: var(--visible-arriba, 0px);
+        height: var(--visible, 100dvh);
+    }
+    :root[data-teclado] body.es-cine[data-redactando] .visor {
+        flex-direction: column;
+        align-items: center;
+        gap: 0;
+        padding: 0 0 8px;
+    }
+    /* Sin `padding`: el que pone `cine.acomodar` reserva el borde para la
+       barra entera, y de la barra queda la caja. */
+    :root[data-teclado] body.es-cine[data-redactando] .escenario {
+        position: relative;
+        inset: auto;
+        align-self: stretch;
+        flex: 1 1 0;
+        min-height: 0;
+        padding: 0;
+    }
+    :root[data-teclado] body.es-cine[data-redactando] :is(.visor-cabecera, .onda, .linea, .mandos) { display: none; }
+    :root[data-teclado] body.es-cine[data-redactando] .controles {
+        flex: none;
+        width: min(1100px, calc(100% - 16px));
+        padding: 4px 12px 0;
+    }
+    /* Lo que crezca el texto se lo come la caja por adentro, y el cuadro se
+       queda con el resto. */
+    :root[data-teclado] body.es-cine[data-redactando] .redactor-compacto { max-height: calc(var(--visible, 100dvh) * .6); }
+}
+
+/* El celular acostado: con 150 px a la vista no entran uno encima del otro, y
+   van uno al lado del otro, como en la vista normal acostada. */
+@media (pointer: coarse) and (max-height: 499px) and (orientation: landscape) {
+    :root[data-teclado] body.es-cine[data-redactando] .visor {
+        flex-direction: row;
+        align-items: flex-end;
+        padding: 0 max(8px, env(safe-area-inset-right)) 0 env(safe-area-inset-left);
+    }
+    :root[data-teclado] body.es-cine[data-redactando] .controles { width: min(400px, 48%); }
+    :root[data-teclado] body.es-cine[data-redactando] .redactor-compacto { max-height: calc(var(--visible, 100dvh) - 12px); }
+}
+
+/* El celular parado, fuera de la pantalla completa: la misma pantalla. La
+   caja deja de ser una hoja fija y baja al flujo del visor, debajo del
+   cuadro, y las hojas de las clases y los comentarios se apartan: fijas
+   arriba de todo taparían la caja que ahora está en el flujo. Acostado la
+   hoja ya va al costado del cuadro y entra (ver más arriba). */
+@media (max-width: 699px) {
+    :root[data-teclado] body:not(.es-cine)[data-redactando] .visor {
+        overflow: hidden;
+        padding-bottom: 0;
+    }
+    :root[data-teclado] body:not(.es-cine)[data-redactando] .escenario {
+        flex: 1 1 0;
+        height: auto;
+        min-height: 0;
+    }
+    :root[data-teclado] body:not(.es-cine)[data-redactando] :is(.onda, .herramientas, .linea, .mandos, .clases, .panel, .hojas) { display: none; }
+    :root[data-teclado] body:not(.es-cine)[data-redactando] .controles {
+        padding: 0;
+        border-top: 0;
+        background: none;
+    }
+    :root[data-teclado] body:not(.es-cine)[data-redactando] .redactor-compacto {
+        position: relative;
+        left: auto;
+        right: auto;
+        bottom: auto;
+        max-height: calc(var(--visible, 100dvh) * .6);
+    }
+}
+
 @keyframes hoja-sube {
     from { transform: translateY(100%); }
 }

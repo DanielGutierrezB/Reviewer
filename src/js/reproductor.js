@@ -19,6 +19,8 @@
 
 import { $, aRitmo, enCampoDeTexto } from './chrome.js';
 import { estado, fps, comentarios } from './estado.js';
+import * as calidad from './calidad.js';
+import * as dedo from './cabezal-dedo.js';
 import * as fmt from './formato.js';
 import * as iconos from './iconos.js';
 import * as preview from './preview/motor.js';
@@ -304,7 +306,7 @@ async function abrirRender(version, mia) {
         cartel(`${version.proxy.motivo}. Preparando una copia que sí se pueda…`, { conBarra: true });
     }
 
-    const r = await window.rv.prepararVideo(version.ruta);
+    const r = await calidad.prepararVideo(version.ruta);
     if (mia !== apertura) return { ok: false, tarde: true };
     if (!r.ok) {
         cartel(r.error);
@@ -343,6 +345,17 @@ function ponerProporcion(proporcion) {
     const p = Number.isFinite(proporcion) && proporcion > 0 ? proporcion : 16 / 9;
     document.body.style.setProperty('--proporcion', String(p));
     document.body.dataset.forma = p < 0.95 ? 'vertical' : 'horizontal';
+}
+
+/** Si el `<video>` ya tiene puesta esa url, sin contar el `#t=` que le agrega `cambiarFuente`. */
+export function tieneFuente(url) {
+    const v = video();
+    if (!v.src) return false;
+    try {
+        return new URL(String(url).split('#')[0], v.baseURI).href === v.src.split('#')[0];
+    } catch (e) {
+        return false;
+    }
 }
 
 /**
@@ -782,56 +795,41 @@ function agarrarBorde(evento, marca, comentario) {
 
 // ─── Cuadro a cuadro con el dedo ──────────────────────────────
 
-/**
- * Cuánto hay que subir el dedo desde la línea para entrar en modo fino, y
- * cuántos píxeles de costado son un cuadro ahí adentro.
- *
- * Es el gesto del reproductor de iOS: arrastrar el cabezal y subir el dedo
- * para ir más fino. Arrastrando normal, un iPad parado reparte una clase de
- * diez minutos en 700 px y cada píxel son veinte cuadros: con el dedo, que
- * tiembla más que eso, no hay manera de caer en el corte. Subiendo, el dedo
- * deja de ser una posición en la línea y pasa a ser un dial: 12 px de costado
- * son un cuadro, que a 30 fps es un segundo cada 360 px —lo bastante lento
- * para elegir el cuadro y lo bastante rápido para recorrer un corte entero
- * sin levantar el dedo—.
- *
- * 40 px arriba es más de lo que el dedo se corre sin querer mientras arrastra
- * de costado, y menos de lo que hay entre la línea y el video en cualquier
- * pantalla, así que el gesto nunca se va a tocar la imagen.
- *
- * Una vez adentro no se sale hasta levantar el dedo: volver a bajarlo no
- * vuelve a la posición absoluta, que haría saltar el cabezal desde el cuadro
- * que se acaba de elegir con cuidado hasta donde esté el dedo.
- */
-const FINO = { subir: 40, porCuadro: 12 };
-
 /** Cuánto más arriba de la pista está el dedo, en píxeles. */
 function cuantoSubio(evento) {
     return $('#linea-pista').getBoundingClientRect().top - evento.clientY;
 }
 
 /**
- * El arrastre en modo fino, si corresponde. Devuelve si lo atendió.
+ * Un movimiento del dedo sobre el cabezal, normal o fino según la altura (ver
+ * `cabezal-dedo.js`, que es donde está la cuenta).
  *
  * **El preview es el video.** El cuadro que se va a elegir no se muestra en
  * una miniatura: el `<video>` salta a cada cuadro mientras el dedo se mueve,
- * a tamaño completo y exacto, que es mejor que cualquier miniatura. Por la red
- * eso es posible porque lo que se sirve es la versión liviana, con un cuadro
- * clave cada medio segundo (ver `engine/proxy.js`): un salto decodifica a lo
- * sumo medio segundo, y no la clase desde el último corte. Lo único que se
- * agrega es el timecode, en la etiqueta que ya usaba el borde de las marcas.
+ * a tamaño completo y exacto, que es mejor que cualquier miniatura. Con la
+ * versión liviana cada salto decodifica a lo sumo medio segundo; con el
+ * original, que la Mac manda cuando la red alcanza, hasta dos, y el paso es
+ * igual de exacto pero más lento (ver `queMandar` en `engine/proxy.js`). Lo
+ * único que se agrega es el timecode, en la etiqueta que ya usaba el borde de
+ * las marcas.
  */
-function arrastrarFino(e) {
+function arrastrarConDedo(e) {
     const a = arrastrando;
-    if (!a.fino) {
-        if (cuantoSubio(e) < FINO.subir) return false;
-        a.fino = { x: e.clientX, cuadro: fmt.cuadroDe(tiempo(), fps()) };
-        $('#linea').classList.add('es-fino');
-    }
-    const cuadro = Math.max(0, a.fino.cuadro + Math.round((e.clientX - a.fino.x) / FINO.porCuadro));
-    if (cuadro !== fmt.cuadroDe(tiempo(), fps())) irA(fmt.segundosDe(cuadro, fps()), true);
+    const caja = $('#linea-pista').getBoundingClientRect();
+    const r = dedo.mover(a.gesto, {
+        x: e.clientX,
+        subio: cuantoSubio(e),
+        t: tiempo(),
+        dura: duracion(),
+        fps: fps(),
+        pista: { izquierda: caja.left, ancho: caja.width }
+    });
+    a.gesto = r.estado;
+    $('#linea').classList.toggle('es-fino', r.fino);
+    // En modo fino, solo si cambió de cuadro: volver a pedir el mismo hace
+    // que el video decodifique otra vez desde el clave para nada.
+    if (!r.fino || fmt.cuadroDe(r.t, fps()) !== fmt.cuadroDe(tiempo(), fps())) irA(r.t, true);
     etiquetarDedo(e);
-    return true;
 }
 
 /**
@@ -839,16 +837,16 @@ function arrastrarFino(e) {
  * y, en modo fino, que se está en modo fino.
  *
  * Va encima del dedo y no pegada a la línea: el dedo que subió para ir fino
- * está justo donde la etiqueta de las marcas se dibuja, y la taparía. Fuera
- * del modo fino dice cómo entrar, porque un gesto que no se anuncia no existe.
+ * está justo donde la etiqueta de las marcas se dibuja, y la taparía. Cada
+ * modo dice cómo pasar al otro, porque un gesto que no se anuncia no existe.
  */
 function etiquetarDedo(e) {
     const etiqueta = $('#linea-preview');
     const dura = duracion();
     if (!dura) return;
-    const fino = Boolean(arrastrando && arrastrando.fino);
+    const fino = Boolean(arrastrando && arrastrando.gesto && arrastrando.gesto.fino);
     etiqueta.textContent = fino
-        ? `Cuadro a cuadro · ${fmt.timecode(tiempo(), fps())}`
+        ? `Cuadro a cuadro · ${fmt.timecode(tiempo(), fps())} · bajá el dedo para volver`
         : `${fmt.timecode(tiempo(), fps())} · subí el dedo para ir cuadro a cuadro`;
     etiqueta.style.left = `${Math.min(100, (tiempo() / dura) * 100)}%`;
     etiqueta.style.bottom = `${Math.max(9, cuantoSubio(e) + 44)}px`;
@@ -953,7 +951,7 @@ export function wire() {
         if (e.target.closest('#linea-nombres')) return;
         const t = tiempoDeClic(e);
         if (t == null) return;
-        arrastrando = e.pointerType === 'mouse' ? {} : { conDedo: true, fino: null };
+        arrastrando = e.pointerType === 'mouse' ? {} : { conDedo: true, gesto: dedo.empezar(e.clientX, t) };
         linea.setPointerCapture(e.pointerId);
         pausar();
         irA(t, true);
@@ -961,10 +959,12 @@ export function wire() {
     });
     linea.addEventListener('pointermove', e => {
         if (!arrastrando) return;
-        if (arrastrando.conDedo && arrastrarFino(e)) return;
+        if (arrastrando.conDedo) {
+            arrastrarConDedo(e);
+            return;
+        }
         const t = tiempoDeClic(e);
         if (t != null) irA(t, true);
-        if (arrastrando.conDedo) etiquetarDedo(e);
     });
     const soltar = e => {
         if (!arrastrando) return;

@@ -44,6 +44,42 @@
    lo pidió. Por la red es el único camino que hay (ver `js/cine.js`). */
 :root:not([data-remoto]) #btn-cine { display: none; }
 
+/* Qué video manda la Mac (ver `js/calidad.js`). En la Mac no hay pregunta:
+   abre el archivo del disco. Mide lo mismo que los botones de versión de al
+   lado, que en el iPad son de 44 para el dedo. El `<select>` va encima del
+   rótulo, invisible: tocarlo abre la rueda de iOS. Con 16 px de letra, porque
+   con menos Safari acerca la página al tocarlo. */
+:root:not([data-remoto]) #calidad { display: none; }
+:root[data-remoto] .calidad {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex: none;
+    min-height: 44px;
+    padding: 0 10px;
+    font-size: 12px;
+    white-space: nowrap;
+    color: var(--text-dim);
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+}
+:root[data-remoto] .calidad::after { content: '▾'; font-size: 10px; color: var(--text-mute); }
+:root[data-remoto] .calidad select {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    font-size: 16px;
+    border: 0;
+    -webkit-appearance: none;
+    appearance: none;
+    cursor: pointer;
+}
+:root[data-remoto] .calidad:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+
 /* Sin los botones de la ventana de macOS a la izquierda, el lugar que la barra
    les reservaba es un hueco. Con la especificidad de `.topbar` y nada más: en
    el celular `tactil.css`, que va después, lo cambia por el borde de la

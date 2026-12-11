@@ -214,6 +214,10 @@ class Conexion {
         if (this.cayoAlgunaVez) {
             decir('Conectado con la Mac otra vez.', 'bien');
             setTimeout(() => { if (this.abierta) callar(); }, 2500);
+            // Volver puede ser volver por otra red: `calidad.js` la mide de
+            // nuevo. Un evento y no una llamada porque este módulo corre
+            // antes que todos y no importa a ninguno de la ventana.
+            window.dispatchEvent(new Event('rv-reconecta'));
         } else {
             callar();
         }

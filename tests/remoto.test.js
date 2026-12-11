@@ -97,7 +97,7 @@ module.exports = async function (t) {
 
     t.test('las tres formas de los argumentos', () => {
         t.eq(canales.carga(canales.porNombre('appInfo'), ['x']), undefined, 'sin argumentos no lleva nada');
-        t.eq(canales.carga(canales.porNombre('prepararVideo'), ['/a.mp4', 'sobra']), '/a.mp4', 'directo va tal cual');
+        t.eq(canales.carga(canales.porNombre('formaDeOnda'), ['/a.mp4', 'sobra']), '/a.mp4', 'directo va tal cual');
         t.deep(canales.carga(canales.porNombre('comentarioAgregar'), ['/a.mp4', { texto: 'hola' }]), { ruta: '/a.mp4', comentario: { texto: 'hola' } }, 'empaquetado');
     });
 
@@ -415,6 +415,16 @@ module.exports = async function (t) {
         t.eq((await pedir('/js/../../preload.js')).status, 404);
     });
 
+    t.test('la muestra para medir la red: los bytes pedidos, sin caché y con tope', async () => {
+        const r = await pedir('/red/muestra?bytes=300000');
+        t.eq(r.status, 200);
+        t.eq(r.headers['content-length'], '300000');
+        t.eq(r.headers['cache-control'], 'no-store', 'una muestra de la caché de Safari mediría el iPad');
+        t.eq((await pedir('/red/muestra?bytes=999999999')).headers['content-length'], String(8 * 1024 * 1024), 'nadie pide un giga');
+        t.eq((await pedir('/red/muestra?bytes=-3')).headers['content-length'], String(8 * 1024 * 1024));
+        t.eq((await pedir('/red/muestra', { Host: `malo.example.com:${puerto}` })).status, 421, 'con el mismo Host que todo lo demás');
+    });
+
     t.test('una página de otro origen no abre el WebSocket', async () => {
         const c = await conectar('http://malo.example.com');
         t.eq(c.rechazado, 403);
@@ -470,6 +480,17 @@ module.exports = async function (t) {
         t.eq(r.valor.url, `/media/${encodeURIComponent(clase)}`, 'el iPad, por HTTP');
         t.eq(servidor.urlDeMedio(clase, { remoto: false }), `reviewer://media/${encodeURIComponent(clase)}`, 'la Mac, por el protocolo');
         t.eq(servidor.urlDeMedio(clase), `reviewer://media/${encodeURIComponent(clase)}`, 'y sin pedido de nadie, también');
+    });
+
+    t.test('el pedido de un video lleva la red que midió el iPad', async () => {
+        pedidosAlMain.length = 0;
+        respuesta = () => ({ ok: true });
+        const clase = enLaCarpeta('Clase 01.mp4');
+        await clienteA.pedir('prepararVideo', [clase, { kbps: 48000, eleccion: 'auto' }]);
+        t.deep(pedidosAlMain[0].carga, { ruta: clase, red: { kbps: 48000, eleccion: 'auto' } });
+        pedidosAlMain.length = 0;
+        await clienteA.pedir('prepararVideo', [enLaCarpeta('afuera/../../otra.mp4'), { kbps: 1 }]);
+        t.eq(pedidosAlMain.length, 0, 'y la ruta sigue pasando por el cerco');
     });
 
     const avancesDe = cliente => cliente.llegados.filter(m => m.nombre === 'alAvanzarProxy');

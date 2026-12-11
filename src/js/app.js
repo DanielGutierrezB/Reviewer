@@ -12,6 +12,7 @@
 import { $, anotar, avisar, enLaRed } from './chrome.js';
 import { estado, comentarioPorId } from './estado.js';
 import * as reproductor from './reproductor.js';
+import * as calidad from './calidad.js';
 import * as dibujo from './dibujo.js';
 import * as panel from './comentarios.js';
 import * as paneles from './paneles.js';
@@ -177,6 +178,8 @@ function wire() {
     audio.wire();
     antesDespues.wire();
     visor.wire();
+    calidad.al.cambiar = visor.cambiarCalidad;
+    calidad.wire();
     // El tramo arrastrado sobre la onda es lo mismo que Entrada y Salida: si
     // hay un comentario abierto pasa a ser el suyo, y si no queda marcado para
     // el próximo «Comentar».

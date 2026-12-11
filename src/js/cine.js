@@ -25,7 +25,7 @@
  * cada uno deja a la vista lo suyo:
  *
  * - **Mover el mouse** trae el transporte, la línea de tiempo y la cabecera con
- *   el título, por dos segundos y medio. Es el «¿dónde estoy?» de siempre.
+ *   el título, por un segundo y medio. Es el «¿dónde estoy?» de siempre.
  * - **Pausar** los deja puestos mientras siga en pausa. Pausar es querer mirar
  *   algo —un cuadro, un texto, un corte—, y que la barra se desvanezca encima
  *   de esa decisión es exactamente lo molesto. Al volver a reproducir se van
@@ -35,7 +35,7 @@
  *   video, así que esa regla dejaba la paleta y el cursor fijos en pantalla y
  *   la pantalla completa nunca quedaba limpia.
  * - **Redactar** deja la caja del comentario puesta hasta que se guarde o se
- *   cierre. Nadie escribe tres renglones en dos segundos y medio.
+ *   cierre. Nadie escribe tres renglones en un segundo y medio.
  *
  * La paleta de dibujo vive en la misma barra que el transporte, a un costado
  * del play, y no aparece con cualquier motivo: viene cuando el video está
@@ -135,15 +135,28 @@ import * as iconos from './iconos.js';
 import * as reproductor from './reproductor.js';
 import { toques } from './trazo.js';
 
-/** Cuánto queda a la vista después de mover el mouse, en milisegundos. */
-const DESPIERTO = 2500;
+/**
+ * Cuánto queda a la vista después de mover el mouse, en milisegundos.
+ *
+ * En la práctica es cuánto dura con el video andando: en pausa la barra se
+ * queda por `data-pausado`, sin reloj. Y reproduciendo, la barra encima del
+ * cuadro es lo que hay que sacar de encima. Eran 2,5 s y el editor los sentía
+ * largos. Se cuenta desde que el mouse se queda quieto —cada píxel del camino
+ * hacia un botón lo renueva—, así que el segundo y medio es lo que hay entre
+ * llegar al botón y apretarlo, y alcanza.
+ */
+const DESPIERTO = 1500;
 
 /**
  * Lo mismo después de tocar. Es más porque el dedo no sigue despertando: el
  * mouse que va hacia un botón lo renueva en cada píxel del camino, y el dedo
- * se levanta después del toque y vuelve a bajar recién sobre el botón.
+ * se levanta después del toque y vuelve a bajar recién sobre el botón: el
+ * medio segundo de más es ese viaje. Eran 4 s, y con el video andando la
+ * barra tapaba el pie del cuadro el doble de lo que tarda cualquier
+ * reproductor del teléfono en irse. Cada toque sobre la barra vuelve a
+ * empezar la cuenta, así que los botones seguidos no la pierden.
  */
-const DESPIERTO_DEDO = 4000;
+const DESPIERTO_DEDO = 2000;
 
 let reloj = null;
 

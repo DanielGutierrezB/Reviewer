@@ -598,12 +598,21 @@ cuadros que se le mandan a Claude salen siempre del original.
 
 Para mirar desde afuera —un iPad o un celular por Tailscale— hay además una
 **versión liviana**, que no es por el códec sino por el peso: 960x540, unos
-2,4 Mbps como mucho, y se arma siempre que se pida, aunque el render se
-reproduzca directo. Tiene un cuadro clave cada medio segundo, que es mucho
+2,4 Mbps como mucho. Tiene un cuadro clave cada medio segundo, que es mucho
 más de lo que usaría un servicio de streaming y es a propósito: acá se avanza
 cuadro a cuadro y se dibuja sobre un cuadro exacto, y con claves espaciados
 cada paso de cuadro obliga a bajar y decodificar segundos de video. Vive en la
 misma caché que el proxy, con la misma clave.
+
+La liviana se arma solo si hace falta. Al conectarse, el iPad baja una muestra
+de 4 MB y mide cuánto da la red; si da una vez y media lo que pesa ese render
+—12,4 Mbps no es lo mismo que 7,6—, la Mac le manda el original y se ahorra el
+ffmpeg. Lo que Safari no abre tal cual va por el proxy normal con buena red, y
+por la liviana si no. Sin medición, la liviana. Se vuelve a medir cada vez que
+la conexión vuelve, y al lado de las versiones hay un selector —automático,
+original, liviana— para cuando la medición erra. El original trae un cuadro
+clave cada 2 s: el cuadro a cuadro sigue siendo exacto, pero cada paso es más
+lento que con la liviana.
 
 **Procesar el audio con Audio Pro, al final.** Con el curso aprobado, el botón
 de la onda en la cabecera de la lista abre el modo selección: cada clase con su
@@ -742,7 +751,7 @@ distintas de lo mismo, y las dos con la tecla que el editor elija en Ajustes
 Pantalla completa es la del sistema: la ventana toma el monitor y lo que queda
 es el cuadro. Los controles aparecen por lo que se está haciendo, que es la
 parte que importa y la que no es un temporizador: mover el mouse trae el
-transporte y el título por dos segundos y medio, **pausar los deja puestos**
+transporte y el título por un segundo y medio, **pausar los deja puestos**
 mientras siga en pausa, tener trazos en la pizarra deja la paleta, y redactar
 deja la caja del comentario hasta guardarla. Sin nada de eso no queda nada en
 pantalla, ni el cursor. Entrar y salir no cambia ninguna preferencia —las
