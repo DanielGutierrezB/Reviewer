@@ -16,8 +16,7 @@
  * cuadro como una cruz.
  *
  * Dibujado con formas propias: un corazón, un globo, un avión de papel. Logos
- * e imágenes de las redes no: se reconoce la composición, no la marca. La
- * excepción es la plantilla de Platzi, que es del equipo y va como imagen.
+ * e imágenes de las redes no: se reconoce la composición, no la marca.
  *
  * **Cada red es un dato** (`PLATAFORMAS`): sus zonas en porcentajes del cuadro
  * y dónde cae cada pieza de su interfaz, con sus textos. Sumar una es agregar
@@ -63,13 +62,11 @@ const ALTO = 1920;
  *   (los `y` son el centro del renglón o del ícono), y qué dice. Los textos son
  *   de ejemplo pero del largo de los de verdad: un contador de «12,4 mil» o una
  *   descripción cortada en «… más» tapan lo que tapan por cuánto miden.
- * - `imagen`, en vez de las tres de arriba: una plantilla que ya existe como
- *   PNG transparente del cuadro entero, servida desde `src/`.
  */
 export const PLATAFORMAS = {
     instagram: {
-        nombre: 'Instagram Reels',
-        rotulo: 'Reels',
+        nombre: 'Instagram',
+        rotulo: 'Instagram',
         // Meta, «About text overlays and the safe zone for ads in Stories and
         // Reels» (facebook.com/business/help/980593475366490), el diagrama de
         // 2026: 14 % arriba, 35 % abajo, 6 % a cada costado, y la columna de
@@ -185,26 +182,6 @@ export const PLATAFORMAS = {
                 { tipo: 'audio', y: 91.6, texto: 'Sonido original · tu_canal' }
             ]
         }
-    },
-    platzi: {
-        nombre: 'Plantilla de Platzi',
-        rotulo: 'Platzi',
-        // La plantilla de márgenes 9:16 del equipo, el PNG transparente de
-        // 1080×1920 con el que ya se editan los shorts. Junta lo peor de cada
-        // red en un solo cuadro: arriba la barra de las historias de Instagram
-        // con las pestañas de TikTok, a la derecha la columna de TikTok, y
-        // abajo la descripción y el «Ver más». Va tal cual, como imagen, porque
-        // es la referencia con la que se compara lo editado: redibujarla sería
-        // tener dos versiones de la misma regla.
-        //
-        // Las zonas salen de sus propios píxeles opacos, no de una guía: la
-        // interfaz de arriba termina en el 10,4 % del alto, la de abajo
-        // empieza en el 76,1 %, la columna ocupa desde x 86,7 % y desde y
-        // 43,1 %, y los textos se alinean a 7,1 % del borde, que se toma como
-        // margen de los dos costados.
-        libre: { arriba: 10.4, abajo: 23.9, izquierda: 7.1, derecha: 7.1 },
-        columna: { ancho: 13.3, alto: 56.9 },
-        imagen: 'img/margenes-platzi.png'
     }
 };
 
@@ -385,19 +362,8 @@ const DEGRADES = '<defs>'
  *
  * No pasa por `iconos.svg`, que es la caja de 24 de los botones: esto es un
  * dibujo del tamaño del cuadro, con los íconos adentro a escala de un teléfono.
- *
- * Una red con `imagen` es una plantilla que ya existe como PNG del cuadro
- * entero: va ella sola, sin degradados que no tiene, con la línea de su zona y
- * el centro encima como en las demás.
  */
 export function dibujarRed(plataforma) {
-    if (plataforma.imagen) {
-        return `<svg class="margenes-svg" viewBox="0 0 ${ANCHO} ${ALTO}" preserveAspectRatio="none" aria-hidden="true">`
-            + `<image href="${plataforma.imagen}" x="0" y="0" width="${ANCHO}" height="${ALTO}" preserveAspectRatio="none"/>`
-            + `<path class="margenes-borde" d="${zonaLibre(plataforma)}"/>`
-            + CENTRO
-            + '</svg>';
-    }
     const arriba = uy(15);
     const abajo = uy(58);
     return `<svg class="margenes-svg" viewBox="0 0 ${ANCHO} ${ALTO}" preserveAspectRatio="none" aria-hidden="true">`

@@ -44,7 +44,7 @@ const FONDOS = ['negro', 'rojo', 'gris'];
  * importar del motor. `tests/margenes.test.js` falla si las dos listas dejan
  * de coincidir.
  */
-const PLATAFORMAS = ['instagram', 'tiktok', 'youtube', 'platzi'];
+const PLATAFORMAS = ['instagram', 'tiktok', 'youtube'];
 
 /**
  * Cuántas carpetas de renders se recuerdan.

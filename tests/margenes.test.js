@@ -20,7 +20,6 @@ module.exports = async function (t) {
     const margenes = await import('../src/js/margenes.js');
     const atajos = await import('../src/js/atajos.js');
     const redes = Object.entries(margenes.PLATAFORMAS);
-    const dibujadas = redes.filter(([, p]) => !p.imagen);
 
     t.test('el motor y la ventana conocen las mismas redes, en el mismo orden', () => {
         // Si la ventana suma una y el motor no, la elegida se pierde en el
@@ -90,7 +89,7 @@ module.exports = async function (t) {
     });
 
     t.test('cada pieza de cada red tiene su dibujo', () => {
-        for (const [clave, p] of dibujadas) {
+        for (const [clave, p] of redes) {
             const usados = [...p.barra.iconos, ...p.acciones.iconos].map(i => i.icono);
             for (const nombre of usados) t.ok(margenes.NOMBRES_DIBUJOS.includes(nombre), `${clave}: falta el dibujo «${nombre}»`);
         }
@@ -102,27 +101,14 @@ module.exports = async function (t) {
             t.ok(svg.startsWith('<svg'), clave);
             // `style-src 'self'`: un estilo escrito en el marcado no se aplica.
             t.noTiene(svg, 'style=', `${clave} no trae estilos en línea`);
-            if (p.imagen) continue;
             t.noTiene(svg, '<image', `${clave} no trae imágenes`);
             t.noTiene(svg, 'href', `${clave} no enlaza nada`);
         }
         t.noTiene(margenes.dibujarTele(), 'style=');
     });
 
-    t.test('una plantilla en imagen es un PNG de src/, del tamaño del cuadro', () => {
-        // Con `img-src 'self'` en las dos políticas, una imagen de afuera no
-        // cargaría, y el overlay saldría con la línea y la cruz solas.
-        for (const [clave, p] of redes.filter(([, r]) => r.imagen)) {
-            t.ok(/^img\/[\w-]+\.png$/.test(p.imagen), `${clave}: ${p.imagen} no es un PNG local`);
-            const png = fs.readFileSync(path.join(RAIZ, 'src', p.imagen));
-            t.eq(png.readUInt32BE(16), 1080, `${clave}: el ancho del PNG`);
-            t.eq(png.readUInt32BE(20), 1920, `${clave}: el alto del PNG`);
-            t.tiene(margenes.dibujarRed(p), `href="${p.imagen}"`);
-        }
-    });
-
     t.test('la red se dibuja como interfaz y no como un velo plano', () => {
-        for (const [clave, p] of dibujadas) {
+        for (const [clave, p] of redes) {
             const svg = margenes.dibujarRed(p);
             t.noTiene(svg, 'margenes-velo', `${clave}: sin velo`);
             t.tiene(svg, 'margenes-sombra-abajo', `${clave}: el degradado del pie, como en la app`);
