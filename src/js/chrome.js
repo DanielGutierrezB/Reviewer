@@ -61,6 +61,18 @@ export function enCampoDeTexto(evento) {
     );
 }
 
+/**
+ * Si esta ventana es la que se abrió por la red, en el iPad o el celular.
+ *
+ * Casi nada lo pregunta, y está bien que sea así: lo que no aplica afuera de la
+ * Mac lo esconde `css/remoto.css` y lo contesta `engine/canales.js`. Esto es
+ * para lo poco que cambia de forma y no solo de visibilidad. Lo marca
+ * `puente.js`, que es el que arma la ventana por la red.
+ */
+export function enLaRed() {
+    return typeof document !== 'undefined' && document.documentElement.hasAttribute('data-remoto');
+}
+
 /** El nombre de una carpeta o archivo, sin la ruta. */
 export function nombreDe(ruta) {
     return String(ruta || '').split('/').filter(Boolean).pop() || ruta;

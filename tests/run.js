@@ -51,6 +51,8 @@ const FILES = [
     'audio-cadena.test.js',
     'seleccion.test.js',
     'borrado.test.js',
+    'remoto.test.js',
+    'remoto-seguridad.test.js',
     'modulos.test.js',
     'version.test.js'
 ];

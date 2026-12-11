@@ -74,9 +74,21 @@ export function abrir(ruta) {
  * `antes` y `despues` son el `comentarios.json` entero de cada lado. Quien
  * llama ya los tiene: `antes` es lo que tenía en pantalla y `despues` es lo que
  * le devolvió el motor.
+ *
+ * Con `juntar`, si el último paso se llama igual y nada pasó desde él —su
+ * `despues` es este mismo `antes`, el mismo objeto—, se estira en vez de sumar
+ * otro. Es para lo que llega de afuera en ráfaga: un comentario guardado en el
+ * iPad son tres avisos —el texto, el cuadro, los adjuntos— y para el que mira
+ * la Mac es una sola cosa que pasó.
  */
-export function registrar(nombre, antes, despues) {
+export function registrar(nombre, antes, despues, { juntar = false } = {}) {
     if (!pila.ruta || !antes || !despues) return;
+    const ultimo = pila.atras[pila.atras.length - 1];
+    if (juntar && ultimo && ultimo.nombre === nombre && ultimo.despues === antes && !pila.adelante.length) {
+        ultimo.despues = despues;
+        al.cambio();
+        return;
+    }
     pila.atras.push({ nombre, antes, despues });
     // Rehacer deja de tener sentido en cuanto se hace algo nuevo: la rama que
     // quedaba adelante ya no sale del estado en el que estamos.

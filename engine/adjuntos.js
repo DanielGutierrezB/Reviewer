@@ -395,6 +395,7 @@ function comoSeLee(item) {
 
 module.exports = {
     TOPE_BYTES,
+    enMB,
     USOS,
     NOMBRES_RESERVADOS,
     nombreUnico,

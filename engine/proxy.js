@@ -26,6 +26,10 @@
  * Se escala a 1920 de ancho como mucho: el proxy es para mirar la edición, no
  * para evaluar la compresión, y un 4K de ProRes convertido a 4K H.264 tarda
  * cuatro veces más por una diferencia que en la ventana no se ve.
+ *
+ * Al lado del proxy vive la **versión liviana**, que existe por otra razón: el
+ * peso. Es la que se manda por Tailscale a un iPad o a un celular, y está
+ * explicada más abajo, junto a sus números.
  */
 
 const crypto = require('crypto');
@@ -65,6 +69,42 @@ const PIXELES_POR_DEFECTO = /^yuvj?420p$/;
 const AUDIO_NATIVO = new Set(['aac', 'mp3', 'opus', 'vorbis', 'flac']);
 
 const ANCHO_MAXIMO = 1920;
+
+/**
+ * La versión liviana: lo que se reproduce desde afuera, por el tailnet.
+ *
+ * El proxy de arriba resuelve el códec y no el peso: un 1080p a CRF 20 pasa los
+ * 10 Mbps, y con la subida de una conexión de casa eso no se reproduce, se
+ * corta cada pocos segundos. Y cuando el render ya es H.264 no hay proxy y se
+ * serviría el original, que puede pesar 870 MB. Así que la liviana se arma
+ * SIEMPRE que se pida, haga falta proxy o no: el criterio acá es el peso, no el
+ * códec. Convive con el proxy en vez de reemplazarlo; la ventana local sigue
+ * mirando lo de siempre.
+ *
+ * Entra en 960x540 y el tope es del total que cruza la red, no solo del video:
+ * 2300 de video más 128 de audio son unos 2,4 Mbps, con margen para el
+ * contenedor antes de los 2,5.
+ */
+const LIVIANO_LARGO = 960;
+const LIVIANO_CORTO = 540;
+const LIVIANO_CRF = 26;
+const LIVIANO_TOPE_KBPS = 2300;
+const LIVIANO_AUDIO = '128k';
+
+/**
+ * Un cuadro clave cada medio segundo. Es a propósito y va contra lo que haría
+ * un servicio de streaming, que usa GOPs de varios segundos porque cada clave
+ * es caro y el que mira una película no salta.
+ *
+ * Acá se avanza cuadro a cuadro y se dibuja sobre un cuadro exacto. Para
+ * mostrar un cuadro, el reproductor tiene que bajar y decodificar todo desde el
+ * clave anterior: con un GOP de cinco segundos, cada paso de cuadro en un iPad
+ * es pedir por la red y decodificar hasta 150 cuadros, y se siente lento e
+ * impreciso. Con medio segundo son quince como mucho. Se paga en compresión:
+ * con el mismo tope de bitrate, la imagen queda un poco más blanda. Antes de
+ * «optimizarlo» hacia arriba, probá el paso de cuadro en un iPad por Tailscale.
+ */
+const LIVIANO_GOP_SEGUNDOS = 0.5;
 
 function carpetaCache() {
     return path.join(os.homedir(), 'Library', 'Caches', 'Reviewer', 'proxies');
@@ -122,7 +162,23 @@ function rutaDeAntes(rutaRender) {
     return enCache(rutaRender, '.antes.mp4');
 }
 
-function enCache(rutaOriginal, sufijo) {
+/**
+ * Dónde va la versión liviana. En la misma carpeta que el proxy, así que el
+ * peso de Ajustes la cuenta y «Vaciar los videos preparados» se la lleva.
+ */
+function rutaDeLiviano(rutaOriginal, carpeta = carpetaCache()) {
+    return enCache(rutaOriginal, '.liviano.mp4', carpeta);
+}
+
+/**
+ * La ruta en la caché de todo lo que sale de un archivo: el proxy, el «antes»,
+ * la liviana y la onda (`onda.js`).
+ *
+ * Es una sola función a propósito: el día que la caché viva en otro lado —un
+ * disco compartido entre dos Macs—, las dos tienen que calcular la misma clave
+ * para el mismo render, y dos copias de esta cuenta tarde o temprano difieren.
+ */
+function enCache(rutaOriginal, sufijo, carpeta = carpetaCache()) {
     let st;
     try {
         st = fs.statSync(rutaOriginal);
@@ -135,12 +191,10 @@ function enCache(rutaOriginal, sufijo) {
         .digest('hex')
         .slice(0, 12);
     const base = path.basename(rutaOriginal, path.extname(rutaOriginal)).slice(0, 60);
-    return path.join(carpetaCache(), `${base}-${huella}${sufijo}`);
+    return path.join(carpeta, `${base}-${huella}${sufijo}`);
 }
 
-/** El proxy ya hecho, si está. */
-function yaHecho(rutaOriginal) {
-    const destino = rutaDeProxy(rutaOriginal);
+function listo(destino) {
     if (!destino) return null;
     try {
         // Un `.mp4` de cero bytes es una conversión que se cortó a la mitad: no
@@ -150,6 +204,11 @@ function yaHecho(rutaOriginal) {
     } catch (e) {
         return null;
     }
+}
+
+/** El proxy ya hecho, si está. */
+function yaHecho(rutaOriginal) {
+    return listo(rutaDeProxy(rutaOriginal));
 }
 
 function argumentos(origen, destino, media) {
@@ -181,6 +240,76 @@ function argumentos(origen, destino, media) {
     ];
 }
 
+const par = x => Math.max(2, 2 * Math.round(x / 2));
+
+/**
+ * El tamaño de la liviana: entra en 960x540, nunca se agranda, y se calcula
+ * con el ancho que se MUESTRA, así que un anamórfico sale con píxeles
+ * cuadrados y sin estirarse.
+ *
+ * Un vertical va en 540x960 y no en la caja acostada: ahí quedaría en 304x540,
+ * ilegible justo en el celular, que es donde se mira un vertical.
+ *
+ * @returns {{ancho:number, alto:number}|null} null si no se sabe cuánto mide
+ */
+function medidaLiviana(media) {
+    const ancho = media && media.anchoReal;
+    const alto = media && media.alto;
+    if (!ancho || !alto) return null;
+    const [cajaAncho, cajaAlto] = alto > ancho ? [LIVIANO_CORTO, LIVIANO_LARGO] : [LIVIANO_LARGO, LIVIANO_CORTO];
+    const factor = Math.min(1, cajaAncho / ancho, cajaAlto / alto);
+    return { ancho: par(ancho * factor), alto: par(alto * factor) };
+}
+
+/** Cuántos cuadros hay entre dos claves (ver `LIVIANO_GOP_SEGUNDOS`). */
+function cuadrosPorClave(media) {
+    const fps = (media && media.fps) || 30;
+    return Math.max(1, Math.round(fps * LIVIANO_GOP_SEGUNDOS));
+}
+
+function argumentosLiviano(origen, destino, media) {
+    const medida = medidaLiviana(media);
+    const escala = medida
+        ? `scale=${medida.ancho}:${medida.alto},setsar=1`
+        : `scale=${LIVIANO_LARGO}:${LIVIANO_CORTO}:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1`;
+    const gop = String(cuadrosPorClave(media));
+
+    return [
+        '-nostdin',
+        '-hide_banner',
+        '-v', 'error',
+        '-progress', 'pipe:1',
+        '-y',
+        '-i', origen,
+        '-vf', escala,
+        '-c:v', 'libx264',
+        '-preset', 'veryfast',
+        '-crf', String(LIVIANO_CRF),
+        // Un segundo de búfer: es la garantía de que a un cliente que baja al
+        // tope le alcanza con un segundo cargado para que ningún cuadro clave,
+        // que pesa varias veces más que el resto, lo deje esperando a la red.
+        '-maxrate', `${LIVIANO_TOPE_KBPS}k`,
+        '-bufsize', `${LIVIANO_TOPE_KBPS}k`,
+        '-g', gop,
+        // x264 recorta `keyint_min` a la mitad del GOP más uno; lo que lo vuelve
+        // parejo es `sc_threshold 0`, que le saca los claves de más que mete en
+        // cada cambio de plano y que correrían la cuenta desde ahí.
+        '-keyint_min', gop,
+        '-sc_threshold', '0',
+        '-pix_fmt', 'yuv420p',
+        '-c:a', 'aac',
+        '-b:a', LIVIANO_AUDIO,
+        '-movflags', '+faststart',
+        destino
+    ];
+}
+
+/**
+ * Los ffmpeg en marcha, por destino y no por original: el proxy y la liviana
+ * del mismo render se pueden armar a la vez, pero dos pedidos de la misma copia
+ * —el editor que cambia de versión y vuelve— esperan la misma conversión en vez
+ * de arrancar dos ffmpeg sobre el mismo archivo, que es como se corrompe.
+ */
 const corriendo = new Map();
 
 /**
@@ -192,22 +321,36 @@ const corriendo = new Map();
  * @returns {Promise<{ok:boolean, ruta?:string, error?:string, reusado?:boolean}>}
  */
 function armar(rutaOriginal, media, alAvanzar) {
-    const hecho = yaHecho(rutaOriginal);
+    return convertir(rutaOriginal, rutaDeProxy(rutaOriginal), argumentos, media, alAvanzar);
+}
+
+/**
+ * Arma la versión liviana de un archivo, o devuelve la que ya estaba. Es lo que
+ * pide el servidor para un cliente que mira desde afuera; la ventana local no
+ * la usa.
+ *
+ * @param {string} rutaOriginal
+ * @param {object} media lo de `media-probe`: de ahí salen el tamaño y el GOP
+ * @param {(pct:number)=>void} [alAvanzar] 0..1
+ * @param {{carpeta?:string}} [opciones]
+ * @returns {Promise<{ok:boolean, ruta?:string, error?:string, reusado?:boolean}>}
+ */
+function armarLiviano(rutaOriginal, media, alAvanzar, { carpeta = carpetaCache() } = {}) {
+    return convertir(rutaOriginal, rutaDeLiviano(rutaOriginal, carpeta), argumentosLiviano, media, alAvanzar);
+}
+
+function convertir(rutaOriginal, destino, armarArgumentos, media, alAvanzar) {
+    if (!destino) {
+        return Promise.resolve({ ok: false, error: 'Ese archivo ya no está en el disco.' });
+    }
+    const hecho = listo(destino);
     if (hecho) return Promise.resolve({ ok: true, ruta: hecho, reusado: true });
 
-    // Dos pedidos del mismo archivo —el editor que cambia de versión y vuelve—
-    // esperan la misma conversión en vez de arrancar dos ffmpeg sobre el mismo
-    // destino, que es como se corrompe un archivo.
-    if (corriendo.has(rutaOriginal)) return corriendo.get(rutaOriginal);
+    if (corriendo.has(destino)) return corriendo.get(destino);
 
     const tool = paths.ffmpeg();
     if (!tool.path) {
         return Promise.resolve({ ok: false, error: 'Falta ffmpeg: no se puede preparar este video (mirá Diagnóstico).' });
-    }
-
-    const destino = rutaDeProxy(rutaOriginal);
-    if (!destino) {
-        return Promise.resolve({ ok: false, error: 'Ese archivo ya no está en el disco.' });
     }
 
     const tarea = new Promise(resolve => {
@@ -217,7 +360,7 @@ function armar(rutaOriginal, media, alAvanzar) {
         // próxima sesión daría por bueno.
         const tmp = `${destino}.tmp-${process.pid}.mp4`;
         const duracion = (media && media.duracion) || 0;
-        const hijo = spawn(tool.path, argumentos(rutaOriginal, tmp, media), { stdio: ['ignore', 'pipe', 'pipe'] });
+        const hijo = spawn(tool.path, armarArgumentos(rutaOriginal, tmp, media), { stdio: ['ignore', 'pipe', 'pipe'] });
 
         let error = '';
         hijo.stderr.on('data', b => { error += b.toString(); });
@@ -229,12 +372,12 @@ function armar(rutaOriginal, media, alAvanzar) {
         });
 
         hijo.on('error', e => {
-            corriendo.delete(rutaOriginal);
+            corriendo.delete(destino);
             resolve({ ok: false, error: e.message });
         });
 
         hijo.on('close', code => {
-            corriendo.delete(rutaOriginal);
+            corriendo.delete(destino);
             if (code !== 0) {
                 try { fs.unlinkSync(tmp); } catch (e) { /* ya no estaba */ }
                 return resolve({ ok: false, error: (error.trim().split('\n').pop() || `ffmpeg cerró con ${code}`) });
@@ -249,20 +392,21 @@ function armar(rutaOriginal, media, alAvanzar) {
         });
     });
 
-    corriendo.set(rutaOriginal, tarea);
+    corriendo.set(destino, tarea);
     return tarea;
 }
 
 /**
- * Cuánto ocupa la caché y de cuántos archivos, para Ajustes.
+ * Cuánto ocupa la caché y de cuántos archivos, para Ajustes: proxies, «antes»
+ * y livianas, que viven todos en la misma carpeta.
  */
-function peso() {
+function peso(carpeta = carpetaCache()) {
     let bytes = 0;
     let archivos = 0;
     try {
-        for (const name of fs.readdirSync(carpetaCache())) {
+        for (const name of fs.readdirSync(carpeta)) {
             try {
-                bytes += fs.statSync(path.join(carpetaCache(), name)).size;
+                bytes += fs.statSync(path.join(carpeta, name)).size;
                 archivos++;
             } catch (e) { /* se lo llevaron mientras mirábamos */ }
         }
@@ -270,10 +414,10 @@ function peso() {
     return { bytes, archivos };
 }
 
-/** Vaciar la caché. Nunca pierde nada: los proxies se rehacen solos. */
-function vaciar() {
+/** Vaciar la caché. Nunca pierde nada: los proxies y las livianas se rehacen solos. */
+function vaciar(carpeta = carpetaCache()) {
     try {
-        fs.rmSync(carpetaCache(), { recursive: true, force: true });
+        fs.rmSync(carpeta, { recursive: true, force: true });
         return { ok: true };
     } catch (e) {
         return { ok: false, error: e.message };
@@ -284,13 +428,21 @@ module.exports = {
     NATIVOS,
     AUDIO_NATIVO,
     ANCHO_MAXIMO,
+    LIVIANO_GOP_SEGUNDOS,
+    LIVIANO_TOPE_KBPS,
     carpetaCache,
     haceFalta,
     rutaDeProxy,
     rutaDeAntes,
+    rutaDeLiviano,
+    enCache,
     yaHecho,
     argumentos,
     armar,
+    medidaLiviana,
+    cuadrosPorClave,
+    argumentosLiviano,
+    armarLiviano,
     peso,
     vaciar
 };

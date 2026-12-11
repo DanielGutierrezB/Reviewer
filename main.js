@@ -21,7 +21,8 @@
  *
  * Lo que queda acá es lo que no es de ningún grupo y es de todos: arrancar y
  * cerrar la app, la ventana de trabajo, el protocolo `reviewer://` con su
- * lista blanca, y los dos `process.on` que atrapan lo que nadie atrapó.
+ * lista blanca, la libreta de handlers que usa la ventana por la red, y los
+ * dos `process.on` que atrapan lo que nadie atrapó.
  *
  * **Ningún módulo de `main/` importa a este archivo ni a otro de `main/`.**
  * Todo lo que necesitan del resto —la ventana principal, `mandar`, `anotar`,
@@ -32,10 +33,12 @@
  * `tests/modulos.test.js` lo comprueba.
  */
 
-const { app, BrowserWindow, protocol } = require('electron');
+const { app, BrowserWindow, ipcMain, protocol } = require('electron');
 const fs = require('fs');
 const path = require('path');
 
+const ajustesLib = require('./engine/ajustes');
+const canales = require('./engine/canales');
 const dictado = require('./engine/dictado');
 const mediaServer = require('./engine/media-server');
 const registro = require('./engine/registro');
@@ -49,9 +52,32 @@ const comentarios = require('./main/comentarios');
 const dependencias = require('./main/dependencias');
 const pantalla = require('./main/pantalla');
 const redaccion = require('./main/redaccion');
+const servidor = require('./main/servidor');
 const sistema = require('./main/sistema');
 const skill = require('./main/skill');
 const taller = require('./main/taller');
+
+/**
+ * Cada handler que se registra, también para la ventana que llega por la red.
+ *
+ * `ipcMain` no deja llamar a un handler desde adentro del proceso, y el
+ * servidor de `main/servidor.js` tiene que llamar al MISMO que atiende a la
+ * ventana de la Mac: una segunda lista de funciones para el iPad sería una
+ * segunda implementación que se despega de la primera. Así que se anotan al
+ * registrarse, y esto tiene que estar antes del primer `registrar`.
+ */
+const manejadores = new Map();
+const registrarEnIpc = ipcMain.handle.bind(ipcMain);
+ipcMain.handle = (canal, fn) => {
+    manejadores.set(canal, fn);
+    return registrarEnIpc(canal, fn);
+};
+
+function atender(canal, evento, carga) {
+    const fn = manejadores.get(canal);
+    if (!fn) throw new Error(`Nadie atiende «${canal}».`);
+    return fn(evento, carga);
+}
 
 let ventana = null;
 
@@ -75,8 +101,14 @@ function appVersion() {
     }
 }
 
+/**
+ * Un aviso a las ventanas. Cuáles —la de la Mac, las que entraron por la red o
+ * solo la que hizo el pedido— lo decide `servidor.repartir`, que es el que sabe
+ * quién preguntó.
+ */
 function mandar(canal, carga) {
-    if (ventana && !ventana.isDestroyed()) ventana.webContents.send(canal, carga);
+    const tambienLaMac = servidor.repartir(canal, carga);
+    if (tambienLaMac && ventana && !ventana.isDestroyed()) ventana.webContents.send(canal, carga);
 }
 
 function anotar(evento, datos) {
@@ -115,11 +147,15 @@ const permitidas = new Set();
  * Es la única forma de ampliar la lista blanca, y viaja a los módulos de
  * `main/` como dependencia del `registrar` en vez de importarse: quién puede
  * agrandarla tiene que poder leerse de un vistazo en el `whenReady` de abajo.
+ *
+ * La lista es una sola para todas las ventanas; la url no. La de la Mac pide
+ * por `reviewer://` y la que llegó por la red por HTTP, y cuál devolver lo
+ * sabe el servidor por quién está preguntando (ver `servidor.urlDeMedio`).
  */
 function permitir(ruta) {
     const real = path.resolve(ruta);
     permitidas.add(real);
-    return `reviewer://media/${encodeURIComponent(real)}`;
+    return servidor.urlDeMedio(real);
 }
 
 /**
@@ -145,6 +181,9 @@ function crearVentana() {
         show: false,
         webPreferences: {
             preload: path.join(__dirname, 'preload.js'),
+            // El preload arma `window.rv` con esta lista: sin ella tira al
+            // arrancar (ver `preload.js`).
+            additionalArguments: [canales.argumento()],
             contextIsolation: true,
             nodeIntegration: false,
             sandbox: true
@@ -230,10 +269,13 @@ app.whenReady().then(() => {
     comentarios.registrar({
         ventanaPrincipal,
         anotar,
+        mandar,
         permitir,
         contextoDe: carpeta.contextoDe
     });
-    redaccion.registrar({ anotar, contextoDe: carpeta.contextoDe, estadoDe: comentarios.estadoDe });
+    // Quitar el encargo es un cambio en los comentarios como cualquier otro, y
+    // las otras ventanas se enteran por el mismo camino.
+    redaccion.registrar({ anotar, contextoDe: carpeta.contextoDe, estadoDe: comentarios.cambiado });
     // El audio trabaja sobre los renders de la carpeta abierta, y se la
     // pregunta a `carpeta` por el puente: ningún `main/` importa a otro. Por
     // el mismo puente le avisa cuando reemplaza un render, para que lo vuelva
@@ -249,6 +291,20 @@ app.whenReady().then(() => {
         carpetaAbierta: carpeta.carpetaAbierta,
         alReemplazar: carpeta.versionReemplazada,
         sesion: { alistar: adobe.alistar, pedirLogin: adobe.pedirLogin, olvidar: adobe.olvidar }
+    });
+    // La ventana por la red. Recibe la lista blanca misma —no `permitir`: no
+    // amplía nada, solo sirve lo que otros habilitaron— y `atender`, que es
+    // la puerta a los mismos handlers que usa la ventana de la Mac. Y lo que
+    // necesita para acotar lo que pide un remoto: la carpeta abierta, las
+    // recientes, y las credenciales que no pueden salir.
+    servidor.registrar({
+        permitidas,
+        atender,
+        mandar,
+        anotar,
+        carpetaAbierta: carpeta.carpetaAbierta,
+        recientes: () => ajustesLib.leer().carpetasRecientes,
+        secretos: () => ajustesLib.secretos(ajustesLib.leer())
     });
 
     // El render arranca con la app, sobre el último curso, sin esperar a que
@@ -274,6 +330,7 @@ app.on('before-quit', () => {
     // Y el worker de render, que puede tener seis ffmpeg colgando. Sin esto
     // quedan renderizando contra un `step_status.json` que nadie va a leer.
     taller.cerrar();
+    servidor.apagar();
     anotar('app.cierra', {});
     registro.volcar();
 });

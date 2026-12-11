@@ -2,6 +2,11 @@
 <html lang="es">
 <head>
     <meta charset="UTF-8">
+    <!-- Para el iPad y el celular: sin esto Safari pinta la ventana a 980 px y
+         la achica, y nada de `css/tactil.css` llega a aplicarse. Electron lo
+         ignora. `viewport-fit=cover` es lo que deja respetar el borde
+         redondeado y la barra de inicio del iPhone con `env(safe-area-…)`. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
     <!-- `media-src` y `img-src` dejan pasar el protocolo propio y nada más: el
          video, los proxies y los PNG de los comentarios salen por ahí, y el
          resto del disco sigue fuera de alcance. -->
@@ -13,6 +18,7 @@
     <link rel="stylesheet" href="css/comentarios.css">
     <link rel="stylesheet" href="css/render.css">
     <link rel="stylesheet" href="css/cine.css">
+    <link rel="stylesheet" href="css/tactil.css">
 </head>
 <body>
 <div class="app">
@@ -75,6 +81,29 @@
             <span class="pantalla-punto" id="pantalla-punto" aria-hidden="true"></span>
             <select id="pantalla-elegida" aria-label="A qué pantalla se manda el render"></select>
             <button class="icono icono-chico" id="pantalla-buscar" title="Volver a buscar pantallas">⟳</button>
+        </div>
+
+        <!-- Reviewer por Tailscale. Un chip que abre una cajita y no un
+             desplegable como sus vecinos: lo que hay que mostrar al prenderlo
+             —la dirección y un QR para la cámara del teléfono— no entra en una
+             fila de menú. El número del chip es cuántos dispositivos están
+             mirando, que es la única señal que tiene la Mac de que alguien
+             entró desde el sillón. -->
+        <div class="remoto-barra" id="remoto-barra" hidden>
+            <button type="button" class="chip chip-remoto" id="remoto-chip" aria-expanded="false"
+                    title="Abrir Reviewer desde el iPad o el celular, por Tailscale">
+                <span class="remoto-punto" aria-hidden="true"></span>
+                <span id="remoto-rotulo">En la red</span>
+            </button>
+            <div class="remoto-caja" id="remoto-caja" hidden>
+                <div class="remoto-cabecera">
+                    <span class="remoto-titulo">Desde el iPad o el celular</span>
+                    <button type="button" class="btn btn-chico" id="remoto-interruptor">Encender</button>
+                </div>
+                <p class="remoto-nota" id="remoto-nota"></p>
+                <div class="remoto-qr" id="remoto-qr" hidden></div>
+                <code class="remoto-url" id="remoto-url" hidden></code>
+            </div>
         </div>
 
         <button class="btn btn-ghost" id="btn-cambiar" hidden>Otra carpeta</button>
@@ -436,6 +465,11 @@
                             <div class="redactor-acciones">
                                 <button type="button" class="icono icono-dibujo" id="redactor-camara"
                                         aria-pressed="false" title="Capturar este cuadro"></button>
+                                <!-- Solo por la red (ver `css/remoto.css`): en la Mac
+                                     un archivo se suelta o se pega sobre el campo, y en
+                                     el teléfono no hay de dónde soltarlo. -->
+                                <button type="button" class="icono icono-dibujo" id="redactor-adjuntar"
+                                        title="Adjuntar una foto" aria-label="Adjuntar una foto"></button>
                                 <button class="icono icono-mic" data-dictar="redactor" title="Dictar"></button>
                                 <button type="button" class="icono icono-dibujo" id="redactor-refinar"
                                         data-refinar="redactor" title="Mejorar la redacción"
@@ -504,6 +538,14 @@
              title="Arrastrá para cambiar el ancho · doble clic vuelve al de fábrica"></div>
         <div class="tirador" id="tirador-panel"
              title="Arrastrá para cambiar el ancho · doble clic vuelve al de fábrica"></div>
+
+        <!-- En el celular las dos columnas son hojas que suben desde abajo, y
+             esto elige cuál (ver `css/tactil.css`). En la Mac no se muestra. -->
+        <nav class="hojas" id="hojas" aria-label="Qué se ve">
+            <button type="button" data-hoja="clases">Clases</button>
+            <button type="button" data-hoja="video" aria-pressed="true">Video</button>
+            <button type="button" data-hoja="comentarios">Comentarios</button>
+        </nav>
     </main>
 
     <!-- ── Render ─────────────────────────────────────────────────── -->
@@ -758,6 +800,9 @@
     <div class="foco-telon" id="foco-telon" aria-hidden="true"></div>
 </div>
 
+<!-- El puente primero: abierta desde el iPad no hay preload, y es él quien pone
+     `window.rv` antes de que `app.js` lo use. En la Mac no hace nada. -->
+<script type="module" src="js/puente.js"></script>
 <script type="module" src="js/app.js"></script>
 </body>
 </html>

@@ -240,8 +240,12 @@ function registrar(dependencias) {
             return { ok: false, error: leido.error };
         }
 
+        // Solo si es OTRA carpeta. Releer la misma —recargar, o el iPad que
+        // abre la que la Mac ya tiene abierta— no puede quitarle a nadie el
+        // proxy o los PNG que está mirando: se habilitaron para esta carpeta y
+        // siguen siendo de ella.
+        if (!abierta || abierta.raiz !== leido.raiz) puente.olvidarPermitidas();
         abierta = leido;
-        puente.olvidarPermitidas();
         for (const ruta of versiones.rutasDe(leido.clases)) puente.permitir(ruta);
         ajustesLib.recordarCarpeta(raiz);
         vigilar(raiz);

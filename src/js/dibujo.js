@@ -49,6 +49,8 @@ const estado = {
     /** Los que sacó «Deshacer», para que «Rehacer» los pueda devolver. */
     deshechos: [],
     enCurso: null,
+    /** El puntero que dibuja `enCurso`: con varios dedos apoyados, solo ese estira el trazo. */
+    puntero: null,
     activo: false
 };
 
@@ -175,6 +177,20 @@ export function cargar(lista) {
     estado.enCurso = null;
     repintar();
     cambiaron();
+}
+
+/**
+ * Tira el trazo que se está haciendo, sin guardarlo.
+ *
+ * Lo pide el encuadre cuando apoya un segundo dedo: dos dedos son el gesto de
+ * acercar y mover la imagen, y lo que el primero alcanzó a dibujar antes de
+ * que bajara el otro es el comienzo del pellizco, no algo que el editor quiso
+ * marcar.
+ */
+export function soltarTrazo() {
+    if (!estado.enCurso) return;
+    estado.enCurso = null;
+    repintar();
 }
 
 export function limpiar() {
@@ -400,17 +416,22 @@ export function wire() {
         // mientras el puntero no se salga del canvas.
         try { c.setPointerCapture(e.pointerId); } catch (err) { /* se dibuja sin ella */ }
         estado.enCurso = { lapiz: estado.lapiz, color: estado.color, puntos: [puntoEn(caja(), e)] };
+        estado.puntero = e.pointerId;
         repintar();
     });
 
+    // Solo el puntero que empezó el trazo lo estira. Los demás que se muevan
+    // encima —la palma rechazada al lado del lápiz, el segundo dedo de un
+    // pellizco— no apretaron sobre la pizarra, pero sus movimientos igual
+    // llegan acá y metían sus puntos en el trazo del otro.
     c.addEventListener('pointermove', e => {
-        if (!estado.enCurso) return;
+        if (!estado.enCurso || e.pointerId !== estado.puntero) return;
         estirar(estado.enCurso, caja(), e);
         repintar();
     });
 
     const soltar = e => {
-        if (!estado.enCurso) return;
+        if (!estado.enCurso || e.pointerId !== estado.puntero) return;
         try { c.releasePointerCapture(e.pointerId); } catch (err) { /* ya se soltó */ }
         const trazo = estado.enCurso;
         estado.enCurso = null;

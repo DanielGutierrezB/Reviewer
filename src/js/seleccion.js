@@ -135,12 +135,21 @@ function nombres(lista) {
  * @param {Array|null} ctx.candidatas las de `audio-candidatas`, o `null` si no se pudieron pedir
  * @param {string|null} ctx.errorCandidatas
  * @param {string|null} ctx.redactandoEn la ruta de la versión con un comentario a medio escribir
+ * @param {boolean} [ctx.enLaRed] si la ventana es la que se abrió por la red
  * @returns {Array<{accion: string, texto: string, habilitada: boolean, motivo: string,
  *   peligro?: boolean, datos?: any} | {separador: true}>}
+ *
+ * Abierta por la red el menú es otro, y es la excepción a «apagadas y no
+ * escondidas»: Audio Pro, el Finder y la papelera no están apagados por lo
+ * elegido sino porque son de la Mac, en todas las clases y siempre. Ahí no hay
+ * nada que aprender del motivo, y en un teléfono el `title` que lo diría no se
+ * ve nunca. Queda copiar las rutas, que el navegador sí sabe hacer.
  */
 export function opciones(clases, ctx) {
     const total = clases.length;
     const conUltima = clases.map(clase => ({ clase, ultima: ultimaDe(clase) })).filter(x => x.ultima);
+
+    if (ctx.enLaRed) return [copiar(conUltima)];
 
     return [
         volver(conUltima, total, ctx),

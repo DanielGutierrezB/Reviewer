@@ -550,6 +550,8 @@ export function wire() {
     $('#redactor-refinar').innerHTML = iconos.refinar;
     $('#redactor-camara').innerHTML = iconos.camara;
     $('#redactor-camara').addEventListener('click', () => ponerCuadro(!$('#redactor-cuadro').checked));
+    $('#redactor-adjuntar').innerHTML = iconos.adjuntar;
+    $('#redactor-adjuntar').addEventListener('click', async () => recibir(await adjuntos.delDialogo()));
 
     // Tocar la miniatura de una ficha nombra ese adjunto en el texto, y su ✕
     // lo saca del texto también. El campo contesta como un `<textarea>` (ver

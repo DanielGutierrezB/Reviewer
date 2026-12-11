@@ -346,6 +346,8 @@
 /* La cámara hundida mientras el cuadro va: el mismo estado que dice su ficha,
    en el botón que lo cambia. */
 #redactor-camara[aria-pressed="true"] { color: var(--accent); background: rgba(var(--accent-rgb), .14); }
+/* El clip es de la ventana que se abre por la red, y lo prende `remoto.css`. */
+#redactor-adjuntar { display: none; }
 .redactor-enviar {
     flex: none;
     margin-left: auto;

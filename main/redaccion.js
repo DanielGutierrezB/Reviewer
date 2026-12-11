@@ -28,6 +28,8 @@ const prompts = require('../engine/prompts');
 let puente = {
     anotar: () => {},
     contextoDe: rutaVideo => ({ rutaVideo }),
+    // El de `main/comentarios.js` después de un cambio: contesta el estado y
+    // les avisa a las otras ventanas.
     estadoDe: (rutaVideo, datos) => datos
 };
 

@@ -13,6 +13,10 @@
  *
  * **La ventana no escribe el documento de ajustes entero.** Solo puede
  * parchear: ver el comentario de `ajustes-parchear`.
+ *
+ * **Una ventana abierta por la red no lo escribe nunca, y lo lee recortado.**
+ * Por qué, y qué se recorta, está en `engine/canales.js` y en `POR_LA_RED` de
+ * `engine/ajustes.js`.
  */
 
 const { ipcMain } = require('electron');
@@ -28,7 +32,9 @@ let puente = { anotar: () => {} };
 function registrar(dependencias) {
     puente = { ...puente, ...dependencias };
 
-    ipcMain.handle('ajustes-leer', () => ajustesLib.leer());
+    // Qué sale por la red lo dice `POR_LA_RED`, en el motor, y no este handler:
+    // acá solo se elige cuál de las dos vistas contestar.
+    ipcMain.handle('ajustes-leer', e => (e && e.remoto ? ajustesLib.paraLaRed(ajustesLib.leer()) : ajustesLib.leer()));
 
     /**
      * Cambia unas pocas claves y devuelve el documento entero ya saneado.

@@ -10,6 +10,8 @@
 const fs = require('fs');
 const path = require('path');
 
+const canales = require('../engine/canales');
+
 const RAIZ = path.join(__dirname, '..');
 
 module.exports = async function (t) {
@@ -31,6 +33,10 @@ module.exports = async function (t) {
         // el worklet corre en el hilo de audio y usa `AudioWorkletProcessor`, y
         // los otros dos son puntos de entrada —importarlos arranca una ventana
         // contra un DOM que acá no existe—.
+        //
+        // `puente.js` también es un punto de entrada, pero se carga igual: se
+        // fija si hay `window` antes de abrir nada, y así su `armar` se puede
+        // probar sin red (ver `tests/remoto.test.js`).
         const SUELTOS = ['captura-worklet.js', 'app.js', 'pantalla-ventana.js'];
         // Con las subcarpetas: el preview vive en `js/preview/` y sin esto
         // quedaba afuera, que es justo donde más módulos nuevos hay.
@@ -66,8 +72,8 @@ module.exports = async function (t) {
 
     // ─── El puente ────────────────────────────────────────────────────
     //
-    // Los cuatro tests de acá abajo son lo único que puede hacer que repartir
-    // los canales del proceso principal salga mal sin avisar. Un canal que la
+    // Los tests de acá abajo son lo único que puede hacer que repartir los
+    // canales del proceso principal salga mal sin avisar. Un canal que la
     // ventana llama y nadie registró no falla al arrancar ni en ningún otro
     // test: falla el día que alguien aprieta ese botón, que puede ser meses
     // después, y se ve como un botón mudo.
@@ -77,6 +83,12 @@ module.exports = async function (t) {
     // mirar ese; ahora el que mueva un handler de un módulo a otro tiene que
     // poder hacerlo sin que estos tests le digan nada, y el que lo pierda en el
     // camino tiene que enterarse acá.
+    //
+    // Del lado de la ventana se lee `engine/canales.js`, que es un dato. Antes
+    // se parseaba el texto de `preload.js` con expresiones regulares; desde que
+    // el preload se arma a partir de esa lista ya no hay texto que leer, y
+    // leer el dato es más fuerte: no hay forma de escribir una entrada que el
+    // test no vea.
 
     /**
      * El CÓDIGO de un archivo: lo mismo pero sin comentarios.
@@ -112,17 +124,26 @@ module.exports = async function (t) {
         return encontrados;
     }
 
-    function delPreload() {
-        return codigoDe(fs.readFileSync(path.join(RAIZ, 'preload.js'), 'utf8'));
+    /** Los canales que la ventana puede pedir, según `engine/canales.js`. */
+    function pedidos() {
+        return canales.SUPERFICIE.filter(e => e.tipo === 'invoke').map(e => e.canal);
     }
 
-    t.test('el preload nombra canales que el main atiende', () => {
-        const canales = [...delPreload().matchAll(/invoke\('([^']+)'/g)].map(m => m[1]);
+    t.test('cada canal de canales.js tiene su ipcMain.handle', () => {
         const atendidos = new Set(handlers().map(h => h.canal));
-        t.ok(canales.length > 20, `son ${canales.length} canales`);
-        for (const canal of new Set(canales)) {
+        t.ok(pedidos().length > 20, `son ${pedidos().length} canales`);
+        for (const canal of pedidos()) {
             t.ok(atendidos.has(canal), `alguien atiende «${canal}»`);
         }
+    });
+
+    t.test('ningún nombre ni canal se repite en canales.js', () => {
+        // El preload arma `window.rv` con un objeto: dos entradas con el mismo
+        // nombre no dan error, la segunda pisa a la primera y un botón pasa a
+        // llamar a otro canal sin que nada lo diga.
+        const nombres = canales.SUPERFICIE.map(e => e.nombre);
+        t.eq(new Set(nombres).size, nombres.length, 'nombres repetidos');
+        t.eq(new Set(pedidos()).size, pedidos().length, 'canales repetidos');
     });
 
     t.test('ningún canal está registrado dos veces', () => {
@@ -141,15 +162,15 @@ module.exports = async function (t) {
 
     t.test('no hay handlers que nadie llame', () => {
         // La vuelta del primero, y es la que atrapa el error del que reparte:
-        // mover un handler y borrarle sin querer la línea del preload deja el
-        // canal vivo y sin puerta, y ningún otro test lo nota.
-        const llamados = new Set([...delPreload().matchAll(/invoke\('([^']+)'/g)].map(m => m[1]));
+        // mover un handler y borrarle sin querer su entrada de `canales.js`
+        // deja el canal vivo y sin puerta, y ningún otro test lo nota.
+        const llamados = new Set(pedidos());
         for (const { canal, donde } of handlers()) {
-            t.ok(llamados.has(canal), `el preload llama a «${canal}» (${donde})`);
+            t.ok(llamados.has(canal), `canales.js nombra «${canal}» (${donde})`);
         }
     });
 
-    t.test('los avisos que el main manda solos los escucha el preload', () => {
+    t.test('los avisos que el main manda solos están en canales.js', () => {
         // La otra mitad del puente: los canales que van al revés —`proxy-avance`,
         // los siete de la segunda pantalla— no se registran con `handle`, así
         // que el test de arriba no los ve. Un `mandar()` que se mudó a un
@@ -160,10 +181,66 @@ module.exports = async function (t) {
         for (const { texto } of delProcesoPrincipal()) {
             for (const m of texto.matchAll(/(?:mandar|webContents\.send)\('([^']+)'/g)) mandados.add(m[1]);
         }
-        const escuchados = new Set([...delPreload().matchAll(/escuchar\('([^']+)'\)/g)].map(m => m[1]));
+        const escuchados = new Set(canales.SUPERFICIE.filter(e => e.tipo === 'escuchar').map(e => e.canal));
         t.ok(mandados.size > 3, `son ${mandados.size} avisos`);
         for (const canal of mandados) {
-            t.ok(escuchados.has(canal), `el preload escucha «${canal}»`);
+            t.ok(escuchados.has(canal), `la ventana escucha «${canal}»`);
+        }
+    });
+
+    t.test('lo que viaja por la red es exactamente esta lista', () => {
+        // El alcance de la ventana remota es revisar. La lista está escrita
+        // acá a mano a propósito: sacar algo de ella deja al iPad con un botón
+        // que contesta un reposo en vez de hacer su trabajo, y agregar algo
+        // abre una puerta nueva a la Mac desde la red. Las dos cosas pueden ser
+        // la decisión correcta, pero tienen que ser una decisión: cambiar esta
+        // lista es firmarla.
+        const PERMITIDOS = [
+            'appInfo', 'doctor', 'ajustesLeer', 'carpetasRecientes', 'olvidarCarpeta',
+            'abrirCarpeta', 'prepararVideo', 'formaDeOnda', 'abrirEdicion', 'exportarFeedback',
+            'comentariosLeer', 'comentarioAgregar', 'comentarioEditar', 'comentarioBorrar',
+            'comentarioImagenes', 'comentariosAplicar', 'adjuntosUsos', 'adjuntoOjear', 'comentarioAdjuntar',
+            'comentarioAdjuntoQuitar', 'comentarioAdjuntoUso', 'papeleraVaciar', 'generalLeer',
+            'generalGuardar', 'referenciasListar', 'referenciasAgregar', 'referenciasQuitar', 'refinar',
+            'instruccionBorrar', 'anotar', 'registroTexto', 'audioAntes',
+            'alAvanzarProxy', 'alLlegarRenders', 'alHacerClaude', 'alAvanzarExport', 'alReemplazarAudio',
+            'alCambiarComentarios'
+        ];
+        for (const nombre of PERMITIDOS) {
+            const e = canales.porNombre(nombre);
+            t.ok(e, `«${nombre}» sigue existiendo`);
+            t.ok(e.remoto, `«${nombre}» sigue permitido por la red`);
+        }
+        const deMas = canales.SUPERFICIE.filter(e => e.remoto && !PERMITIDOS.includes(e.nombre)).map(e => e.nombre);
+        t.deep(deMas, [], 'permitidos por la red sin estar en la lista');
+    });
+
+    t.test('cada canal que viaja por la red dice qué rutas trae', () => {
+        // El servidor rechaza al que no lo dice, así que olvidarlo no abre nada:
+        // deja un botón del iPad contestando un error. Esto lo dice antes.
+        const comos = new Set([canales.ADENTRO, canales.RECIENTE]);
+        for (const e of canales.SUPERFICIE) {
+            if (!e.remoto || e.tipo !== 'invoke') continue;
+            t.ok(e.rutas && typeof e.rutas === 'object' && !Array.isArray(e.rutas), `«${e.nombre}» declara sus rutas`);
+            for (const [donde, como] of Object.entries(e.rutas)) {
+                t.ok(comos.has(como), `«${e.nombre}».${donde} se acota como ${como}`);
+                if (e.args === undefined) t.ok(false, `«${e.nombre}» no lleva argumentos y declara «${donde}»`);
+                if (e.args === 'directo') continue;
+                if (Array.isArray(e.args)) t.ok(donde !== '.' && e.args.includes(donde.split('.')[0]), `«${e.nombre}» tiene «${donde.split('.')[0]}»`);
+            }
+        }
+    });
+
+    t.test('todo lo bloqueado por la red tiene su valor de reposo', () => {
+        // El arranque de la ventana llama a varios de estos sin preguntar si
+        // puede, y un rechazo o un `undefined` donde se esperaba una lista deja
+        // la ventana remota a medio pintar. Los avisos no necesitan: nunca
+        // llegan, y el que se suscribe no espera nada.
+        for (const e of canales.SUPERFICIE) {
+            if (e.remoto || e.tipo === 'escuchar') continue;
+            t.ok(Object.prototype.hasOwnProperty.call(e, 'reposo'), `«${e.nombre}» tiene reposo`);
+            t.ok(e.reposo !== undefined, `el reposo de «${e.nombre}» no es undefined`);
+            t.deep(structuredClone(e.reposo), e.reposo, `el reposo de «${e.nombre}» se puede copiar`);
         }
     });
 
@@ -223,12 +300,50 @@ module.exports = async function (t) {
         // Las DOS: la segunda pantalla abre el mismo `reviewer://` con el mismo
         // preload y hasta ahora nada comprobaba su cabecera. Que esté bien
         // puesta no es suerte, pero sin test tampoco era una garantía.
+        //
+        // La variante que sale por la red (ver `main/servidor.js`) no se escribe
+        // en estos archivos: se arma al servirla. Lo que tiene que seguir
+        // siendo cierto acá es que la de la Mac no aprendió nada de ella.
         for (const nombre of ['index.html', 'pantalla.html']) {
             const html = fs.readFileSync(path.join(RAIZ, 'src', nombre), 'utf8');
             t.tiene(html, "default-src 'none'", `${nombre} cierra todo por defecto`);
             t.tiene(html, 'media-src reviewer:', `${nombre} deja pasar el protocolo`);
             t.noTiene(html, "script-src 'unsafe-inline'", `${nombre} sin script inline`);
+            t.noTiene(html, "media-src 'self'", `${nombre} no saca video de su propio origen`);
+            t.noTiene(html, 'ws:', `${nombre} no abre WebSockets`);
         }
+    });
+
+    t.test('servida por la red, la política deja pasar su propio origen y nada más', () => {
+        const servidor = require('../main/servidor');
+        const local = fs.readFileSync(path.join(RAIZ, 'src', 'index.html'), 'utf8');
+        t.tiene(local, servidor.POLITICA_LOCAL, 'la política que el servidor reemplaza es la que está en index.html');
+
+        const remota = servidor.htmlRemoto(local, '100.101.102.103:4810');
+        const politica = remota.match(/http-equiv="Content-Security-Policy"\s+content="([^"]+)"/)[1];
+        t.eq(politica, servidor.politicaRemota('100.101.102.103:4810'));
+        t.tiene(politica, "default-src 'none'", 'sigue cerrando todo por defecto');
+        t.tiene(politica, "media-src 'self'", 'el video sale del mismo servidor');
+        t.tiene(politica, "connect-src 'self' ws://100.101.102.103:4810;", 'el WebSocket solo a este host');
+        t.noTiene(politica, 'reviewer:', 'el protocolo propio no existe en Safari');
+        t.noTiene(politica, 'unsafe-inline', 'sin nada en línea');
+        t.noTiene(politica, 'ws:;', 'sin WebSocket a cualquier host');
+        t.noTiene(politica, '*', 'sin comodines');
+        // Lo que la ventana de la Mac no carga y la remota necesita.
+        t.tiene(remota, '<script src="js/canales.js"></script>');
+        t.tiene(remota, 'css/remoto.css');
+        t.ok(remota.indexOf('js/canales.js') < remota.indexOf('js/puente.js'), 'la lista antes que el puente');
+        t.ok(remota.indexOf('js/puente.js') < remota.indexOf('js/app.js'), 'el puente antes que la app');
+    });
+
+    t.test('si index.html cambia de política, la página remota no sale', () => {
+        // Mejor una página que no carga y dice por qué que una política mezclada
+        // entre las dos que nadie revisó.
+        const servidor = require('../main/servidor');
+        const otra = fs.readFileSync(path.join(RAIZ, 'src', 'index.html'), 'utf8').replace('media-src reviewer:', 'media-src reviewer: blob:');
+        let error = null;
+        try { servidor.htmlRemoto(otra, 'h:1'); } catch (e) { error = e; }
+        t.ok(error && error.message.includes('servidor.js'), 'tira diciendo dónde mirar');
     });
 
     t.test('la versión del package y la del version.json son la misma', () => {

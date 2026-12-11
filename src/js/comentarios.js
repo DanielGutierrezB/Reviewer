@@ -117,8 +117,19 @@ export function pintar() {
     // redactor está acá adentro y se tiene que quedar.
     for (const n of lista.querySelectorAll(':scope > li')) n.remove();
 
+    // Las tarjetas se ponen alrededor del redactor, y no el redactor entre las
+    // tarjetas nuevas. Mover un nodo es sacarlo y volverlo a poner, y el campo
+    // pierde el foco: en la Mac se recupera, pero en el iPad se cierra el
+    // teclado a mitad de una palabra. Pasa cada vez que se repinta con un
+    // comentario guardado abierto, y desde que otro dispositivo puede cambiar
+    // los comentarios eso es en cualquier momento.
+    const redactorAca = $('#redactor').parentElement === lista ? $('#redactor') : null;
     const cs = comentarios();
-    for (const c of cs) lista.appendChild(tarjeta(c));
+    let antesDelRedactor = Boolean(redactorAca) && cs.some(c => c.id === estado.editando);
+    for (const c of cs) {
+        if (c.id === estado.editando) antesDelRedactor = false;
+        lista.insertBefore(tarjeta(c), antesDelRedactor ? redactorAca : null);
+    }
     vacio.hidden = cs.length > 0;
     al.pintado();
 
@@ -390,8 +401,8 @@ export function wire() {
 
     $('#btn-copiar-ruta').addEventListener('click', async () => {
         if (!estado.datos || !estado.datos.existeFeedback) return;
-        await window.rv.copiar(estado.datos.rutaFeedback);
-        avisar('Ruta copiada. Pegásela a Claude.', 'bien');
+        if (await window.rv.copiar(estado.datos.rutaFeedback)) avisar('Ruta copiada. Pegásela a Claude.', 'bien');
+        else avisar('El navegador no dejó copiar la ruta.', 'mal');
     });
 
     $('#btn-exportar').addEventListener('click', () => exportar(null));
@@ -439,7 +450,10 @@ async function exportar(clase) {
         return;
     }
 
-    await window.rv.copiar(r.documento);
+    // Por la red esto llega después de esperar el export entero, y el navegador
+    // ya no lo cuenta como parte del toque: copiar puede no poder. Lo que se
+    // dice abajo es lo que pasó, no lo que se intentó.
+    const copiada = await window.rv.copiar(r.documento);
     window.rv.abrirEnFinder(r.documento);
 
     const cuantas = `${r.comentarios} ${r.comentarios === 1 ? 'ajuste' : 'ajustes'}`
@@ -451,7 +465,8 @@ async function exportar(clase) {
         ? ` Ojo: ${r.viejas.join(', ')} ${r.viejas.length === 1 ? 'tiene comentarios abiertos' : 'tienen comentarios abiertos'} en una versión que ya no es la última.`
         : '';
     const encargos = deLosEncargos(r.encargos);
-    decirEstado(`${cuantas} y ${r.archivos} archivos. Ruta copiada.${viejas}${encargos}`, viejas || encargos ? 'mal' : 'bien');
+    const ruta = copiada ? ' Ruta copiada.' : ` Está en ${r.documento}.`;
+    decirEstado(`${cuantas} y ${r.archivos} archivos.${ruta}${viejas}${encargos}`, viejas || encargos ? 'mal' : 'bien');
 }
 
 export { cambiar, decirEstado };

@@ -5,7 +5,8 @@
  *
  * Es el grupo de canales más grande del puente y el más parejo: cada uno hace
  * un cambio en el disco con `engine/comentarios.js` y contesta con
- * `estadoDe()`, que es el estado ENTERO de la versión. Nunca un parche. La
+ * `estadoDe()` —por `cambiado()`, que además les avisa a las otras ventanas—,
+ * que es el estado ENTERO de la versión. Nunca un parche. La
  * ventana no tiene que saber qué tocó cada operación ni acordarse de pedir lo
  * que faltaba, y por eso agregar un campo a un comentario no obliga a repasar
  * trece handlers.
@@ -31,6 +32,7 @@ const workspace = require('../engine/workspace');
 let puente = {
     ventanaPrincipal: () => null,
     anotar: () => {},
+    mandar: () => {},
     permitir: ruta => ruta,
     contextoDe: rutaVideo => ({ rutaVideo })
 };
@@ -85,6 +87,30 @@ function estadoDe(rutaVideo, datos) {
 }
 
 /**
+ * `estadoDe` después de un cambio, y el aviso a las otras ventanas.
+ *
+ * Con el iPad y la Mac en la misma clase, lo que se comenta en uno tiene que
+ * aparecer en el otro. El motor ya relee el disco antes de cada guardado, así
+ * que dos ventanas escribiendo no se pisan; lo que faltaba es que la que no
+ * escribió se entere. A los DEMÁS (`canales.LOS_DEMAS`): el que hizo el cambio
+ * tiene en la mano este mismo estado, que es lo que se le contesta.
+ *
+ * El aviso no lleva los comentarios, solo de qué versión son y cuántos hay: la
+ * que lo tiene abierto los pide —con las urls de quien pregunta, que no son
+ * las mismas en la Mac que en el iPad— y a la que no, le alcanza para el
+ * número del renglón.
+ */
+function cambiado(rutaVideo, datos) {
+    const estado = estadoDe(rutaVideo, datos);
+    puente.mandar('comentarios-cambian', {
+        ruta: rutaVideo,
+        comentarios: estado.comentarios.length,
+        tieneComentarios: estado.existeFeedback
+    });
+    return estado;
+}
+
+/**
  * La miniatura de un archivo que TODAVÍA no se copió.
  *
  * Mientras se redacta el comentario no hay nada en el disco —esa es la regla—,
@@ -129,18 +155,18 @@ function registrar(dependencias) {
         const ctx = puente.contextoDe(ruta);
         const { datos, id } = comentariosLib.agregar(ruta, comentario, ctx);
         puente.anotar('comentario.nuevo', { con: comentario.tHasta ? 'rango' : 'instante', total: datos.comentarios.length });
-        return { ...estadoDe(ruta, datos), nuevo: id };
+        return { ...cambiado(ruta, datos), nuevo: id };
     });
 
     ipcMain.handle('comentario-editar', (e, { ruta, id, cambios } = {}) => {
         const ctx = puente.contextoDe(ruta);
-        return estadoDe(ruta, comentariosLib.editar(ruta, id, cambios, ctx));
+        return cambiado(ruta, comentariosLib.editar(ruta, id, cambios, ctx));
     });
 
     ipcMain.handle('comentario-borrar', (e, { ruta, id } = {}) => {
         const ctx = puente.contextoDe(ruta);
         puente.anotar('comentario.borra', {});
-        return estadoDe(ruta, comentariosLib.borrar(ruta, id, ctx));
+        return cambiado(ruta, comentariosLib.borrar(ruta, id, ctx));
     });
 
     /**
@@ -154,7 +180,7 @@ function registrar(dependencias) {
      */
     ipcMain.handle('comentarios-aplicar', (e, { ruta, datos } = {}) => {
         const ctx = puente.contextoDe(ruta);
-        return estadoDe(ruta, comentariosLib.aplicar(ruta, datos, ctx));
+        return cambiado(ruta, comentariosLib.aplicar(ruta, datos, ctx));
     });
 
     // ─── Los adjuntos de un comentario ────────────────────────────────
@@ -191,18 +217,18 @@ function registrar(dependencias) {
         }));
         const r = comentariosLib.adjuntar(ruta, id, limpias, ctx);
         puente.anotar('adjunto.suma', { cuantos: r.puestos.length, fallados: r.fallados.length });
-        return { ...r, estado: estadoDe(ruta, r.datos) };
+        return { ...r, estado: cambiado(ruta, r.datos) };
     });
 
     ipcMain.handle('comentario-adjunto-quitar', (e, { ruta, id, archivo } = {}) => {
         const ctx = puente.contextoDe(ruta);
         puente.anotar('adjunto.quita', {});
-        return estadoDe(ruta, comentariosLib.quitarAdjunto(ruta, id, archivo, ctx));
+        return cambiado(ruta, comentariosLib.quitarAdjunto(ruta, id, archivo, ctx));
     });
 
     ipcMain.handle('comentario-adjunto-uso', (e, { ruta, id, archivo, uso } = {}) => {
         const ctx = puente.contextoDe(ruta);
-        return estadoDe(ruta, comentariosLib.usarAdjunto(ruta, id, archivo, uso, ctx));
+        return cambiado(ruta, comentariosLib.usarAdjunto(ruta, id, archivo, uso, ctx));
     });
 
     /** Tira la papelera de una versión: se llama al soltar su historial. */
@@ -246,8 +272,8 @@ function registrar(dependencias) {
             }
         }
 
-        return { ok: true, estado: estadoDe(ruta, comentariosLib.editar(ruta, id, cambios, ctx)) };
+        return { ok: true, estado: cambiado(ruta, comentariosLib.editar(ruta, id, cambios, ctx)) };
     });
 }
 
-module.exports = { registrar, estadoDe };
+module.exports = { registrar, estadoDe, cambiado };

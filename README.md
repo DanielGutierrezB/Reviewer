@@ -333,6 +333,60 @@ todos —el mismo gesto da una forma en la Mac y nada en el iPad—.
 
 ---
 
+### Desde el iPad o el celular, por Tailscale
+
+El chip **En la red** de la barra de arriba abre Reviewer entera en el tailnet:
+el iPad o el celular la abren en Safari, sin instalar nada, apuntándole con la
+cámara al QR o tipeando la dirección (`http://100.x.y.z:4810/`). El número del
+chip es cuántos dispositivos están conectados, que es la única señal que tiene
+la Mac de que alguien entró.
+
+**Escucha solo en la dirección de Tailscale**, nunca en `0.0.0.0`: sin tailnet
+no se prende, y lo dice. No hay usuarios ni contraseña —quién puede llegar lo
+decide Tailscale—, y por eso rechaza un `Host` o un `Origin` que no sean los
+suyos: una página cualquiera abierta en el iPad no puede hablarle.
+
+**Desde afuera se revisa:** abrir una de las carpetas recientes, mirar, saltar,
+comentar, adjuntar, exportar. Lo que toca la Mac como máquina —el diálogo de
+elegir carpeta, el Finder, el micrófono y el dictado, la segunda pantalla, el
+render, Audio Pro, la papelera, Ajustes— se queda en la Mac: esos botones no
+aparecen, y si alguien llama a esos canales igual, contestan algo inofensivo.
+Qué viaja y qué no está escrito en `engine/canales.js`.
+
+**Lo que pide un remoto queda adentro de la carpeta abierta.** Cada canal que
+viaja declara qué rutas trae, y el servidor las compara —con los enlaces
+simbólicos resueltos, y sin aceptar `..`— contra la carpeta abierta antes de
+pasarle el pedido a nadie (`engine/confinar.js`). Abrir otra carpeta desde el
+iPad es abrir una de las recientes. La ventana de la Mac no pasa por ahí: es la
+del dueño.
+
+**Los ajustes de la Mac no salen ni entran.** Por la red se leen recortados
+—paneles, fondo y atajos; nada del modelo ni la clave de API, ver `POR_LA_RED`
+en `engine/ajustes.js`— y no se escriben: lo que el iPad elige para su pantalla
+lo guarda Safari en el iPad. Ningún mensaje que lleve la clave sale por el
+socket, venga del canal que venga.
+
+**Fotos desde el teléfono.** El clip del redactor y el de cada comentario abren
+la cámara o el carrete; la foto sube a la caché de la Mac (`POST /subir`, hasta
+64 MB) y de ahí se copia al comentario como cualquier adjunto. En la carpeta del
+curso no aparece nada hasta que el comentario se guarda.
+
+**Lo que se comenta en uno aparece en el otro.** Con la Mac y el iPad en la
+misma clase, un comentario nuevo, editado o borrado en uno se ve en el otro sin
+recargar, y entra a su ⌘Z como un paso. Al que lo hizo no le vuelve: ya lo
+tiene, y un comentario a medio escribir no pierde el cursor.
+
+**Si se corta, vuelve sola.** Un iPad que se durmió o cambió de wifi muestra
+arriba «Sin conexión con la Mac» y reconecta en cuanto puede; lo que se pidió
+mientras tanto sale al volver. Si lo que pasó es que la app se reinició en la
+Mac, lo dice y ofrece recargar.
+
+**Una sola carpeta abierta por Mac.** El iPad y la Mac navegan cada uno por su
+lado —su clase, su video, su comentario a medio escribir—, pero la carpeta es
+la del proceso: abrir *otra* desde el iPad deja a la Mac mirando una que el
+proceso ya soltó, y sus videos dejan de cargar hasta que la vuelva a abrir.
+Abrir la misma no le hace nada.
+
 ## Qué deja en el disco
 
 La regla que manda sobre todas: **nada se crea hasta que haya un comentario de
@@ -527,6 +581,15 @@ La copia va al caché de la app —`~/Library/Caches/Reviewer`— y **nunca** al
 del render: la carpeta del editor es lo que esta app promete no ensuciar. Los
 cuadros que se le mandan a Claude salen siempre del original.
 
+Para mirar desde afuera —un iPad o un celular por Tailscale— hay además una
+**versión liviana**, que no es por el códec sino por el peso: 960x540, unos
+2,4 Mbps como mucho, y se arma siempre que se pida, aunque el render se
+reproduzca directo. Tiene un cuadro clave cada medio segundo, que es mucho
+más de lo que usaría un servicio de streaming y es a propósito: acá se avanza
+cuadro a cuadro y se dibuja sobre un cuadro exacto, y con claves espaciados
+cada paso de cuadro obliga a bajar y decodificar segundos de video. Vive en la
+misma caché que el proxy, con la misma clave.
+
 **Procesar el audio con Audio Pro, al final.** Con el curso aprobado, el botón
 de la onda en la cabecera de la lista abre el modo selección: cada clase con su
 casilla, todas marcadas salvo las que ya están hechas. «Procesar» le hace a
@@ -614,9 +677,9 @@ Nueve decisiones que explican el resto:
   adentro del archivo, así que no hay un momento en que el render sea el
   procesado y no lo diga. Si el render cambió mientras la clase estaba en
   Adobe, no se pisa la entrega nueva. Después del reemplazo se borran el
-  proxy, la onda y el «antes» que salieron del render viejo, el render se
-  vuelve a medir, y la ventana recarga el video si lo tenía abierto, en el
-  mismo momento.
+  proxy, la versión liviana, la onda y el «antes» que salieron del render
+  viejo, el render se vuelve a medir, y la ventana recarga el video si lo
+  tenía abierto, en el mismo momento.
 - **El motor no se reescribió: se copia.** `engine/audiopro/` es el mismo
   código del panel de Premiere, traído de un tag por `tools/sync-audiopro.sh`,
   con la huella de cada archivo en `MANIFIESTO.json` y un test que la compara.
@@ -866,7 +929,10 @@ clic no deja nada a la vista.
   proxy, el formato de los tiempos, lo que se escribe en el `feedback.md` y los
   dos transportes del LLM. Se prueba entero con `node tests/run.js`.
 - **`main.js` / `preload.js`** — el proceso principal, el protocolo `reviewer://`
-  y el puente. La ventana no tiene Node: habla por IPC y nada más.
+  y el puente. La ventana no tiene Node: habla por IPC y nada más. Qué puertas
+  tiene el puente no está en el preload sino en `engine/canales.js`, que es un
+  dato: de ahí salen el preload, el cliente por la red (`src/js/puente.js`) y
+  lo que deja pasar el servidor de Tailscale (`main/servidor.js`).
 - **`src/`** — la ventana, en módulos ES sin bundler ni dependencias.
   `src/index.html` es la de siempre; `src/pantalla.html` es la del segundo
   monitor, que no decide nada y solo muestra lo que la primera le cuenta.

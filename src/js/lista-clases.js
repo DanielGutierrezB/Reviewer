@@ -10,7 +10,7 @@
  * `paneles` con lo suyo.
  */
 
-import { $, avisar, escapar } from './chrome.js';
+import { $, avisar, enLaRed, escapar } from './chrome.js';
 import { estado, rutaActual, ultimaDe } from './estado.js';
 import * as fmt from './formato.js';
 import { nombreCorto } from './formato.js';
@@ -157,7 +157,8 @@ async function menuDeClase(id, e) {
         eligiendoAudio: audio.eligiendo(),
         candidatas: r.ok ? r.clases : null,
         errorCandidatas: r.ok ? null : r.error,
-        redactandoEn: redactor.abierto() ? rutaActual() : null
+        redactandoEn: redactor.abierto() ? rutaActual() : null,
+        enLaRed: enLaRed()
     });
     const titulo = clases.length === 1 ? clases[0].nombre : `${clases.length} clases elegidas`;
     menuClases.abrir(e.clientX, e.clientY, { titulo, opciones }, op => hacerDelMenu(op));
@@ -174,7 +175,10 @@ async function hacerDelMenu(op) {
         for (const ruta of op.datos) window.rv.abrirEnFinder(ruta);
         return undefined;
     case 'copiar': {
-        await window.rv.copiar(op.datos);
+        if (!await window.rv.copiar(op.datos)) {
+            avisar('El navegador no dejó copiar.', 'mal');
+            return undefined;
+        }
         const n = op.datos.split('\n').length;
         avisar(n === 1 ? 'Ruta copiada.' : `${n} rutas copiadas.`, 'bien');
         return undefined;

@@ -23,6 +23,7 @@ import * as general from './general.js';
 import * as dictado from './dictado.js';
 import * as micro from './micro.js';
 import * as pantalla from './pantalla.js';
+import * as remoto from './remoto.js';
 import * as ajustes from './ajustes.js';
 import { svg as marca } from './marca.js';
 import * as iconos from './iconos.js';
@@ -45,6 +46,7 @@ import * as visor from './visor.js';
 import * as lista from './lista-clases.js';
 import * as guardar from './guardar.js';
 import * as teclado from './teclado.js';
+import * as tecladoVirtual from './teclado-virtual.js';
 
 /**
  * Claude marcó en un documento exportado que hizo algunos ajustes, y esos
@@ -66,6 +68,56 @@ async function hizoClaude({ cuantos, rutas }) {
     avisar(cuantos === 1 ? 'Claude marcó 1 comentario como hecho.' : `Claude marcó ${cuantos} comentarios como hechos.`, 'bien');
 }
 
+/**
+ * Otra ventana —la Mac, el iPad, el celular— cambió los comentarios de una
+ * versión.
+ *
+ * No llega nunca a la que hizo el cambio: el servidor la saltea (`los-demas`
+ * en `engine/canales.js`), porque esa ya repintó con lo que le contestó su
+ * pedido. Acá llega solo lo de afuera.
+ *
+ * Si es la versión abierta se relee y se pone en pantalla, y entra al
+ * historial como un paso, igual que lo que marca Claude: deshacerlo es volver
+ * a como estaba antes de eso. Sin el paso, el ⌘Z siguiente aplicaría una foto
+ * de antes del cambio de afuera y lo borraría sin nombrarlo. Lo que se está
+ * escribiendo no se toca: el redactor queda donde está (ver `panel.pintar`) y
+ * si el foco se fue igual, vuelve.
+ *
+ * Si es otra versión alcanza con el número de su renglón.
+ *
+ * Los avisos se atienden de a uno, en orden: los tres de un mismo guardado
+ * llegan juntos, y atendidos a la vez cada uno tomaría como «antes» el mismo
+ * estado y el historial quedaría con tres pasos que se pisan.
+ */
+let deAfuera = Promise.resolve();
+
+function cambiaronAfuera(aviso) {
+    deAfuera = deAfuera.then(() => ponerLoDeAfuera(aviso)).catch(() => {});
+}
+
+async function ponerLoDeAfuera({ ruta, comentarios: cuantos, tieneComentarios }) {
+    for (const clase of estado.clases) {
+        for (const v of clase.versiones) {
+            if (v.ruta !== ruta) continue;
+            v.comentarios = cuantos;
+            v.tieneComentarios = tieneComentarios;
+        }
+    }
+    const version = estado.version;
+    if (!version || version.ruta !== ruta) {
+        lista.pintar();
+        return;
+    }
+    const campo = $('#redactor-texto');
+    const escribiendo = document.activeElement === campo;
+    const antes = estado.datos;
+    const datos = await window.rv.comentariosLeer(ruta);
+    if (estado.version !== version) return;
+    historial.registrar('lo que cambió en otro dispositivo', antes, datos, { juntar: true });
+    panel.adoptar(datos);
+    if (escribiendo && document.activeElement !== campo) campo.focus();
+}
+
 // ─── Arranque ─────────────────────────────────────────────────
 
 function wire() {
@@ -76,11 +128,13 @@ function wire() {
     render.montar();
     vistas.wire();
     window.rv.alHacerClaude(hizoClaude);
+    window.rv.alCambiarComentarios(cambiaronAfuera);
 
     reproductor.wire();
     onda.wire();
     $('#btn-mano').innerHTML = iconos.mano;
     encuadre.al.cambio = dibujo.reajustar;
+    encuadre.al.pellizco = dibujo.soltarTrazo;
     encuadre.wire();
     fondo.al.cambio = onda.refrescarColores;
     fondo.wire();
@@ -141,6 +195,7 @@ function wire() {
         redactor.recibir(entradas);
     });
     pantalla.wire();
+    remoto.wire();
     ajustes.wire();
     paneles.wire();
 
@@ -213,6 +268,7 @@ function wire() {
     foco.wire();
     cine.wire();
     teclado.wire();
+    tecladoVirtual.wire();
 }
 
 async function arrancar() {
@@ -234,6 +290,7 @@ async function arrancar() {
     guardar.pintarHistorial();
     await micro.buscar();
     await pantalla.revisar();
+    await remoto.revisar();
     await carpeta.pintarRecientes();
 
     // Si falta algo, se dice ahora y con botón para instalarlo, antes de que

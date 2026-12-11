@@ -35,6 +35,27 @@
  * columna plegada deja una franja de 16 px que es un botón —se ve, se toca y su
  * `title` dice la tecla—, y los dos galones de la cabecera del visor están
  * siempre a la vista para plegar con el mouse sin saber ninguna tecla.
+ *
+ * ## En una pantalla angosta, un costado a la vez
+ *
+ * Abierta desde un iPad parado o un celular (ver `tactil.css`) las tres
+ * columnas no entran, y el mecanismo es el mismo —`sin-clases` y `sin-panel`—
+ * con otra regla para decidir: hay a lo sumo un costado abierto, y abrir uno
+ * cierra el otro. En el iPad parado los costados siguen siendo columnas; en el
+ * celular son hojas que suben desde abajo, con una barra para elegir cuál.
+ *
+ * **Cuál regla manda lo dice la hoja de estilos, no este archivo.** El CSS
+ * escribe `--costados` —`tres`, `uno` u `hojas`— en `.vista-revision` según
+ * el ancho, y acá se lee. Así los cortes viven en un solo lugar: con un
+ * `matchMedia` acá habría dos copias de cada número de píxeles, y el día que
+ * se mueva uno la pantalla mostraría hojas mientras este archivo cree que hay
+ * tres columnas.
+ *
+ * **Lo que se elige en una pantalla angosta no se guarda.** `ajustes.json` es
+ * el de la Mac —el iPad lo lee y lo escribe por el puente—, y lo que guarda es
+ * la postura del escritorio. Que abrir las clases en el teléfono dejara la Mac
+ * con los comentarios plegados a la mañana siguiente sería una preferencia
+ * cambiada por un gesto que no era una preferencia.
  */
 
 import { $ } from './chrome.js';
@@ -88,6 +109,29 @@ const sesion = {
 const CLAVE_ANCHO = { clases: 'anchoClases', comentarios: 'anchoComentarios' };
 
 /**
+ * Cuál de los dos costados está abierto en una pantalla angosta: `clases`,
+ * `comentarios` o `null`. Vive aparte de `sesion` porque no se guarda.
+ */
+let lado = null;
+
+/** El último `--costados` que se leyó, para enterarse cuando cambia. */
+let modoVisto = 'tres';
+
+/** `tres`, `uno` u `hojas`: lo decide `tactil.css` según el ancho. */
+function modo() {
+    const vista = $('#vista-revision');
+    return (vista && getComputedStyle(vista).getPropertyValue('--costados').trim()) || 'tres';
+}
+
+/** Si la columna de comentarios está a la vista, que es dónde va el redactor. */
+function comentariosAbiertos() {
+    if (modoVisto === 'tres') return sesion.comentarios;
+    // En el celular el redactor es una hoja propia, aunque la de comentarios
+    // esté arriba: adentro de ella quedaría detrás del teclado.
+    return modoVisto === 'uno' && lado === 'comentarios';
+}
+
+/**
  * Dónde se dibuja el redactor: adentro del panel o sobre la línea de tiempo.
  *
  * **Es el MISMO nodo en los dos lados.** No hay un segundo redactor compacto:
@@ -111,7 +155,7 @@ export function ubicarRedactor() {
     // abajo aunque el editor la tenga abierta. Sin esto, escribir un comentario
     // en pantalla completa pone la caja adentro de una columna invisible: el
     // dictado graba, el texto se guarda, y en la pantalla no pasa nada.
-    const compacto = !sesion.comentarios || estado.cine;
+    const compacto = !comentariosAbiertos() || estado.cine;
     // Un comentario guardado se edita en su lugar de la lista, donde estaba su
     // tarjeta: abrirlo arriba de todo lo sacaría de entre los que tiene al
     // lado, y en una versión con quince comentarios, de la vista. Uno nuevo va
@@ -165,20 +209,26 @@ function aplicar() {
     const escribiendo = document.activeElement === campo;
 
     const vista = $('#vista-revision');
-    vista.classList.toggle('sin-clases', !sesion.clases);
-    vista.classList.toggle('sin-panel', !sesion.comentarios);
+    const tres = modoVisto === 'tres';
+    const clases = tres ? sesion.clases : lado === 'clases';
+    const comentarios = tres ? sesion.comentarios : lado === 'comentarios';
+    vista.classList.toggle('sin-clases', !clases);
+    vista.classList.toggle('sin-panel', !comentarios);
     vista.classList.toggle('sin-onda', !sesion.onda);
     medidas();
 
     // El `title` cambia con el estado porque es la única parte de la interfaz
     // que puede enseñar el atajo, y «Ocultar» cuando ya está oculto lo enseña
     // mal.
-    $('#plegar-clases').title = sesion.clases
+    $('#plegar-clases').title = clases
         ? 'Ocultar las clases (⌘S)'
         : 'Mostrar las clases (⌘S)';
-    $('#plegar-panel').title = sesion.comentarios
+    $('#plegar-panel').title = comentarios
         ? 'Ocultar los comentarios (⌘E)'
         : 'Mostrar los comentarios (⌘E)';
+    for (const boton of document.querySelectorAll('#hojas [data-hoja]')) {
+        boton.setAttribute('aria-pressed', String(boton.dataset.hoja === (lado || 'video')));
+    }
     const onda = $('#btn-onda');
     onda.setAttribute('aria-pressed', String(sesion.onda));
     onda.title = sesion.onda ? 'Ocultar la forma de onda (⌘B)' : 'Mostrar la forma de onda (⌘B)';
@@ -188,7 +238,7 @@ function aplicar() {
 }
 
 async function recordar() {
-    if (!estado.ajustes) return;
+    if (!estado.ajustes || modoVisto !== 'tres') return;
     estado.ajustes = await window.rv.ajustesParchear({
         paneles: {
             clases: sesion.clases,
@@ -212,9 +262,32 @@ export function refrescar() {
 
 export function alternar(cual) {
     if (!(cual in sesion)) return;
+    if (modoVisto !== 'tres' && cual !== 'onda') {
+        lado = lado === cual ? null : cual;
+        aplicar();
+        return;
+    }
     sesion[cual] = !sesion[cual];
     aplicar();
     recordar();
+}
+
+/**
+ * La pantalla cambió de ancho —se giró el iPad, se achicó la ventana del
+ * navegador— y puede que de regla.
+ *
+ * Al pasar a un costado por vez se arranca de lo que dice la postura guardada,
+ * con los comentarios primero: son donde se escribe, y revisar es escribir.
+ * En el celular se arranca sin ninguna hoja, que es mirar el cuadro. De vuelta
+ * en tres columnas, `sesion` sigue intacta y se vuelve a pintar tal cual.
+ */
+function mirarModo() {
+    const ahora = modo();
+    if (ahora === modoVisto) return;
+    modoVisto = ahora;
+    if (ahora === 'uno') lado = sesion.comentarios ? 'comentarios' : (sesion.clases ? 'clases' : null);
+    else lado = null;
+    aplicar();
 }
 
 /**
@@ -378,6 +451,34 @@ export function wire() {
     agarrar('clases', $('#tirador-clases'));
     agarrar('comentarios', $('#tirador-panel'));
 
+    // La barra de las hojas del celular. «Video» es ninguna hoja: el cuadro y
+    // los mandos, que es la pantalla de siempre.
+    for (const boton of document.querySelectorAll('#hojas [data-hoja]')) {
+        boton.addEventListener('click', () => {
+            lado = boton.dataset.hoja === 'video' ? null : boton.dataset.hoja;
+            aplicar();
+        });
+    }
+    // En el celular, elegir una clase es querer verla: la hoja baja sola y
+    // queda el video. Con ⌘ o ⇧ se está eligiendo varias, y la hoja se queda.
+    $('#clases-lista').addEventListener('click', e => {
+        if (modoVisto !== 'hojas' || e.metaKey || e.shiftKey || !e.target.closest('.clase')) return;
+        lado = null;
+        aplicar();
+    });
+
     vigilarElLienzo();
+    mirarModo();
+    // Un `resize` por cuadro como mucho: girar el iPad o arrastrar el borde
+    // de la ventana manda decenas, y cada lectura de `--costados` recalcula
+    // estilos.
+    let pendiente = 0;
+    window.addEventListener('resize', () => {
+        if (pendiente) return;
+        pendiente = requestAnimationFrame(() => {
+            pendiente = 0;
+            mirarModo();
+        });
+    });
     aplicar();
 }

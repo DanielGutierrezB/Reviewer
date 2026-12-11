@@ -30,6 +30,8 @@
 const { BrowserWindow, ipcMain, screen } = require('electron');
 const path = require('path');
 
+const canales = require('../engine/canales');
+
 /** El mismo preload que la ventana principal, un nivel más arriba que este archivo. */
 const PRELOAD = path.join(__dirname, '..', 'preload.js');
 
@@ -167,6 +169,9 @@ function registrar(dependencias) {
             show: false,
             webPreferences: {
                 preload: PRELOAD,
+                // El preload arma `window.rv` con esta lista: sin ella tira al
+                // arrancar (ver `preload.js`).
+                additionalArguments: [canales.argumento()],
                 contextIsolation: true,
                 nodeIntegration: false,
                 sandbox: true

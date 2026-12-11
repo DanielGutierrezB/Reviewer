@@ -214,6 +214,63 @@ kbd {
    la diferencia entre «se está viendo ahí» y «se podría ver ahí». */
 .pantalla-barra.is-activa #pantalla-elegida { color: var(--text); }
 
+/* ── Reviewer por Tailscale ─────────────────────────────────── */
+
+/* El mismo punto que sus vecinos y el mismo código: gris apagado, acento
+   prendido, rojo si no pudo prender. La caja cuelga del chip y no es un modal
+   porque se abre para leer una dirección o apuntarle con el teléfono, con el
+   video corriendo detrás. */
+.remoto-barra {
+    position: relative;
+    flex: none;
+    -webkit-app-region: no-drag;
+}
+.chip-remoto {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    direction: ltr;
+}
+.remoto-punto {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--text-mute);
+    flex: none;
+}
+.remoto-barra.is-activa .remoto-punto { background: var(--accent); }
+.remoto-barra.is-activa .chip-remoto { color: var(--text); }
+.remoto-barra.is-mal .remoto-punto { background: var(--err); }
+.remoto-caja {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    width: 260px;
+    padding: 12px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, .4);
+    z-index: 70;
+    -webkit-app-region: no-drag;
+}
+.remoto-cabecera { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.remoto-titulo { font-weight: 600; font-size: 12px; }
+.remoto-nota { margin-top: 8px; font-size: 11.5px; color: var(--text-dim); }
+.remoto-nota.is-mal { color: #ffc9cc; }
+/* Blanco alrededor y tamaño fijo: la cámara del teléfono necesita el margen
+   claro para encontrar las esquinas, y sobre la superficie oscura no lo hay. */
+.remoto-qr { margin: 10px auto 0; width: 180px; height: 180px; }
+.remoto-qr svg { display: block; width: 100%; height: 100%; border-radius: 6px; }
+.remoto-url {
+    display: block;
+    margin-top: 8px;
+    text-align: center;
+    color: var(--text);
+    user-select: all;
+    -webkit-user-select: all;
+}
+
 /* ── Botones ────────────────────────────────────────────────── */
 
 .btn {

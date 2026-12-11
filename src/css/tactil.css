@@ -1,0 +1,387 @@
+/* ══ Con los dedos y en pantallas chicas ════════════════════════════════
+   La misma ventana abierta desde el iPad o el celular por Tailscale. No hay
+   una versión móvil: son las mismas columnas, los mismos botones y los
+   mismos módulos, y lo que cambia es esto.
+
+   Todo lo de acá está detrás de una consulta que la Mac no cumple nunca:
+   `pointer: coarse` es un dedo, y los anchos de abajo de 1024 no existen en
+   Electron, que abre la ventana con `minWidth: 1040` (`main.js`). Así el
+   escritorio se ve igual que siempre sin que ninguna regla de acá tenga que
+   acordarse de él.
+
+   Tres posturas, según el ancho, y `paneles.js` lee cuál es en `--costados`:
+
+   - `tres`, de 1024 para arriba —el iPad acostado—: las tres columnas de
+     siempre, con los blancos de toque agrandados.
+   - `uno`, de 700 a 1023 —el iPad parado—: el visor y un solo costado. Es el
+     plegado de ⌘S y ⌘E (`sin-clases`, `sin-panel`) con otra regla: abrir uno
+     cierra el otro.
+   - `hojas`, abajo de 700 —el celular—: una sola columna con el video arriba,
+     y las clases y los comentarios en hojas que suben desde abajo. */
+
+.vista-revision { --costados: tres; }
+.hojas { display: none; }
+
+/* ── Los dedos ───────────────────────────────────────────────────────
+
+   44 px es lo mínimo que un dedo acierta sin mirar, y se agranda solo lo que
+   se toca de verdad mientras se revisa: el transporte, la paleta, la línea
+   de tiempo, la lista de clases, el círculo de hecho y lo que abre y cierra
+   el comentario. El resto —los botones de exportar, Ajustes— se toca una vez
+   por sesión y se queda como está: agrandar todo parejo es convertir la
+   pantalla en un teclado de botones gordos donde lo importante no se
+   distingue de lo demás. */
+@media (pointer: coarse) {
+    /* Sin el doble toque que acerca la página: dos toques seguidos al cuadro
+       siguiente acercaban Safari en vez de avanzar dos cuadros. Pellizcar la
+       página sigue andando afuera del video. */
+    html { touch-action: manipulation; -webkit-text-size-adjust: 100%; }
+
+    /* Los 96 px de la izquierda son para los semáforos de la ventana de
+       macOS, y en el navegador no hay ventana. */
+    .topbar { height: 52px; flex-basis: 52px; padding-left: 16px; }
+    .topbar .btn { min-height: 44px; }
+
+    /* El escenario es de la pizarra y del zoom propio (`encuadre.js`): sin
+       esto, dos dedos acercan la página entera, un dedo largo selecciona o
+       abre el globo de «Guardar imagen» encima del dibujo. */
+    .escenario {
+        touch-action: none;
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-touch-callout: none;
+    }
+    .zoom-pastilla { min-height: 44px; padding: 0 14px; }
+
+    /* La línea de tiempo se arrastra de costado; de arriba abajo sigue
+       siendo de la página, que en el celular se desplaza. La pista mide 6 px
+       y lo que se agarra son los 44 que la rodean. */
+    .linea { touch-action: pan-y; padding: 19px 0; }
+
+    .mandos-transporte { gap: 2px; }
+    .mandos-transporte .icono { min-width: 44px; height: 44px; }
+
+    /* La paleta: las formas de 28 a 44, y los colores también, pero con la
+       muestra adentro casi del tamaño de antes. Una pastilla de color de 44
+       px es una mancha que le compite a la imagen; lo que tiene que medir 44
+       es lo que se toca, no lo que se ve. */
+    .grupo-dibujo { flex-wrap: wrap; justify-content: center; }
+    .grupo-dibujo .icono-dibujo, .lapiz { width: 44px; height: 44px; }
+    .color { width: 44px; height: 44px; padding: 9px; }
+
+    .herramientas { min-height: 56px; }
+    .herramientas .icono-dibujo { width: 44px; height: 44px; }
+    .herramientas #btn-comentar { min-height: 44px; padding: 0 16px; font-size: 14px; }
+
+    .version { min-height: 44px; padding: 0 14px; }
+    .plegar { min-width: 44px; min-height: 44px; }
+
+    /* Las franjas de volver a abrir una columna, de 16 a 32: 16 es lo más
+       angosto que un puntero aprieta sin apuntar, y un dedo no apunta. */
+    .vista-revision { --franja-ancha: 32px; }
+    /* El tirador del borde, más ancho y sin que Safari se lleve el arrastre
+       para desplazar. */
+    .tirador { width: 24px; touch-action: none; }
+    #tirador-clases { margin-left: -12px; }
+    #tirador-panel { margin-right: -12px; }
+
+    .clase { min-height: 44px; }
+    .clases-recargar { min-height: 44px; }
+    .recientes button.reciente { min-height: 44px; align-items: center; }
+
+    .bloque-cabecera { min-height: 44px; }
+    /* El círculo de hecho se ve igual, 18 px, y se toca en 44: un borde
+       invisible alrededor, del mismo botón. Agrandarlo de verdad corría el
+       texto de todas las tarjetas. */
+    .comentario-check { position: relative; }
+    .comentario-check::after { content: ""; position: absolute; inset: -13px; }
+    /* Con las acciones siempre a la vista, el tiempo de un tramo puede no
+       entrar en un renglón: que se parta contra la izquierda, como el texto. */
+    .comentario-cuando { padding: 10px 0; margin: -10px 0; text-align: left; }
+    .comentario-acciones .icono { width: 36px; height: 36px; margin: -8px 0; }
+
+    .redactor-acciones .icono, .redactor-enviar { width: 44px; height: 44px; }
+    #redactor-cerrar { min-width: 44px; min-height: 44px; }
+
+    /* 16 px en todo lo que abre el teclado: con menos, Safari acerca la
+       página entera al tocar el campo y no la vuelve a alejar al salir. */
+    .redactor-texto,
+    input[type="text"], input[type="password"], select, textarea { font-size: 16px; }
+}
+
+/* Lo que en el escritorio aparece al pasar el mouse, con un dedo no
+   aparecería nunca: no hay mouse que pase. */
+@media (hover: none) {
+    .comentario-acciones { opacity: 1; }
+    .recientes .quitar { opacity: 1; }
+}
+
+/* La barra del transporte cuando la columna del medio es angosta, con los
+   botones de 44. A 800 px ya se partía en dos renglones (`reproductor.css`);
+   con la paleta de 464 px en vez de 288, el renglón de arriba tampoco entra
+   y la paleta pasa a tener uno propio. Más angosto todavía —el iPad parado
+   con una columna abierta— el reloj tampoco entra al lado del transporte y
+   sube a su renglón. El play sigue en el centro en los dos casos. */
+@media (pointer: coarse) {
+    @container controles (width < 700px) {
+        .mandos {
+            grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+            grid-template-areas:
+                "dibujo dibujo dibujo"
+                ". transporte lado";
+        }
+        .mandos > .grupo-dibujo { justify-self: center; }
+        /* Al costado del transporte quedan unos 140 px: el timecode baja
+           entero a otro renglón en vez de partir «/ 0:24» por la mitad. */
+        .mandos-reloj { flex-wrap: wrap; row-gap: 0; }
+        .mandos-reloj .reloj { white-space: nowrap; }
+        .mandos-reloj .tc { margin-left: 0; }
+    }
+    @container controles (width < 520px) {
+        .mandos {
+            grid-template-areas:
+                "lado lado lado"
+                ". transporte ."
+                "dibujo dibujo dibujo";
+        }
+        .mandos-lado { justify-content: space-between; }
+    }
+}
+
+/* ── El iPad parado: un costado a la vez ────────────────────────────── */
+
+@media (min-width: 700px) and (max-width: 1023px) {
+    .vista-revision { --costados: uno; }
+    .topbar .brand-version { display: none; }
+    /* Con una columna abierta el visor queda en unos 400 px, y en un renglón
+       el nombre de la clase se cortaba en las cuatro primeras letras entre
+       los fondos y las versiones. Parado sobra alto —un 16:9 en 400 px de
+       ancho deja medio escenario vacío—, así que el nombre baja a su propio
+       renglón. */
+    .visor-cabecera {
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        grid-template-areas:
+            "izquierda . derecha"
+            "titulo titulo titulo";
+        row-gap: 4px;
+    }
+    .visor-izquierda { grid-area: izquierda; }
+    .visor-titulo { grid-area: titulo; }
+    .visor-derecha { grid-area: derecha; }
+}
+
+/* ── El celular: una columna y dos hojas ────────────────────────────
+
+   Arriba el video, siempre a la vista; debajo, los mandos; y las clases y los
+   comentarios en hojas que suben desde abajo hasta el borde del video, una a
+   la vez, elegidas con la barra de abajo. Revisar en el teléfono es mirar el
+   cuadro y dejar un comentario, no acomodar columnas, y por eso el video no
+   se tapa con nada: ni las hojas ni el redactor suben más allá de él.
+
+   El celular acostado también cae acá aunque mida más de 700: con 390 px de
+   alto, el video y tres columnas no entran a la vez. */
+@media (max-width: 699px), (pointer: coarse) and (max-height: 499px) {
+    :root {
+        --escenario-alto: min(56.25vw, 50dvh);
+        --hojas-alto: 56px;
+        --cabeceras: calc(52px + 56px + env(safe-area-inset-top));
+        /* Hasta dónde suben las hojas: el borde de abajo del video. */
+        --techo: calc(var(--cabeceras) + var(--escenario-alto));
+    }
+
+    /* `dvh` y no el 100 % de siempre: en Safari el alto del documento puede
+       contar la barra de abajo como si no estuviera, y la barra de las hojas
+       quedaba debajo de ella. */
+    .app { height: 100dvh; }
+    .topbar {
+        height: calc(52px + env(safe-area-inset-top));
+        flex-basis: calc(52px + env(safe-area-inset-top));
+        padding: env(safe-area-inset-top) max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
+        gap: 8px;
+    }
+    /* La carpeta, las pestañas de Render, el micrófono y la segunda pantalla
+       son de la Mac o no entran: en 390 px la barra es la marca, «Otra
+       carpeta» y Ajustes. */
+    .topbar :is(.brand-version, .chip-carpeta, .vistas, .micro-barra, .pantalla-barra) { display: none; }
+
+    .vista-inicio { padding: 16px; }
+    .inicio-caja { padding: 28px 18px; }
+
+    .vista-revision { display: flex; flex-direction: column; --costados: hojas; }
+    .vista-revision .tirador,
+    .vista-revision .franja { display: none !important; }
+
+    /* El visor se desplaza si los mandos no entran —un teléfono chico, o la
+       paleta en dos renglones—, con la cabecera y el video quietos arriba. */
+    .visor {
+        flex: 1;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        padding-bottom: calc(var(--hojas-alto) + env(safe-area-inset-bottom));
+    }
+    .visor-cabecera {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        height: 56px;
+        padding: 0 12px;
+        gap: 10px;
+        grid-template-columns: minmax(0, 1fr) auto;
+        background: var(--bg);
+    }
+    /* Los galones los reemplaza la barra de las hojas; los fondos de color
+       no entran y en un teléfono no se juzga el color. */
+    .visor-izquierda, .plegar { display: none; }
+    .visor-titulo { text-align: left; }
+    .escenario {
+        position: sticky;
+        top: 56px;
+        z-index: 1;
+        flex: none;
+        height: var(--escenario-alto);
+        padding: 0;
+    }
+    .onda { height: 52px; padding: 6px 12px; }
+
+    /* Siete botones en 390 px: sin separadores ni aire entre ellos, y los 44
+       de cada uno quedan enteros. */
+    .herramientas { padding: 4px 8px; gap: 0; justify-content: space-between; }
+    .herramientas-spacer, .herramientas-sep { display: none; }
+
+    /* Sin `container`: esa contención convierte a `.controles` en la caja
+       contra la que se ubica todo lo fijo de adentro, y el redactor —que
+       vive acá adentro— dejaba de ser una hoja pegada a la pantalla para
+       quedar pegado a la barra. Las consultas de contenedor no se extrañan:
+       en el celular el ancho es uno solo y lo dice la de medios. */
+    .controles { container-type: normal; padding: 0 12px 12px; }
+    .mandos {
+        grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+        grid-template-areas:
+            "lado lado lado"
+            ". transporte ."
+            "dibujo dibujo dibujo";
+        gap: 4px 0;
+    }
+    .mandos > .grupo-dibujo { justify-self: center; }
+    .mandos-transporte { justify-self: center; }
+    .mandos-lado { justify-content: space-between; }
+
+    /* Las dos hojas. Son las mismas columnas de siempre, fijas abajo: abrirlas
+       y cerrarlas es quitar o poner `sin-clases` y `sin-panel`, como ⌘S y ⌘E
+       (lo hace `paneles.js`, y no se guarda). Suben animadas y bajan de
+       golpe: plegada, la columna esconde lo de adentro en el acto
+       (`style.css`), y animada se vería una hoja vacía bajando. */
+    .clases,
+    .panel {
+        position: fixed;
+        left: 0;
+        right: 0;
+        top: var(--techo);
+        bottom: max(calc(var(--hojas-alto) + env(safe-area-inset-bottom)), var(--teclado, 0px));
+        z-index: 20;
+        border: 0;
+        border-top: 1px solid var(--border);
+        border-radius: 14px 14px 0 0;
+        box-shadow: 0 -14px 40px rgba(0, 0, 0, .45);
+        overscroll-behavior: contain;
+        transform: none;
+        transition: transform .24s cubic-bezier(.2, .8, .2, 1);
+    }
+    .vista-revision.sin-clases .clases,
+    .vista-revision.sin-panel .panel {
+        transform: translateY(calc(100% + var(--hojas-alto) + 60px));
+        visibility: hidden;
+        transition: none;
+    }
+    /* El pie de los comentarios —exportar, copiar la ruta— baja con la lista
+       en vez de quedar fijo: fijo se comía la mitad de una hoja que en un
+       teléfono no llega a 400 px, para botones que se tocan al final. */
+    .panel-pie { position: static; }
+    /* Y para eso la lista tiene que medir lo que mide: en la columna se
+       encoge y desborda por debajo del pie fijo, que la tapa; con el pie
+       suelto, lo desbordado se le encimaba. */
+    .panel .bloque-video { flex: 1 0 auto; }
+
+    .hojas {
+        display: flex;
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 21;
+        gap: 4px;
+        height: calc(var(--hojas-alto) + env(safe-area-inset-bottom));
+        padding: 6px max(8px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(8px, env(safe-area-inset-left));
+        background: var(--surface);
+        border-top: 1px solid var(--border);
+    }
+    .hojas button {
+        flex: 1;
+        min-height: 44px;
+        font: inherit;
+        font-size: 13px;
+        color: var(--text-dim);
+        background: transparent;
+        border: 0;
+        border-radius: var(--radius);
+        cursor: pointer;
+    }
+    .hojas button[aria-pressed="true"] { color: var(--text); background: var(--surface-3); font-weight: 600; }
+
+    /* El redactor es una hoja más, propia y por encima de todo: es el mismo
+       nodo que en el escritorio vive en el panel o sobre la línea de tiempo
+       (`paneles.ubicarRedactor`), y en el celular va siempre a la franja de
+       abajo, que acá se despega y queda pegada al borde de la pantalla.
+
+       Abajo, `--teclado`: lo que tapa el teclado del sistema, que mide
+       `teclado-virtual.js`. Con `bottom: 0` el campo quedaba detrás del
+       teclado, que en iOS no achica la página sino lo que se ve de ella. Y
+       arriba no pasa del video, que es lo que se está comentando. */
+    .redactor-compacto {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: var(--teclado, 0px);
+        z-index: 25;
+        max-height: calc(var(--visible, 100dvh) - var(--escenario-alto));
+        padding: 10px max(12px, env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+        background: var(--surface);
+        border-top: 1px solid var(--border);
+        border-radius: 14px 14px 0 0;
+        box-shadow: 0 -14px 40px rgba(0, 0, 0, .5);
+        animation: hoja-sube .22s cubic-bezier(.2, .8, .2, 1);
+    }
+    /* Los botones vuelven abajo del texto, como en el panel. Acostados al lado
+       —que es lo que hace la franja del escritorio, donde sobra ancho— se
+       llevaban 176 de los 366 px y la frase se partía cada dos palabras. */
+    .redactor-compacto .redactor-campo { flex-direction: column; align-items: stretch; }
+    .redactor-compacto .redactor-texto { max-height: 30dvh; }
+    .redactor-compacto .redactor-acciones { padding: 0 4px 4px; }
+    .aviso { bottom: calc(var(--hojas-alto) + env(safe-area-inset-bottom) + 12px); max-width: calc(100vw - 24px); }
+    .modal { padding: 12px; }
+
+    /* Con el teclado arriba, la ventana entera se clava en lo que se ve. Safari
+       corre la página hacia abajo para mostrar el campo y la cabecera queda
+       fuera de la pantalla; así el video vuelve a estar arriba de todo y el
+       redactor justo encima del teclado. La barra y la cabecera del visor se
+       van mientras tanto: entre el video y un teclado de 330 px no queda
+       lugar para nada más, y lo que se mira mientras se escribe es el cuadro. */
+    :root[data-teclado] {
+        --cabeceras: 0px;
+        --techo: calc(var(--visible-arriba, 0px) + var(--escenario-alto));
+    }
+    :root[data-teclado] .app {
+        position: fixed;
+        left: 0;
+        right: 0;
+        top: var(--visible-arriba, 0px);
+        height: var(--visible, 100dvh);
+    }
+    :root[data-teclado] :is(.topbar, .visor-cabecera) { display: none; }
+    :root[data-teclado] .escenario { top: 0; }
+    :root[data-teclado] .redactor-compacto { padding-bottom: 10px; }
+}
+
+@keyframes hoja-sube {
+    from { transform: translateY(100%); }
+}

@@ -429,6 +429,101 @@ function olvidarCarpeta(ruta) {
     });
 }
 
+// ─── Por la red ───────────────────────────────────────────────────────
+
+/** Viaja tal cual: la ventana lo necesita para pintarse. */
+const SALE = 'sale';
+/**
+ * Viaja el valor de fábrica y no el de esta Mac. Es para lo que el arranque de
+ * la ventana lee sin preguntar —`estado.ajustes.dictado.microfono`— y que por
+ * la red no sirve para nada: la forma tiene que estar o la ventana explota, el
+ * dato de la Mac no tiene por qué.
+ */
+const DE_FABRICA = 'de-fabrica';
+/** No viaja: ni la clave. */
+const NO_SALE = 'no-sale';
+/**
+ * No viaja, y además es una credencial: `main/servidor.js` busca su valor en
+ * todo lo que manda por la red y no deja salir el mensaje que lo traiga (ver
+ * `secretos`). Así una credencial no depende de que este archivo sea el único
+ * camino por el que alguien la pueda mandar.
+ */
+const SECRETO = 'secreto';
+
+/**
+ * Qué de los ajustes sale por la red, clave por clave.
+ *
+ * Es una lista de lo que SALE y no de lo que se calla: una clave nueva que
+ * nadie anotó acá no viaja. Y no queda en silencio, porque
+ * `tests/remoto-seguridad.test.js` recorre `DEFAULTS` entero y falla si hay una
+ * clave sin anotar, o una con nombre de credencial —`apiKey`, `token`,
+ * `password`…— que no esté marcada `SECRETO`. Agregar un secreto es tener que
+ * decidir acá qué hacer con él.
+ *
+ * Un grupo con una sola regla la aplica a todo lo de adentro, también a lo que
+ * se le agregue mañana. Los que viajan van clave por clave por eso mismo.
+ */
+const POR_LA_RED = {
+    version: SALE,
+    // Las recientes viajan por su propio canal, con si existen o no: acá no
+    // hacen falta y son rutas de la Mac.
+    carpetasRecientes: NO_SALE,
+    llm: {
+        proveedor: NO_SALE,
+        ollama: NO_SALE,
+        openai: { url: NO_SALE, modelo: NO_SALE, apiKey: SECRETO },
+        claude: NO_SALE
+    },
+    dictado: DE_FABRICA,
+    actualizaciones: DE_FABRICA,
+    taller: NO_SALE,
+    pantalla: NO_SALE,
+    visor: { fondo: SALE },
+    atajos: { cine: SALE, foco: SALE },
+    paneles: { clases: SALE, comentarios: SALE, onda: SALE, anchoClases: SALE, anchoComentarios: SALE }
+};
+
+function segunLaTabla(tabla, valor, fabrica) {
+    const salida = {};
+    for (const [clave, regla] of Object.entries(tabla)) {
+        const v = valor && typeof valor === 'object' ? valor[clave] : undefined;
+        const f = fabrica && typeof fabrica === 'object' ? fabrica[clave] : undefined;
+        if (regla === SALE) salida[clave] = structuredClone(v);
+        else if (regla === DE_FABRICA) salida[clave] = structuredClone(f);
+        else if (regla && typeof regla === 'object') {
+            const adentro = segunLaTabla(regla, v, f);
+            if (Object.keys(adentro).length) salida[clave] = adentro;
+        }
+    }
+    return salida;
+}
+
+/** Lo que de estos ajustes puede ver una ventana abierta por la red. */
+function paraLaRed(ajustes) {
+    return segunLaTabla(POR_LA_RED, ajustes, DEFAULTS);
+}
+
+/**
+ * Los valores de las claves `SECRETO`, para que el servidor los busque en lo
+ * que manda.
+ *
+ * Solo los de ocho caracteres o más: una clave de dos letras no es una
+ * credencial que valga ese nombre, y buscarla en cada mensaje encontraría
+ * cualquier palabra que la contenga y dejaría al iPad sin poder leer nada.
+ */
+function secretos(ajustes) {
+    const salida = [];
+    const recorrer = (tabla, valor) => {
+        for (const [clave, regla] of Object.entries(tabla)) {
+            const v = valor && typeof valor === 'object' ? valor[clave] : undefined;
+            if (regla === SECRETO && typeof v === 'string' && v.length >= 8) salida.push(v);
+            else if (regla && typeof regla === 'object') recorrer(regla, v);
+        }
+    };
+    recorrer(POR_LA_RED, ajustes);
+    return salida;
+}
+
 /** La configuración del transporte activo, aplanada para `llm.js`. */
 function llmActivo(ajustes) {
     const a = ajustes || leer();
@@ -451,5 +546,12 @@ module.exports = {
     parchear,
     recordarCarpeta,
     olvidarCarpeta,
-    llmActivo
+    llmActivo,
+    SALE,
+    DE_FABRICA,
+    NO_SALE,
+    SECRETO,
+    POR_LA_RED,
+    paraLaRed,
+    secretos
 };

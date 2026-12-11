@@ -17,18 +17,18 @@
  * caería en los primeros ocho escalones y una sílaba suave sería una raya. En
  * dB, 0 es −60 dBFS o menos, 255 es 0 dBFS y cada escalón vale lo mismo.
  *
- * **Va a la caché de la app, como los proxies**, con el mismo criterio de
- * clave: ruta, tamaño y fecha del original. Un render rehecho con el mismo
- * nombre trae otra onda.
+ * **Va a la caché de la app, como los proxies**, con la misma clave
+ * (`proxy.enCache`): ruta, tamaño y fecha del original. Un render rehecho con
+ * el mismo nombre trae otra onda.
  */
 
-const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
 
 const paths = require('./paths');
+const proxy = require('./proxy');
 
 /** Baldes por segundo: 5 ms cada uno, el largo de una consonante corta. */
 const POR_SEGUNDO = 200;
@@ -105,19 +105,7 @@ function acumulador(muestrasPorBalde) {
  * mirar y entender; el hash es lo que la hace correcta.
  */
 function rutaDeCache(rutaOriginal, carpeta = carpetaCache()) {
-    let st;
-    try {
-        st = fs.statSync(rutaOriginal);
-    } catch (e) {
-        return null;
-    }
-    const huella = crypto
-        .createHash('sha1')
-        .update(`${path.resolve(rutaOriginal)}|${st.size}|${Math.round(st.mtimeMs)}`)
-        .digest('hex')
-        .slice(0, 12);
-    const base = path.basename(rutaOriginal, path.extname(rutaOriginal)).slice(0, 60);
-    return path.join(carpeta, `${base}-${huella}.onda`);
+    return proxy.enCache(rutaOriginal, '.onda', carpeta);
 }
 
 /**

@@ -18,14 +18,25 @@
  * la pizarra calcula cada punto contra su rectángulo real en pantalla (ver
  * `trazo.puntoEn`): un trazo hecho acercado cae exactamente donde se hizo, en
  * las coordenadas del cuadro, y se ve igual al volver a encajar.
+ *
+ * **En el iPad y el celular el pellizco es con dos dedos sobre la pantalla**, y
+ * ahí no llega ninguna rueda: el trackpad de la Mac traduce sus gestos a
+ * `wheel`, una pantalla táctil manda un `pointer` por dedo. Con dos dedos
+ * apoyados la distancia entre ellos es la escala y el punto medio es lo que se
+ * mueve, las dos cosas a la vez, como en Fotos. El escenario tiene
+ * `touch-action: none` (ver `tactil.css`) para que Safari no se quede con el
+ * gesto y acerque la página entera en vez de la imagen.
  */
 
 import { $, enCampoDeTexto } from './chrome.js';
 import * as reproductor from './reproductor.js';
 import * as iconos from './iconos.js';
 
-/** Quien escucha. Lo pone `app.js`: la pizarra se reajusta a la nueva escala. */
-export const al = { cambio: () => {} };
+/**
+ * Quien escucha. Lo pone `app.js`: la pizarra se reajusta a la nueva escala, y
+ * suelta el trazo a medio hacer cuando se apoya el segundo dedo.
+ */
+export const al = { cambio: () => {}, pellizco: () => {} };
 
 /** Hasta dónde se acerca: a 8× un cuadro de 1080 se ve píxel a píxel. */
 const MAXIMO = 8;
@@ -44,7 +55,13 @@ const sesion = {
     arrastre: null,
     // Un arrastre recién terminado: el clic que viene detrás no es un play.
     recienMovido: false,
-    pendiente: 0
+    pendiente: 0,
+    // Los dedos apoyados sobre el escenario, por `pointerId`, y el pellizco
+    // en curso cuando hay dos.
+    dedos: new Map(),
+    pinza: null,
+    // Un lápiz apoyado: mientras dibuja, los dedos son la palma.
+    lapiz: 0
 };
 
 const lienzo = () => $('#lienzo');
@@ -57,7 +74,6 @@ export function acercado() {
 export function manoActiva() {
     return sesion.mano;
 }
-
 /**
  * Hasta dónde se puede mover la imagen, medido contra el escenario entero y no
  * contra el recuadro del video: acercada, la imagen usa todo el lugar.
@@ -144,6 +160,41 @@ function acercarEn(cx, cy, factor) {
     aplicar();
 }
 
+/** El punto medio entre los dos dedos y cuánto se separan. */
+function medirPinza() {
+    const [a, b] = [...sesion.dedos.values()];
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) };
+}
+
+/**
+ * Se apoyó el segundo dedo: se anota qué punto de la imagen quedó entre los
+ * dos. Todo el gesto se calcula contra este comienzo y no paso a paso, porque
+ * sumar sesenta cambios chicos por segundo acumula error y la imagen termina
+ * resbalando debajo de los dedos.
+ */
+function empezarPinza() {
+    const m = medirPinza();
+    const caja = lienzo().getBoundingClientRect();
+    sesion.arrastre = null;
+    sesion.pinza = {
+        d: m.d,
+        escala: sesion.escala,
+        ux: (m.x - caja.left - sesion.x) / sesion.escala,
+        uy: (m.y - caja.top - sesion.y) / sesion.escala
+    };
+}
+
+/** El punto que quedó entre los dedos los sigue, a la escala que marcan. */
+function seguirPinza() {
+    const p = sesion.pinza;
+    const m = medirPinza();
+    const caja = lienzo().getBoundingClientRect();
+    sesion.escala = Math.max(1, Math.min(MAXIMO, p.escala * m.d / p.d));
+    sesion.x = m.x - caja.left - p.ux * sesion.escala;
+    sesion.y = m.y - caja.top - p.uy * sesion.escala;
+    aplicar();
+}
+
 /** ⌘F: la imagen entera, encajada en el lugar que hay. */
 export function encajar() {
     sesion.escala = 1;
@@ -209,12 +260,65 @@ export function wire() {
         aplicar();
     }, { passive: false });
 
+    // Los dedos. Se anotan en la fase de captura, antes que la pizarra: el
+    // primero sigue de largo y dibuja como siempre; el segundo no llega a la
+    // pizarra —no es otro trazo— y le pide que suelte el que empezó el
+    // primero. Mover y soltar se escuchan en la ventana porque el segundo
+    // dedo no tiene captura y puede levantarse afuera del escenario.
+    //
+    // Con un lápiz apoyado los dedos no cuentan: es la palma, y acercar la
+    // imagen a mitad de un trazo lo correría de lugar.
+    e.addEventListener('pointerdown', ev => {
+        if (ev.pointerType === 'pen') {
+            sesion.lapiz++;
+            sesion.dedos.clear();
+            sesion.pinza = null;
+            return;
+        }
+        if (ev.pointerType !== 'touch' || sesion.lapiz) return;
+        sesion.dedos.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+        if (sesion.dedos.size < 2) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (sesion.dedos.size === 2) {
+            al.pellizco();
+            empezarPinza();
+        }
+    }, true);
+    window.addEventListener('pointermove', ev => {
+        const dedo = sesion.dedos.get(ev.pointerId);
+        if (!dedo) return;
+        dedo.x = ev.clientX;
+        dedo.y = ev.clientY;
+        if (sesion.pinza && sesion.dedos.size === 2) seguirPinza();
+    }, true);
+    const levantar = ev => {
+        if (ev.pointerType === 'pen') {
+            sesion.lapiz = Math.max(0, sesion.lapiz - 1);
+            return;
+        }
+        if (!sesion.dedos.delete(ev.pointerId)) return;
+        // Con un dedo que queda no se sigue moviendo: el pellizco termina
+        // cuando se levanta cualquiera de los dos, y volver a apoyar el
+        // segundo empieza otro desde donde quedó la imagen.
+        if (sesion.pinza) {
+            sesion.pinza = null;
+            sesion.recienMovido = true;
+            setTimeout(() => { sesion.recienMovido = false; }, 0);
+        }
+    };
+    window.addEventListener('pointerup', levantar, true);
+    window.addEventListener('pointercancel', levantar, true);
+    // Safari tiene además sus gestos propios, y con ellos acerca la página
+    // aunque el CSS diga `touch-action: none`. En la Mac este evento no existe.
+    e.addEventListener('gesturestart', ev => ev.preventDefault());
+
     // En la fase de captura y en el escenario, ANTES de que llegue a la
     // pizarra o al video: con la mano, apretar sobre la imagen es agarrarla, y
     // ni la pizarra tiene que empezar un trazo ni el video que darse por tocado.
     e.addEventListener('pointerdown', ev => {
         const conMano = ev.button === 1 || (ev.button === 0 && (sesion.mano || sesion.espacio));
-        if (!conMano) return;
+        if (!conMano || sesion.pinza) return;
         ev.preventDefault();
         ev.stopPropagation();
         if (sesion.espacio) sesion.espacioUsado = true;
