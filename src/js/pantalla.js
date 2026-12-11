@@ -30,6 +30,12 @@ import * as redactor from './redactor.js';
 import * as dictado from './dictado.js';
 
 const sesion = {
+    /**
+     * Si `app.js` cableó el control. Abierta por la red no lo cablea —la
+     * segunda pantalla es de la Mac—, y sin control no hay segunda pantalla
+     * a la que contarle nada ni a quién preguntarle cuáles hay.
+     */
+    cableada: false,
     abierta: false,
     url: null,
     /** Las pantallas que hay AHORA, tal como las contó el proceso principal. */
@@ -135,6 +141,7 @@ function pintar() {
 /** Le dice a la otra ventana qué render abrir. */
 export async function mostrar(url, media) {
     sesion.url = url || null;
+    if (!sesion.cableada) return;
     await revisar();
     if (!sesion.abierta) return;
     await contarleTodo();
@@ -296,6 +303,7 @@ export async function cerrar() {
 }
 
 export function wire() {
+    sesion.cableada = true;
     // El desplegable es el interruptor: «Apagada» trae el render de vuelta y
     // cualquier otra fila lo manda —o lo muda— a esa pantalla. Un selector de
     // destino con un interruptor aparte dejaba un cuarto estado que no se puede

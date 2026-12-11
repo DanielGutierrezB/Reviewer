@@ -1,46 +1,53 @@
-/* Reviewer abierta desde el iPad o el celular. Esta hoja la agrega
-   `main/servidor.js` solo a la página que sirve por la red; la ventana de la
-   Mac no la carga nunca.
+/* Reviewer abierta desde el iPad o el celular. `index.html` enlaza esta hoja
+   siempre, y todo lo de acá cuelga de `data-remoto` en la etiqueta raíz, que
+   escribe `main/servidor.js` solo en la página que sirve por la red. Es la
+   misma señal que lee el JavaScript (`enLaRed` en `js/chrome.js`): lo que la
+   ventana remota muestra distinto se decide en un solo lugar y no según el
+   ancho de la pantalla, que dice si algo entra y no de quién es.
 
    Lo que se esconde acá es lo que desde otro dispositivo no tiene a dónde ir:
-   el diálogo de elegir carpeta, el Finder de la Mac, el micrófono y el dictado
-   —el modelo corre en la Mac—, Audio Pro, el render, Ajustes y las referencias
-   del curso, que se eligen con el diálogo de la Mac. Esos canales igual
-   contestan su valor de reposo (ver `engine/canales.js`); esconder el botón es
-   para que nadie lo apriete y lea «esto se hace desde la Mac» en un cartel.
+   el diálogo de elegir carpeta y el cambiar de carpeta —la elige la Mac, y el
+   iPad se suma a esa—, el Finder de la Mac, el micrófono y el dictado —el
+   modelo corre en la Mac—, Audio Pro, las pestañas de Render, la segunda
+   pantalla, el interruptor de la red, Ajustes y las referencias del curso,
+   que se eligen con el diálogo de la Mac. `js/app.js` no los cablea; esto es
+   para que no queden botones que no hacen nada.
 
    Copiar la ruta NO está: por la red copia el navegador, en el portapapeles del
-   iPad, que es donde se va a pegar (ver `js/navegador.js`).
-
-   Ajustes merece una línea aparte: guardar desde ahí manda el micrófono que
-   está elegido en la pantalla, y en un iPad la lista de micrófonos de la Mac
-   está vacía. Un cambio inocente de idioma pisaría el micrófono de la Mac. */
-#btn-ajustes,
-#btn-elegir,
-#micro-barra,
-[data-dictar],
-#btn-audio,
-#vistas,
-#btn-abrir-carpeta,
-#btn-ref-agregar { display: none !important; }
+   iPad, que es donde se va a pegar (ver `js/navegador.js`). */
+:root[data-remoto] :is(
+    #btn-ajustes,
+    #btn-elegir,
+    #btn-cambiar,
+    #micro-barra,
+    [data-dictar],
+    #btn-audio,
+    #vistas,
+    #pantalla-barra,
+    #remoto-barra,
+    #btn-abrir-carpeta,
+    #btn-ref-agregar
+) { display: none !important; }
 
 /* El chip de la carpeta abre el Finder de la Mac. Acá queda como rótulo —dice
    qué curso se está mirando, que en el iPad también se quiere saber— y deja
    de ser un botón que no hace nada. */
-#chip-carpeta { pointer-events: none; }
+:root[data-remoto] #chip-carpeta { pointer-events: none; }
 
 /* El clip del redactor: la cámara o el carrete del teléfono, subidos a la Mac.
    En la Mac no hace falta, porque ahí los archivos se sueltan o se pegan. */
-#redactor-adjuntar { display: flex; }
+:root:not([data-remoto]) #redactor-adjuntar { display: none; }
 
 /* Sin los botones de la ventana de macOS a la izquierda, el lugar que la barra
-   les reservaba es un hueco. */
-.topbar { padding-left: 16px; }
+   les reservaba es un hueco. Con la especificidad de `.topbar` y nada más: en
+   el celular `tactil.css`, que va después, lo cambia por el borde de la
+   pantalla. */
+:where(:root[data-remoto]) .topbar { padding-left: 16px; }
 
 /* El estado de la conexión con la Mac. Arriba y al medio, sobre todo: es lo
    único que importa mientras no hay conexión, y abajo lo taparía el teclado
    del iPad justo cuando se está escribiendo un comentario. */
-.remoto-aviso {
+:root[data-remoto] .remoto-aviso {
     position: fixed;
     top: 10px;
     left: 50%;
@@ -57,5 +64,5 @@
     z-index: 90;
     max-width: 90vw;
 }
-.remoto-aviso.is-mal { border-color: rgba(242, 100, 107, .6); color: #ffc9cc; }
-.remoto-aviso.is-bien { border-color: rgba(62, 207, 142, .5); }
+:root[data-remoto] .remoto-aviso.is-mal { border-color: rgba(242, 100, 107, .6); color: #ffc9cc; }
+:root[data-remoto] .remoto-aviso.is-bien { border-color: rgba(62, 207, 142, .5); }

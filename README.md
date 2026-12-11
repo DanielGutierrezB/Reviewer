@@ -346,25 +346,32 @@ no se prende, y lo dice. No hay usuarios ni contraseña —quién puede llegar l
 decide Tailscale—, y por eso rechaza un `Host` o un `Origin` que no sean los
 suyos: una página cualquiera abierta en el iPad no puede hablarle.
 
-**Desde afuera se revisa:** abrir una de las carpetas recientes, mirar, saltar,
-comentar, adjuntar, exportar. Lo que toca la Mac como máquina —el diálogo de
-elegir carpeta, el Finder, el micrófono y el dictado, la segunda pantalla, el
-render, Audio Pro, la papelera, Ajustes— se queda en la Mac: esos botones no
-aparecen, y si alguien llama a esos canales igual, contestan algo inofensivo.
-Qué viaja y qué no está escrito en `engine/canales.js`.
+**Desde afuera se revisa:** sumarse a la carpeta que tiene abierta la Mac,
+mirar, saltar, comentar, adjuntar, exportar. Lo que toca la Mac como máquina
+—elegir o cambiar de carpeta, el Finder, el micrófono y el dictado, la segunda
+pantalla, el render, Audio Pro, la papelera, Ajustes— se queda en la Mac: esos
+botones no aparecen, la ventana remota no los cablea, y un canal de esos que
+igual se llame rechaza con un error que lo nombra. Qué viaja y qué no está
+escrito en `engine/canales.js`; que la ventana remota arranque y abra una clase
+sin llamar a ninguno lo prueba `tests/arranque.test.js`.
+
+**La carpeta la elige la Mac.** En el iPad, la pantalla de inicio muestra la
+que está abierta en la Mac y nada más. Si la Mac abre otra, los remotos la
+siguen solos: lo que tenían en pantalla ya queda afuera del cerco. Un remoto no
+puede cambiarla, y por eso el video que la Mac está mirando no se corta porque
+alguien entró desde el sillón.
 
 **Lo que pide un remoto queda adentro de la carpeta abierta.** Cada canal que
 viaja declara qué rutas trae, y el servidor las compara —con los enlaces
 simbólicos resueltos, y sin aceptar `..`— contra la carpeta abierta antes de
-pasarle el pedido a nadie (`engine/confinar.js`). Abrir otra carpeta desde el
-iPad es abrir una de las recientes. La ventana de la Mac no pasa por ahí: es la
-del dueño.
+pasarle el pedido a nadie (`engine/confinar.js`). La ventana de la Mac no pasa
+por ahí: es la del dueño.
 
 **Los ajustes de la Mac no salen ni entran.** Por la red se leen recortados
 —paneles, fondo y atajos; nada del modelo ni la clave de API, ver `POR_LA_RED`
 en `engine/ajustes.js`— y no se escriben: lo que el iPad elige para su pantalla
-lo guarda Safari en el iPad. Ningún mensaje que lleve la clave sale por el
-socket, venga del canal que venga.
+lo guarda Safari en el iPad. Ningún mensaje que lleve la clave —ni el token
+de Adobe— sale por el socket, venga del canal que venga.
 
 **Fotos desde el teléfono.** El clip del redactor y el de cada comentario abren
 la cámara o el carrete; la foto sube a la caché de la Mac (`POST /subir`, hasta

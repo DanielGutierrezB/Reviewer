@@ -16,7 +16,7 @@
  * y es la que mantiene a `main/comentarios.js` sin estado propio.
  */
 
-const { dialog, ipcMain, shell } = require('electron');
+const { dialog, shell } = require('electron');
 const fs = require('fs');
 const path = require('path');
 
@@ -211,12 +211,70 @@ function claseParaVentana(clase) {
     };
 }
 
+/**
+ * Lee `raiz` del disco y la deja como la carpeta abierta.
+ *
+ * La comparten abrir —que es de la Mac— y releer, que es como un remoto se
+ * suma a la carpeta de la Mac o le pide la última foto del disco. Releer lleva
+ * `siSigue`: el escaneo tarda, y si mientras tanto la Mac abrió otra, adoptar
+ * lo leído la devolvería a la de antes y le vaciaría la lista blanca en medio
+ * del video que está mirando. Ahí no se adopta nada; el remoto se entera de la
+ * carpeta nueva por `carpeta-cambia`.
+ *
+ * Cambiar de carpeta se les avisa a los demás —a los remotos, si fue la Mac—:
+ * lo que tenían en pantalla ya cae afuera del cerco, y lo siguen.
+ */
+async function adoptar(raiz, e, { siSigue = false } = {}) {
+    const empezo = Date.now();
+    const leido = await versiones.escanear(raiz);
+    if (leido.error) {
+        puente.anotar('carpeta.error', { error: leido.error });
+        return { ok: false, error: leido.error };
+    }
+    if (siSigue && (!abierta || abierta.raiz !== leido.raiz)) {
+        return { ok: false, error: 'La Mac cambió de carpeta mientras se leía.' };
+    }
+
+    // Solo si es OTRA carpeta. Releer la misma no puede quitarle a nadie el
+    // proxy o los PNG que está mirando: se habilitaron para esta carpeta y
+    // siguen siendo de ella.
+    const otra = !abierta || abierta.raiz !== leido.raiz;
+    if (otra) puente.olvidarPermitidas();
+    abierta = leido;
+    for (const ruta of versiones.rutasDe(leido.clases)) puente.permitir(ruta, e);
+    vigilar(raiz);
+    // Primero, la ruta de los documentos de `Feedback/` con la de esta
+    // máquina: la carpeta pudo haberse abierto antes en otra computadora,
+    // o haberse movido, y todo lo que viene después la usa.
+    const corregidos = entregaLib.corregirBase(raiz);
+    if (corregidos) puente.anotar('feedback.ruta', { corregidos });
+    // Lo que Claude marcó mientras la carpeta estaba cerrada.
+    recogerHechos(raiz);
+    vigilarEntrega(raiz);
+    puente.alAbrirCarpeta(raiz);
+
+    puente.anotar('carpeta.abierta', {
+        clases: leido.clases.length,
+        versiones: leido.clases.reduce((n, c) => n + c.versiones.length, 0),
+        conAudioProcesado: leido.clases.filter(c => c.ultima && c.ultima.audioProcesado).length,
+        ms: Date.now() - empezo
+    });
+    if (otra) puente.mandar('carpeta-cambia', { raiz: leido.raiz }, e);
+
+    return {
+        ok: true,
+        raiz,
+        clases: leido.clases.map(claseParaVentana),
+        general: generalLib.leer(raiz)
+    };
+}
+
 function registrar(dependencias) {
     puente = { ...puente, ...dependencias };
 
     // ─── Abrir una carpeta ────────────────────────────────────────────
 
-    ipcMain.handle('elegir-carpeta', async () => {
+    puente.handle('elegir-carpeta', async () => {
         const r = await dialog.showOpenDialog(puente.ventanaPrincipal(), {
             properties: ['openDirectory'],
             buttonLabel: 'Revisar',
@@ -225,53 +283,24 @@ function registrar(dependencias) {
         return r.canceled ? null : r.filePaths[0];
     });
 
-    ipcMain.handle('carpetas-recientes', () => {
+    puente.handle('carpetas-recientes', () => {
         const { carpetasRecientes } = ajustesLib.leer();
         return carpetasRecientes.map(ruta => ({ ruta, existe: fs.existsSync(ruta) }));
     });
 
-    ipcMain.handle('olvidar-carpeta', (e, ruta) => ajustesLib.olvidarCarpeta(ruta).carpetasRecientes);
+    puente.handle('olvidar-carpeta', (e, ruta) => ajustesLib.olvidarCarpeta(ruta).carpetasRecientes);
 
-    ipcMain.handle('abrir-carpeta', async (e, raiz) => {
-        const empezo = Date.now();
-        const leido = await versiones.escanear(raiz);
-        if (leido.error) {
-            puente.anotar('carpeta.error', { error: leido.error });
-            return { ok: false, error: leido.error };
-        }
+    puente.handle('abrir-carpeta', async (e, raiz) => {
+        const r = await adoptar(raiz, e);
+        if (r.ok) ajustesLib.recordarCarpeta(raiz);
+        return r;
+    });
 
-        // Solo si es OTRA carpeta. Releer la misma —recargar, o el iPad que
-        // abre la que la Mac ya tiene abierta— no puede quitarle a nadie el
-        // proxy o los PNG que está mirando: se habilitaron para esta carpeta y
-        // siguen siendo de ella.
-        if (!abierta || abierta.raiz !== leido.raiz) puente.olvidarPermitidas();
-        abierta = leido;
-        for (const ruta of versiones.rutasDe(leido.clases)) puente.permitir(ruta);
-        ajustesLib.recordarCarpeta(raiz);
-        vigilar(raiz);
-        // Primero, la ruta de los documentos de `Feedback/` con la de esta
-        // máquina: la carpeta pudo haberse abierto antes en otra computadora,
-        // o haberse movido, y todo lo que viene después la usa.
-        const corregidos = entregaLib.corregirBase(raiz);
-        if (corregidos) puente.anotar('feedback.ruta', { corregidos });
-        // Lo que Claude marcó mientras la carpeta estaba cerrada.
-        recogerHechos(raiz);
-        vigilarEntrega(raiz);
-        puente.alAbrirCarpeta(raiz);
+    puente.handle('carpeta-abierta', () => (abierta ? abierta.raiz : null));
 
-        puente.anotar('carpeta.abierta', {
-            clases: leido.clases.length,
-            versiones: leido.clases.reduce((n, c) => n + c.versiones.length, 0),
-            conAudioProcesado: leido.clases.filter(c => c.ultima && c.ultima.audioProcesado).length,
-            ms: Date.now() - empezo
-        });
-
-        return {
-            ok: true,
-            raiz,
-            clases: leido.clases.map(claseParaVentana),
-            general: generalLib.leer(raiz)
-        };
+    puente.handle('releer-carpeta', e => {
+        if (!abierta) return { ok: false, error: 'La Mac no tiene ninguna carpeta abierta.' };
+        return adoptar(abierta.raiz, e, { siSigue: true });
     });
 
     /**
@@ -281,31 +310,52 @@ function registrar(dependencias) {
      * ventana lo muestra en el lugar del video, porque una espera de tres minutos
      * sin nada en pantalla se lee como una app colgada.
      */
-    ipcMain.handle('preparar-video', async (e, ruta) => {
+    puente.handle('preparar-video', async (e, ruta) => {
         const encontrado = versionAbierta(ruta);
         if (!encontrado) return { ok: false, error: 'Ese video no es de la carpeta abierta.' };
 
         const media = encontrado.version.media;
         if (!media.ok) return { ok: false, error: media.error };
 
+        // Por la red se manda la versión liviana, siempre. El criterio es otro
+        // que el del proxy de la ventana: ahí la pregunta es si el reproductor
+        // entiende el códec, y acá es cuánto pesa cruzar un túnel. Un render
+        // que en la Mac se abre tal cual puede ser de 870 MB, y por la subida
+        // de una conexión hogareña eso no se reproduce.
+        if (e && e.remoto) {
+            const motivo = 'para mandarlo por la red';
+            const listo = proxy.yaHechoLiviano(ruta);
+            if (listo) return { ok: true, url: puente.permitir(listo, e), proxy: true, reusado: true, media };
+
+            puente.mandar('proxy-avance', { ruta, pct: 0, motivo }, e);
+            puente.anotar('proxy.liviano', { ancho: media.anchoReal, dur: media.duracion });
+            const l = await proxy.armarLiviano(ruta, media, pct => puente.mandar('proxy-avance', { ruta, pct, motivo }, e));
+            puente.mandar('proxy-avance', { ruta, pct: 1, motivo, listo: true }, e);
+            if (!l.ok) {
+                puente.anotar('proxy.liviano-falla', { error: l.error });
+                return { ok: false, error: `No se pudo preparar el video: ${l.error}` };
+            }
+            return { ok: true, url: puente.permitir(l.ruta, e), proxy: true, reusado: Boolean(l.reusado), media };
+        }
+
         const falta = proxy.haceFalta(media);
         if (!falta.hace) {
-            return { ok: true, url: puente.permitir(ruta), proxy: false, media };
+            return { ok: true, url: puente.permitir(ruta, e), proxy: false, media };
         }
 
         const hecho = proxy.yaHecho(ruta);
-        if (hecho) return { ok: true, url: puente.permitir(hecho), proxy: true, reusado: true, media };
+        if (hecho) return { ok: true, url: puente.permitir(hecho, e), proxy: true, reusado: true, media };
 
-        puente.mandar('proxy-avance', { ruta, pct: 0, motivo: falta.motivo });
+        puente.mandar('proxy-avance', { ruta, pct: 0, motivo: falta.motivo }, e);
         puente.anotar('proxy.arma', { codec: media.codec, pixFmt: media.pixFmt });
-        const r = await proxy.armar(ruta, media, pct => puente.mandar('proxy-avance', { ruta, pct, motivo: falta.motivo }));
-        puente.mandar('proxy-avance', { ruta, pct: 1, motivo: falta.motivo, listo: true });
+        const r = await proxy.armar(ruta, media, pct => puente.mandar('proxy-avance', { ruta, pct, motivo: falta.motivo }, e));
+        puente.mandar('proxy-avance', { ruta, pct: 1, motivo: falta.motivo, listo: true }, e);
 
         if (!r.ok) {
             puente.anotar('proxy.falla', { error: r.error });
             return { ok: false, error: `No se pudo preparar el video: ${r.error}` };
         }
-        return { ok: true, url: puente.permitir(r.ruta), proxy: true, reusado: false, media };
+        return { ok: true, url: puente.permitir(r.ruta, e), proxy: true, reusado: false, media };
     });
 
     /**
@@ -314,7 +364,7 @@ function registrar(dependencias) {
      * Del ORIGINAL y no del proxy, como los cuadros: lo que hay que ver es el
      * audio que va a entregar Claude, no una recompresión.
      */
-    ipcMain.handle('forma-de-onda', async (e, ruta) => {
+    puente.handle('forma-de-onda', async (e, ruta) => {
         const encontrado = versionAbierta(ruta);
         if (!encontrado) return { ok: false, error: 'Ese video no es de la carpeta abierta.' };
         const { version } = encontrado;
@@ -339,7 +389,7 @@ function registrar(dependencias) {
      * pasa cuando rehace un tramo que el editor pidió cambiar— y abrir una foto
      * vieja mostraría el montaje de antes.
      */
-    ipcMain.handle('abrir-edicion', (e, ruta) => {
+    puente.handle('abrir-edicion', (e, ruta) => {
         const encontrado = versionAbierta(ruta);
         if (!encontrado) return { ok: false, error: 'Esa edición no es de la carpeta abierta.' };
 
@@ -351,7 +401,7 @@ function registrar(dependencias) {
         }
 
         const urls = {};
-        for (const archivo of leido.edicion.archivos) urls[archivo] = puente.permitir(archivo);
+        for (const archivo of leido.edicion.archivos) urls[archivo] = puente.permitir(archivo, e);
 
         puente.anotar('edicion.abierta', {
             shots: leido.edicion.shots.length,
@@ -370,16 +420,16 @@ function registrar(dependencias) {
     // clases y viven en la raíz— y los otros son de un render. Es la misma
     // línea que separa `engine/general.js` de `engine/comentarios.js`.
 
-    ipcMain.handle('general-leer', () => (abierta ? generalLib.leer(abierta.raiz) : null));
+    puente.handle('general-leer', () => (abierta ? generalLib.leer(abierta.raiz) : null));
 
-    ipcMain.handle('general-guardar', (e, texto) => {
+    puente.handle('general-guardar', (e, texto) => {
         if (!abierta) return null;
         const r = generalLib.guardar(abierta.raiz, texto);
         puente.anotar('general.guarda', { vacio: !r.texto, rehechos: r.rehechos });
         return r;
     });
 
-    ipcMain.handle('referencias-agregar', async (e, { nombre, bytes, origen } = {}) => {
+    puente.handle('referencias-agregar', async (e, { nombre, bytes, origen } = {}) => {
         if (!abierta) return null;
         const lista = referenciasLib.agregar(abierta.raiz, {
             nombre,
@@ -387,14 +437,14 @@ function registrar(dependencias) {
             origen
         });
         generalLib.rehacerFeedbacks(abierta.raiz);
-        return lista.map(r => ({ ...r, url: r.falta ? null : puente.permitir(r.ruta) }));
+        return lista.map(r => ({ ...r, url: r.falta ? null : puente.permitir(r.ruta, e) }));
     });
 
-    ipcMain.handle('referencias-quitar', (e, file) => {
+    puente.handle('referencias-quitar', (e, file) => {
         if (!abierta) return null;
         const lista = referenciasLib.quitar(abierta.raiz, file);
         generalLib.rehacerFeedbacks(abierta.raiz);
-        return lista.map(r => ({ ...r, url: r.falta ? null : puente.permitir(r.ruta) }));
+        return lista.map(r => ({ ...r, url: r.falta ? null : puente.permitir(r.ruta, e) }));
     });
 
     /**
@@ -408,7 +458,7 @@ function registrar(dependencias) {
      * este momento, y la ventana se va enterando de por cuál va: con un curso
      * entero son varios segundos por clase y sin aviso parecería colgado.
      */
-    ipcMain.handle('exportar-feedback', async (e, { clase } = {}) => {
+    puente.handle('exportar-feedback', async (e, { clase } = {}) => {
         if (!abierta) return { ok: false, error: 'No hay ninguna carpeta abierta.' };
 
         const empezo = Date.now();
@@ -420,7 +470,7 @@ function registrar(dependencias) {
             soloClase,
             config: ajustesLib.llmActivo(),
             contextoDe,
-            alAvanzar: avance => puente.mandar('exportar-avanza', avance)
+            alAvanzar: avance => puente.mandar('exportar-avanza', avance, e)
         });
         const r = exportarLib.exportar(abierta.raiz, abierta.clases, { soloClase, contextoDe });
         vigilarEntrega(abierta.raiz);
@@ -436,12 +486,12 @@ function registrar(dependencias) {
         return { ...r, encargos, hechos: hechos.length };
     });
 
-    ipcMain.handle('referencias-listar', () => {
+    puente.handle('referencias-listar', e => {
         if (!abierta) return [];
-        return referenciasLib.listar(abierta.raiz).map(r => ({ ...r, url: r.falta ? null : puente.permitir(r.ruta) }));
+        return referenciasLib.listar(abierta.raiz).map(r => ({ ...r, url: r.falta ? null : puente.permitir(r.ruta, e) }));
     });
 
-    ipcMain.handle('elegir-referencias', async () => {
+    puente.handle('elegir-referencias', async () => {
         const r = await dialog.showOpenDialog(puente.ventanaPrincipal(), {
             properties: ['openFile', 'multiSelections'],
             buttonLabel: 'Adjuntar',
@@ -463,7 +513,7 @@ function registrar(dependencias) {
         ocupada: archivo => puente.audioOcupado(archivo)
     });
 
-    ipcMain.handle('borrar-plan', (e, pedido) => {
+    puente.handle('borrar-plan', (e, pedido) => {
         if (!abierta) return { ok: false, error: 'No hay ninguna carpeta abierta.' };
         const p = planDe(pedido);
         if (p.problemas.length) return { ok: false, error: p.problemas.join(' ') };
@@ -475,7 +525,7 @@ function registrar(dependencias) {
         };
     });
 
-    ipcMain.handle('borrar-ejecutar', async (e, { firma, ...pedido } = {}) => {
+    puente.handle('borrar-ejecutar', async (e, { firma, ...pedido } = {}) => {
         if (!abierta) return { ok: false, error: 'No hay ninguna carpeta abierta.' };
         const p = planDe(pedido);
         if (p.problemas.length) return { ok: false, error: p.problemas.join(' ') };

@@ -11,24 +11,29 @@
  * listas que se despegan. Las pruebas de arquitectura también leen de acá: antes
  * parseaban el texto del preload con expresiones regulares.
  *
- * Cada entrada dice cómo viajan sus argumentos, porque no es uniforme:
+ * Cada entrada dice qué recibe su handler a partir de los argumentos con que
+ * se la llamó en la ventana, porque no es uniforme:
  *
- *   - `SIN`: `appInfo: () => invoke('app-info')`
- *   - `DIRECTO`: `prepararVideo: ruta => invoke('preparar-video', ruta)`
- *   - una lista: `comentarioAgregar: (ruta, comentario) =>
- *     invoke('comentario-agregar', { ruta, comentario })`
+ *   - `SIN`: `appInfo()` → el handler no recibe nada
+ *   - `DIRECTO`: `prepararVideo(ruta)` → recibe `ruta`
+ *   - una lista: `comentarioAgregar(ruta, comentario)` → recibe
+ *     `{ ruta, comentario }`
+ *
+ * Las dos ventanas mandan los argumentos sueltos, tal como se escribieron, y
+ * la cuenta la hace una sola vez el registro de `main.js` con `carga`.
  *
  * **Qué se permite por la red.** El alcance de la ventana remota es *revisar*:
  * mirar, comentar, exportar. Lo que toca la Mac como máquina —instalar,
  * actualizar, el Finder, los diálogos, el micrófono, la segunda pantalla, el
- * render, Audio Pro, la papelera— queda marcado `soloMac`.
+ * render, Audio Pro, la papelera, qué carpeta está abierta— queda `SOLO_MAC`.
  *
- * **Lo bloqueado sigue existiendo y contesta su valor de reposo.** El arranque
- * de la ventana llama a `pantallas()`, a `dependenciasEstado()` y a varios más
- * sin preguntar si puede, y un rechazo ahí no da un error legible: la ventana
- * remota queda a medio pintar. Cada `soloMac` lleva lo que el llamador espera
- * para seguir de largo —la forma exacta, mirada en quien la usa—, no un `null`
- * genérico que explota tres líneas más abajo.
+ * **Lo bloqueado no contesta nada por la red: rechaza.** La ventana remota no
+ * lo llama porque `src/js/app.js` no cablea lo que es de la Mac, y lo poco del
+ * flujo de revisar que en la Mac pasa por un canal de estos lo resuelve el
+ * navegador (`src/js/navegador.js`). Uno que igual llegue es un error de la
+ * ventana, y tiene que verse como tal: un dato falso con la forma justa lo
+ * dejaba pasar en silencio, y cada forma había que calibrarla contra cada
+ * llamador y mantenerla a mano.
  *
  * Se carga de dos maneras con los mismos bytes: `require` en Node (el main, el
  * servidor, las pruebas) y un `<script>` clásico en el navegador, que deja
@@ -51,9 +56,8 @@
      * Las rutas que trae un pedido por la red, y cómo se acotan.
      *
      * `ADENTRO` es adentro de la carpeta abierta: todo lo que nombra un render,
-     * un comentario o un archivo que se va a leer o copiar. `RECIENTE` es una
-     * de las carpetas que la Mac ya abrió —es la única forma de cambiar de
-     * carpeta desde el iPad, y la lista la escribió la Mac—.
+     * un comentario o un archivo que se va a leer o copiar. Es la única manera
+     * que hay: la carpeta la elige la Mac, y un remoto se suma a esa.
      *
      * **Cada canal que viaja por la red dice qué rutas trae, aunque sean
      * ninguna**, y el servidor rechaza al que no lo dice. Es una decisión por
@@ -68,14 +72,11 @@
      * es `carga.ruta`, y `entradas.*.origen` es el `origen` de cada entrada.
      */
     const ADENTRO = 'adentro';
-    const RECIENTE = 'reciente';
     const SIN_RUTAS = { remoto: true, rutas: {} };
     const conRutas = rutas => ({ remoto: true, rutas });
     /** Para los avisos, que no traen nada del cliente. */
     const REMOTO = { remoto: true };
-    /** Bloqueado por la red; por la red contesta `reposo`. */
-    const soloMac = reposo => ({ remoto: false, reposo });
-    /** Un aviso que no sale de la Mac: no necesita reposo, nunca llega. */
+    /** Bloqueado por la red. Un aviso así no sale de la Mac nunca. */
     const SOLO_MAC = { remoto: false };
 
     /**
@@ -90,15 +91,16 @@
      * y que los otros tienen que ver. Con `todos` le llegaría también al que lo
      * hizo, que ya repintó con lo que le contestó su pedido; repintar otra vez
      * es en el mejor caso trabajo tirado y en el peor un comentario a medio
-     * escribir que pierde el cursor. Lo que no viene de ningún pedido remoto lo
-     * pidió la Mac.
+     * escribir que pierde el cursor.
+     *
+     * Quién pidió lo dice el `e` que el registro le pasa al handler, y el
+     * handler se lo devuelve a `mandar`. Lo que se manda sin `e` —un vigía, un
+     * reloj, cualquier cosa que no está contestando un pedido— no lo pidió
+     * nadie, y le llega a la Mac y a todos los remotos sea cual sea el alcance.
      */
     const TODOS = 'todos';
     const QUIEN_PIDIO = 'quien-pidio';
     const LOS_DEMAS = 'los-demas';
-
-    const EN_LA_MAC = 'Esto se hace desde la Mac.';
-    const negado = (error = EN_LA_MAC) => ({ ok: false, error });
 
     function invocar(nombre, canal, args, permiso) {
         return { nombre, tipo: 'invoke', canal, args, ...permiso };
@@ -114,16 +116,13 @@
 
         // Pantalla completa. Sin argumento alterna. El aviso llega siempre, también
         // cuando la llenó el botón verde o el gesto del trackpad y no la app.
-        invocar('ventanaLlena', 'ventana-llena', DIRECTO, soloMac({ lleno: false })),
+        invocar('ventanaLlena', 'ventana-llena', DIRECTO, SOLO_MAC),
         escuchar('alCambiarVentanaLlena', 'ventana-llena-cambia', SOLO_MAC),
 
-        // Lo que falta en esta Mac y cómo instalarlo desde la app. Por la red la
-        // lista sale vacía y no «todo instalado»: `avisoAlAbrir` del arranque
-        // abre el cartel si falta algo, y con una lista vacía no falta nada que
-        // instalar desde un teléfono.
-        invocar('dependenciasEstado', 'dependencias-estado', SIN, soloMac([])),
-        invocar('dependenciasInstalar', 'dependencias-instalar', DIRECTO, soloMac(negado())),
-        invocar('dependenciasCancelar', 'dependencias-cancelar', DIRECTO, soloMac(false)),
+        // Lo que falta en esta Mac y cómo instalarlo desde la app.
+        invocar('dependenciasEstado', 'dependencias-estado', SIN, SOLO_MAC),
+        invocar('dependenciasInstalar', 'dependencias-instalar', DIRECTO, SOLO_MAC),
+        invocar('dependenciasCancelar', 'dependencias-cancelar', DIRECTO, SOLO_MAC),
         escuchar('alProgresoDependencias', 'dependencias-progreso', SOLO_MAC),
         invocar('anotar', 'registro-anotar', ['evento', 'datos'], SIN_RUTAS),
         invocar('registroTexto', 'registro-texto', SIN, SIN_RUTAS),
@@ -146,45 +145,45 @@
         // ella. Lo demás que se puede escribir es peor: cambiarle la url al
         // transporte de OpenAI desde la red mandaría la clave a otro servidor
         // en el próximo «Mejorar redacción». El navegador guarda lo suyo en
-        // su propio almacenamiento (ver `src/js/navegador.js`); el reposo es
-        // para un cliente que no lo haga.
-        invocar('ajustesParchear', 'ajustes-parchear', DIRECTO, soloMac(null)),
-        invocar('llmModelos', 'llm-modelos', DIRECTO, soloMac(negado())),
-        invocar('llmProbar', 'llm-probar', DIRECTO, soloMac(negado())),
+        // su propio almacenamiento (ver `src/js/navegador.js`).
+        invocar('ajustesParchear', 'ajustes-parchear', DIRECTO, SOLO_MAC),
+        invocar('llmModelos', 'llm-modelos', DIRECTO, SOLO_MAC),
+        invocar('llmProbar', 'llm-probar', DIRECTO, SOLO_MAC),
         // La sesión de Claude la tiene el CLI, y al CLI lo invoca el main: acá no
         // viaja ningún token porque no hay ninguno que guardar.
-        invocar('claudeSesion', 'claude-sesion', SIN, soloMac({ estado: 'no-se-sabe', resumen: EN_LA_MAC, modelos: [] })),
-        invocar('claudeSalir', 'claude-salir', SIN, soloMac(negado())),
-        invocar('cacheVaciar', 'cache-vaciar', SIN, soloMac(negado())),
+        invocar('claudeSesion', 'claude-sesion', SIN, SOLO_MAC),
+        invocar('claudeSalir', 'claude-salir', SIN, SOLO_MAC),
+        invocar('cacheVaciar', 'cache-vaciar', SIN, SOLO_MAC),
 
         // La consulta a GitHub y la descarga viven en el proceso principal, como
         // todo lo que sale a la red: la ventana tiene `connect-src 'self'` y no
         // podría ni intentarlo. Bajar e instalar van sin argumentos porque la url
         // y la ruta del instalador las recuerda el main; mandarlas desde acá sería
         // poder bajar o abrir cualquier cosa.
-        //
-        // Por la red, «no hay» con el motivo: `actualizar.js` lo escribe tal cual
-        // y no levanta la cajita de la barra.
-        invocar('actualizacionBuscar', 'actualizacion-buscar', SIN, soloMac({ hay: false, motivo: 'Las actualizaciones se buscan desde la Mac.' })),
-        invocar('actualizacionDescargar', 'actualizacion-descargar', SIN, soloMac(negado())),
-        invocar('actualizacionCancelar', 'actualizacion-cancelar', SIN, soloMac({ ok: false })),
-        invocar('actualizacionInstalar', 'actualizacion-instalar', SIN, soloMac(negado())),
+        invocar('actualizacionBuscar', 'actualizacion-buscar', SIN, SOLO_MAC),
+        invocar('actualizacionDescargar', 'actualizacion-descargar', SIN, SOLO_MAC),
+        invocar('actualizacionCancelar', 'actualizacion-cancelar', SIN, SOLO_MAC),
+        invocar('actualizacionInstalar', 'actualizacion-instalar', SIN, SOLO_MAC),
         escuchar('alAvanzarActualizacion', 'actualizacion-avanza', SOLO_MAC),
 
-        // El diálogo de elegir es de la Mac: por la red contesta lo mismo que
-        // cancelarlo. Las recientes sí viajan, y son el camino para abrir una
-        // carpeta desde el iPad.
-        invocar('elegirCarpeta', 'elegir-carpeta', SIN, soloMac(null)),
+        // Qué carpeta se revisa lo decide la Mac, y los remotos se suman a esa.
+        // Abrir otra desde el iPad le vaciaba la lista blanca del protocolo a la
+        // Mac a mitad de los pedidos de rango del video que estaba mirando, y
+        // abrir no puede ser abrir cualquier ruta: la carpeta abierta es el
+        // cerco de todo lo demás.
         //
-        // Abrir no puede ser abrir cualquier ruta: la carpeta abierta es el
-        // cerco de todo lo demás, y abrir `/Users` desde la red lo correría
-        // hasta ahí. Las recientes las escribió la Mac. Olvidar una es la ✕ de
-        // la misma lista, y la lista es una sola —el iPad no tiene la suya—:
-        // `carpetasRecientes` es la única clave de los ajustes que un remoto
-        // mueve, y la mueve el gesto de revisar, no una preferencia.
-        invocar('carpetasRecientes', 'carpetas-recientes', SIN, SIN_RUTAS),
-        invocar('olvidarCarpeta', 'olvidar-carpeta', DIRECTO, conRutas({ '.': RECIENTE })),
-        invocar('abrirCarpeta', 'abrir-carpeta', DIRECTO, conRutas({ '.': RECIENTE })),
+        // `carpetaAbierta` y `releerCarpeta` no llevan argumentos: un remoto no
+        // tiene cómo nombrar una carpeta, solo preguntar cuál es la de la Mac y
+        // volver a leerla. Cuando la Mac abre otra, `alCambiarCarpeta` les avisa
+        // a los remotos para que la sigan, porque la de antes ya queda afuera
+        // del cerco.
+        invocar('elegirCarpeta', 'elegir-carpeta', SIN, SOLO_MAC),
+        invocar('carpetasRecientes', 'carpetas-recientes', SIN, SOLO_MAC),
+        invocar('olvidarCarpeta', 'olvidar-carpeta', DIRECTO, SOLO_MAC),
+        invocar('abrirCarpeta', 'abrir-carpeta', DIRECTO, SOLO_MAC),
+        invocar('carpetaAbierta', 'carpeta-abierta', SIN, SIN_RUTAS),
+        invocar('releerCarpeta', 'releer-carpeta', SIN, SIN_RUTAS),
+        escuchar('alCambiarCarpeta', 'carpeta-cambia', REMOTO, LOS_DEMAS),
         invocar('prepararVideo', 'preparar-video', DIRECTO, conRutas({ '.': ADENTRO })),
         invocar('formaDeOnda', 'forma-de-onda', DIRECTO, conRutas({ '.': ADENTRO })),
 
@@ -192,19 +191,15 @@
         // ningún sentido: la ventana pide y recibe estado —si hay sesión, de
         // quién, y si quedan créditos—, y el que lo guarda y lo manda es el
         // proceso principal. Pegar un token a mano va en una sola dirección.
-        //
-        // Por la red no se llega a ninguno de los de sesión: `audioCandidatas`
-        // contesta que no y el modo de elegir no se abre. Igual llevan la forma
-        // de `estadoDeSesion`, por si alguien los llama de otro lado.
-        invocar('adobeEstado', 'adobe-estado', SIN, soloMac({ conectado: false, como: null, email: null, verificando: false, limite: null })),
-        invocar('adobeVerificar', 'adobe-verificar', SIN, soloMac({ conectado: false, como: null, email: null, verificando: false, limite: null })),
-        invocar('adobeEntrar', 'adobe-entrar', SIN, soloMac({ conectado: false, como: null, email: null, verificando: false, limite: null })),
-        invocar('adobeSalir', 'adobe-salir', SIN, soloMac({ conectado: false, como: null, email: null, verificando: false, limite: null })),
-        invocar('adobeUsarToken', 'adobe-usar-token', DIRECTO, soloMac(negado())),
+        invocar('adobeEstado', 'adobe-estado', SIN, SOLO_MAC),
+        invocar('adobeVerificar', 'adobe-verificar', SIN, SOLO_MAC),
+        invocar('adobeEntrar', 'adobe-entrar', SIN, SOLO_MAC),
+        invocar('adobeSalir', 'adobe-salir', SIN, SOLO_MAC),
+        invocar('adobeUsarToken', 'adobe-usar-token', DIRECTO, SOLO_MAC),
         escuchar('alCambiarAdobe', 'adobe-cambia', SOLO_MAC),
-        invocar('audioCandidatas', 'audio-candidatas', SIN, soloMac(negado('Audio Pro se maneja desde la Mac.'))),
-        invocar('audioProcesar', 'audio-procesar', ['archivos'], soloMac(negado('Audio Pro se maneja desde la Mac.'))),
-        invocar('audioCancelar', 'audio-cancelar', SIN, soloMac({ ok: false })),
+        invocar('audioCandidatas', 'audio-candidatas', SIN, SOLO_MAC),
+        invocar('audioProcesar', 'audio-procesar', ['archivos'], SOLO_MAC),
+        invocar('audioCancelar', 'audio-cancelar', SIN, SOLO_MAC),
         escuchar('alAvanzarAudio', 'audio-avance', SOLO_MAC),
         // Procesar reemplaza el render en su lugar. `audioAntes` arma el mismo
         // video con el audio original, para escuchar la diferencia; `audioVolver`
@@ -213,7 +208,7 @@
         //
         // Escuchar el antes es revisar y viaja; deshacer el proceso, no.
         invocar('audioAntes', 'audio-antes', DIRECTO, conRutas({ '.': ADENTRO })),
-        invocar('audioVolver', 'audio-volver', DIRECTO, soloMac(negado('Audio Pro se maneja desde la Mac.'))),
+        invocar('audioVolver', 'audio-volver', DIRECTO, SOLO_MAC),
         escuchar('alReemplazarAudio', 'audio-reemplazado', REMOTO),
         // Mandar clases a la papelera del Mac. La ventana manda qué renglones y
         // con qué alcance, nunca rutas: lo que se tira lo arma el main con la
@@ -221,8 +216,8 @@
         //
         // Por la red no: el diálogo que confirma es de la Mac, y tirar renders
         // desde un teléfono que se resbala en la mano no es revisar.
-        invocar('borrarPlan', 'borrar-plan', ['ids', 'alcance'], soloMac(negado('Mandar clases a la papelera se hace desde la Mac.'))),
-        invocar('borrarEjecutar', 'borrar-ejecutar', ['ids', 'alcance', 'firma'], soloMac(negado('Mandar clases a la papelera se hace desde la Mac.'))),
+        invocar('borrarPlan', 'borrar-plan', ['ids', 'alcance'], SOLO_MAC),
+        invocar('borrarEjecutar', 'borrar-ejecutar', ['ids', 'alcance', 'firma'], SOLO_MAC),
         invocar('abrirEdicion', 'abrir-edicion', DIRECTO, conRutas({ '.': ADENTRO })),
         // `clase` es un id que se busca entre las clases escaneadas, no una ruta:
         // el nombre del documento sale de la clase que se encontró.
@@ -248,7 +243,7 @@
         // un nombre adentro de la carpeta de la versión, y el motor lo acota a
         // ella.
         invocar('adjuntosUsos', 'adjuntos-usos', SIN, SIN_RUTAS),
-        invocar('elegirAdjuntos', 'elegir-adjuntos', SIN, soloMac([])),
+        invocar('elegirAdjuntos', 'elegir-adjuntos', SIN, SOLO_MAC),
         invocar('adjuntoOjear', 'adjunto-ojear', DIRECTO, conRutas({ '.': ADENTRO })),
         invocar('comentarioAdjuntar', 'comentario-adjuntar', ['ruta', 'id', 'entradas'], conRutas({ ruta: ADENTRO, 'entradas.*.origen': ADENTRO })),
         invocar('comentarioAdjuntoQuitar', 'comentario-adjunto-quitar', ['ruta', 'id', 'archivo'], conRutas({ ruta: ADENTRO })),
@@ -261,7 +256,7 @@
         invocar('referenciasAgregar', 'referencias-agregar', DIRECTO, conRutas({ origen: ADENTRO })),
         // Un nombre adentro de `_referencias/`, que el motor recorta a su `basename`.
         invocar('referenciasQuitar', 'referencias-quitar', DIRECTO, SIN_RUTAS),
-        invocar('elegirReferencias', 'elegir-referencias', SIN, soloMac([])),
+        invocar('elegirReferencias', 'elegir-referencias', SIN, SOLO_MAC),
 
         // El `origen` de refinar es «escrito» o «dictado»: dice de dónde salió
         // el texto, no un archivo.
@@ -269,76 +264,61 @@
         invocar('instruccionBorrar', 'instruccion-borrar', DIRECTO, conRutas({ '.': ADENTRO })),
 
         // El modelo de voz corre en la Mac y el micrófono es el del que habla:
-        // por la red no hay cómo juntarlos. `dictado.js` escribe el `motivo` al
-        // lado del botón, que es donde el editor lo va a buscar.
-        invocar('dictadoEstado', 'dictado-estado', SIN, soloMac({ ok: false, motivo: 'El dictado funciona en la Mac.', listo: false })),
-        invocar('dictadoEmpezar', 'dictado-empezar', SIN, soloMac({ ok: false, motivo: 'El dictado funciona en la Mac.' })),
-        invocar('dictadoTrozo', 'dictado-trozo', DIRECTO, soloMac(null)),
-        invocar('dictadoLeer', 'dictado-leer', DIRECTO, soloMac({ ok: false, motivo: 'El dictado funciona en la Mac.' })),
-        invocar('dictadoCerrar', 'dictado-cerrar', SIN, soloMac(null)),
+        // por la red no hay cómo juntarlos.
+        invocar('dictadoEstado', 'dictado-estado', SIN, SOLO_MAC),
+        invocar('dictadoEmpezar', 'dictado-empezar', SIN, SOLO_MAC),
+        invocar('dictadoTrozo', 'dictado-trozo', DIRECTO, SOLO_MAC),
+        invocar('dictadoLeer', 'dictado-leer', DIRECTO, SOLO_MAC),
+        invocar('dictadoCerrar', 'dictado-cerrar', SIN, SOLO_MAC),
 
         // El Finder, el portapapeles y el diálogo de confirmar son de la Mac.
-        // `confirmar` contesta «no»: lo que pregunta es siempre antes de algo que
-        // no se deshace, y un sí que nadie dio es lo único que no puede pasar.
-        // Hoy los dos que preguntan —mandar clases a la papelera y volver al
-        // audio original— son de la Mac de punta a punta, así que por la red no
-        // hay ninguno que llegue a preguntar.
-        // `abrirArchivo` contesta como `shell.openPath` cuando falla: con texto.
         // `copiar` por la red lo hace el navegador en su propio portapapeles,
         // que es el que el iPad va a pegar (ver `src/js/navegador.js`).
-        invocar('abrirEnFinder', 'abrir-en-finder', DIRECTO, soloMac(false)),
-        invocar('abrirArchivo', 'abrir-archivo', DIRECTO, soloMac('El Finder es de la Mac.')),
-        invocar('copiar', 'copiar', DIRECTO, soloMac(false)),
-        invocar('confirmar', 'confirmar', DIRECTO, soloMac(false)),
+        invocar('abrirEnFinder', 'abrir-en-finder', DIRECTO, SOLO_MAC),
+        invocar('abrirArchivo', 'abrir-archivo', DIRECTO, SOLO_MAC),
+        invocar('copiar', 'copiar', DIRECTO, SOLO_MAC),
+        invocar('confirmar', 'confirmar', DIRECTO, SOLO_MAC),
 
         // La ruta de lo que se suelta en la ventana. Es lo único que el renderer no
         // puede averiguar solo, y no tiene canal: la saca `webUtils` en el preload.
-        // Por la red un archivo soltado no tiene ruta en la Mac —es del iPad—, y
-        // `null` es justo lo que los llamadores ya saben atender: mandan los
-        // bytes en vez de la ruta.
-        { nombre: 'rutaDe', tipo: 'local', ...soloMac(null) },
+        // Por la red la contesta el navegador (ver `src/js/navegador.js`).
+        { nombre: 'rutaDe', tipo: 'local', ...SOLO_MAC },
 
         // La segunda pantalla. `decir` va de la ventana principal a la de mirar, y
         // `trazo` vuelve: lo que se dibuja con el Pencil en el iPad entra a la
         // misma pizarra que lo que se dibuja con el mouse en la Mac.
-        //
-        // Por la red, `pantallas` contesta con la forma entera y vacía: el
-        // arranque la llama, y la barra se esconde sola cuando no hay a dónde
-        // mandar el render.
-        invocar('pantallas', 'pantallas', SIN, soloMac({ pantallas: [], abierta: false, enId: null })),
+        invocar('pantallas', 'pantallas', SIN, SOLO_MAC),
         // Con el id de la pantalla: con un monitor vertical y el iPad enchufados a
         // la vez, «la otra» no existe y había que poder decir cuál.
-        invocar('pantallaAbrir', 'pantalla-abrir', DIRECTO, soloMac(negado('La segunda pantalla se maneja desde la Mac.'))),
-        invocar('pantallaCerrar', 'pantalla-cerrar', SIN, soloMac({ ok: true })),
-        invocar('pantallaDecir', 'pantalla-decir', DIRECTO, soloMac(null)),
-        invocar('pantallaTrazo', 'pantalla-trazo', DIRECTO, soloMac(null)),
-        invocar('pantallaMando', 'pantalla-mando', DIRECTO, soloMac(null)),
-        invocar('pantallaLista', 'pantalla-lista', SIN, soloMac(null)),
+        invocar('pantallaAbrir', 'pantalla-abrir', DIRECTO, SOLO_MAC),
+        invocar('pantallaCerrar', 'pantalla-cerrar', SIN, SOLO_MAC),
+        invocar('pantallaDecir', 'pantalla-decir', DIRECTO, SOLO_MAC),
+        invocar('pantallaTrazo', 'pantalla-trazo', DIRECTO, SOLO_MAC),
+        invocar('pantallaMando', 'pantalla-mando', DIRECTO, SOLO_MAC),
+        invocar('pantallaLista', 'pantalla-lista', SIN, SOLO_MAC),
 
         // El worker de render: la pestaña de Render pregunta y escucha, y puede
         // encenderlo y apagarlo. Nada más — quién lo lanza y con qué argumentos es
         // del main, que es el único que puede ocupar media máquina.
         //
-        // Por la red la pestaña queda como sin taller —`null` es lo que el main
-        // contesta cuando no hay ninguno—: encender seis ffmpeg desde el sillón
-        // no es revisar.
-        invocar('tallerEstado', 'taller-estado', SIN, soloMac(null)),
-        invocar('tallerArrancar', 'taller-arrancar', DIRECTO, soloMac(negado('El render se maneja desde la Mac.'))),
-        invocar('tallerParar', 'taller-parar', SIN, soloMac(null)),
-        invocar('tallerLog', 'taller-log', SIN, soloMac([])),
-        invocar('tallerCarpeta', 'taller-carpeta', SIN, soloMac(null)),
-        invocar('tallerElegir', 'taller-elegir', SIN, soloMac(negado('El render se maneja desde la Mac.'))),
+        // Por la red no: encender seis ffmpeg desde el sillón no es revisar.
+        invocar('tallerEstado', 'taller-estado', SIN, SOLO_MAC),
+        invocar('tallerArrancar', 'taller-arrancar', DIRECTO, SOLO_MAC),
+        invocar('tallerParar', 'taller-parar', SIN, SOLO_MAC),
+        invocar('tallerLog', 'taller-log', SIN, SOLO_MAC),
+        invocar('tallerCarpeta', 'taller-carpeta', SIN, SOLO_MAC),
+        invocar('tallerElegir', 'taller-elegir', SIN, SOLO_MAC),
 
         // El skill de Reviewer para Claude. `raiz` solo propone dónde guardarlo.
-        invocar('skillDatos', 'skill-datos', SIN, soloMac({ version: '—', nombre: 'reviewer', archivo: 'SKILL.md' })),
-        invocar('skillExportar', 'skill-exportar', ['raiz'], soloMac(negado())),
+        invocar('skillDatos', 'skill-datos', SIN, SOLO_MAC),
+        invocar('skillExportar', 'skill-exportar', ['raiz'], SOLO_MAC),
 
-        // Reviewer por Tailscale: el interruptor de la barra de arriba. Desde
-        // una ventana remota no se ve —`disponible: false` la esconde—: apagar el
-        // servidor desde el iPad sería cortarse la rama donde uno está sentado.
-        invocar('remotoEstado', 'remoto-estado', SIN, soloMac({ disponible: false })),
-        invocar('remotoEncender', 'remoto-encender', SIN, soloMac({ disponible: false })),
-        invocar('remotoApagar', 'remoto-apagar', SIN, soloMac({ disponible: false })),
+        // Reviewer por Tailscale: el interruptor de la barra de arriba. Por la
+        // red no: apagar el servidor desde el iPad sería cortarse la rama donde
+        // uno está sentado.
+        invocar('remotoEstado', 'remoto-estado', SIN, SOLO_MAC),
+        invocar('remotoEncender', 'remoto-encender', SIN, SOLO_MAC),
+        invocar('remotoApagar', 'remoto-apagar', SIN, SOLO_MAC),
         escuchar('alCambiarRemoto', 'remoto-cambia', SOLO_MAC),
 
         escuchar('alAvanzarProxy', 'proxy-avance', REMOTO, QUIEN_PIDIO),
@@ -365,18 +345,22 @@
         return NOMBRES.get(nombre) || null;
     }
 
+    /** El pedido que se atiende por `canal`, o `null`. */
+    function pedido(canal) {
+        return SUPERFICIE.find(e => e.tipo === 'invoke' && e.canal === canal) || null;
+    }
+
     /** El aviso que se manda por `canal`, o `null`. */
     function aviso(canal) {
         return SUPERFICIE.find(e => e.tipo === 'escuchar' && e.canal === canal) || null;
     }
 
     /**
-     * Lo que viaja por el canal, a partir de los argumentos con que se llamó.
+     * Lo que recibe el handler, a partir de los argumentos con que se llamó.
      *
-     * La usan el servidor —que recibe los argumentos sueltos, como se escribieron
-     * en la ventana— y las pruebas. El preload tiene su propia copia de estas
-     * tres líneas porque con `sandbox: true` no puede importar nada que no sea
-     * de Electron; `tests/remoto.test.js` compara las dos entrada por entrada.
+     * La usa el registro de `main.js` para los pedidos de la Mac, y el servidor
+     * para los de la red, que la necesita antes de atenderlos para acotar sus
+     * rutas. El preload ya no la copia: manda los argumentos sueltos.
      */
     function carga(entrada, valores) {
         if (entrada.args === SIN) return undefined;
@@ -424,9 +408,9 @@
 
     /** El argumento para `webPreferences.additionalArguments`. Solo lo que el preload usa. */
     function argumento() {
-        const datos = SUPERFICIE.map(({ nombre, tipo, canal, args }) => ({ nombre, tipo, canal, args }));
+        const datos = SUPERFICIE.map(({ nombre, tipo, canal }) => ({ nombre, tipo, canal }));
         return `${ARGUMENTO}${JSON.stringify(datos)}`;
     }
 
-    return { SUPERFICIE, TODOS, QUIEN_PIDIO, LOS_DEMAS, ADENTRO, RECIENTE, ARGUMENTO, porNombre, aviso, carga, rutasDe, argumento };
+    return { SUPERFICIE, TODOS, QUIEN_PIDIO, LOS_DEMAS, ADENTRO, ARGUMENTO, porNombre, pedido, aviso, carga, rutasDe, argumento };
 });

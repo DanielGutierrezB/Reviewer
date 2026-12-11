@@ -150,15 +150,18 @@ async function menuDeClase(id, e) {
     const clases = ids.map(i => estado.clases.find(c => c.id === i)).filter(Boolean);
     if (!clases.length) return;
 
-    const r = await window.rv.audioCandidatas();
+    // Por la red el menú es copiar y nada más (`seleccion.opciones`): Audio
+    // Pro es de la Mac, y no hay a quién preguntarle qué se puede procesar.
+    const red = enLaRed();
+    const r = red ? null : await window.rv.audioCandidatas();
     const opciones = seleccion.opciones(clases, {
         ocupada: archivo => Boolean(audio.etapaDe(archivo)),
         loteCorriendo: audio.corriendo(),
         eligiendoAudio: audio.eligiendo(),
-        candidatas: r.ok ? r.clases : null,
-        errorCandidatas: r.ok ? null : r.error,
+        candidatas: r && r.ok ? r.clases : null,
+        errorCandidatas: r && !r.ok ? r.error : null,
         redactandoEn: redactor.abierto() ? rutaActual() : null,
-        enLaRed: enLaRed()
+        enLaRed: red
     });
     const titulo = clases.length === 1 ? clases[0].nombre : `${clases.length} clases elegidas`;
     menuClases.abrir(e.clientX, e.clientY, { titulo, opciones }, op => hacerDelMenu(op));

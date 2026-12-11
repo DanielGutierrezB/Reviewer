@@ -75,7 +75,6 @@
 
 const fs = require('fs');
 const path = require('path');
-const { ipcMain } = require('electron');
 
 const adobe = require('../engine/adobe');
 const alineador = require('../engine/audiopro/align-to-original');
@@ -680,12 +679,12 @@ function procesadaAbierta(ruta) {
  * cuadro. Va a la caché y no se guarda el render original entero, que sería
  * duplicar gigas por un botón que se usa unas pocas veces por clase.
  */
-async function armarAntes(ruta) {
+async function armarAntes(ruta, e) {
     const hay = procesadaAbierta(ruta);
     if (hay.error) return { ok: false, error: hay.error };
 
     const destino = proxy.rutaDeAntes(ruta);
-    if (proceso.ficha(destino)) return { ok: true, url: puente.permitir(destino) };
+    if (proceso.ficha(destino)) return { ok: true, url: puente.permitir(destino, e) };
 
     // Lo que suena en la ventana: si el render necesita proxy, el «antes»
     // sale del proxy, o tampoco se podría reproducir.
@@ -702,11 +701,11 @@ async function armarAntes(ruta) {
     }
     try {
         await armandoAntes.get(destino);
-    } catch (e) {
-        puente.anotar('audio.antes-falla', { error: e.message });
-        return { ok: false, error: `No se pudo armar el antes: ${e.message}` };
+    } catch (err) {
+        puente.anotar('audio.antes-falla', { error: err.message });
+        return { ok: false, error: `No se pudo armar el antes: ${err.message}` };
     }
-    return { ok: true, url: puente.permitir(destino) };
+    return { ok: true, url: puente.permitir(destino, e) };
 }
 
 /**
@@ -764,7 +763,7 @@ function registrar(dependencias) {
     puente = { ...puente, ...dependencias };
 
     /** Las clases que se pueden procesar, con cuáles vienen marcadas. */
-    ipcMain.handle('audio-candidatas', async () => {
+    puente.handle('audio-candidatas', async () => {
         if (!puente.carpetaAbierta()) return { ok: false, error: 'No hay ninguna carpeta abierta.' };
         const ffmpeg = await binPaths.verificar();
         if (!ffmpeg.ok) return { ok: false, error: ffmpeg.error };
@@ -779,7 +778,7 @@ function registrar(dependencias) {
         return { ok: true, raiz: abierta.raiz, clases: proceso.candidatas(abierta.clases) };
     });
 
-    ipcMain.handle('audio-procesar', async (e, { archivos } = {}) => {
+    puente.handle('audio-procesar', async (e, { archivos } = {}) => {
         if (lote) return { ok: false, error: 'Ya hay un proceso corriendo.' };
         const abierta = puente.carpetaAbierta();
         if (!abierta) return { ok: false, error: 'No hay ninguna carpeta abierta.' };
@@ -815,7 +814,7 @@ function registrar(dependencias) {
         return arrancarLote(abierta.raiz, archivos);
     });
 
-    ipcMain.handle('audio-cancelar', () => {
+    puente.handle('audio-cancelar', () => {
         ponerPendiente(null);
         if (lote) {
             // Las clases en vuelo paran al terminar la etapa que están
@@ -828,8 +827,8 @@ function registrar(dependencias) {
         return { ok: true };
     });
 
-    ipcMain.handle('audio-antes', (e, ruta) => armarAntes(String(ruta || '')));
-    ipcMain.handle('audio-volver', (e, ruta) => volverAlOriginal(String(ruta || '')));
+    puente.handle('audio-antes', (e, ruta) => armarAntes(String(ruta || ''), e));
+    puente.handle('audio-volver', (e, ruta) => volverAlOriginal(String(ruta || '')));
 }
 
 module.exports = { registrar, ocupada };

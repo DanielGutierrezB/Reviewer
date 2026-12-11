@@ -465,8 +465,8 @@ const SECRETO = 'secreto';
  */
 const POR_LA_RED = {
     version: SALE,
-    // Las recientes viajan por su propio canal, con si existen o no: acá no
-    // hacen falta y son rutas de la Mac.
+    // Rutas de la Mac, y por la red no se ofrecen: un remoto se suma a la
+    // carpeta abierta y no elige otra.
     carpetasRecientes: NO_SALE,
     llm: {
         proveedor: NO_SALE,

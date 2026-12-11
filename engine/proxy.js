@@ -211,6 +211,11 @@ function yaHecho(rutaOriginal) {
     return listo(rutaDeProxy(rutaOriginal));
 }
 
+/** Lo mismo para la versión liviana, la que se manda por la red. */
+function yaHechoLiviano(rutaOriginal) {
+    return listo(rutaDeLiviano(rutaOriginal));
+}
+
 function argumentos(origen, destino, media) {
     const escala = media && media.anchoReal > ANCHO_MAXIMO
         // `-2` deja que ffmpeg elija el alto par que mantiene la proporción: un
@@ -437,6 +442,7 @@ module.exports = {
     rutaDeLiviano,
     enCache,
     yaHecho,
+    yaHechoLiviano,
     argumentos,
     armar,
     medidaLiviana,

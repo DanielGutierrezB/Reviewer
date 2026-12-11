@@ -91,8 +91,11 @@ function insertarMencion(token) {
         return;
     }
 
-    window.rv.copiar(token);
-    avisar('Copiado. Pegalo adentro de un comentario.');
+    // Por la red copia el navegador, y puede no dejar: se dice lo que pasó.
+    window.rv.copiar(token).then(pudo => {
+        if (pudo) avisar('Copiado. Pegalo adentro de un comentario.');
+        else avisar('El navegador no dejó copiar.', 'mal');
+    });
 }
 
 export function pintar() {

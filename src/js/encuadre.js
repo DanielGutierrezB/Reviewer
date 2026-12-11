@@ -31,12 +31,7 @@
 import { $, enCampoDeTexto } from './chrome.js';
 import * as reproductor from './reproductor.js';
 import * as iconos from './iconos.js';
-
-/**
- * Quien escucha. Lo pone `app.js`: la pizarra se reajusta a la nueva escala, y
- * suelta el trazo a medio hacer cuando se apoya el segundo dedo.
- */
-export const al = { cambio: () => {}, pellizco: () => {} };
+import * as dibujo from './dibujo.js';
 
 /** Hasta dónde se acerca: a 8× un cuadro de 1080 se ve píxel a píxel. */
 const MAXIMO = 8;
@@ -52,16 +47,18 @@ const sesion = {
     // El espacio apretado con la imagen acercada, y si ya se usó para arrastrar.
     espacio: false,
     espacioUsado: false,
-    arrastre: null,
-    // Un arrastre recién terminado: el clic que viene detrás no es un play.
+    // Lo que está moviendo la imagen, uno solo a la vez: `null`, la mano
+    // —`{ tipo: 'mano', puntero, x, y, ox, oy }`, la lleva el puntero que la
+    // agarró— o el pellizco —`{ tipo: 'pinza', d, escala, ux, uy }`, lo
+    // llevan los dos primeros dedos—.
+    gesto: null,
+    // Un gesto recién terminado: el clic que viene detrás no es un play.
     recienMovido: false,
     pendiente: 0,
-    // Los dedos apoyados sobre el escenario, por `pointerId`, y el pellizco
-    // en curso cuando hay dos.
-    dedos: new Map(),
-    pinza: null,
-    // Un lápiz apoyado: mientras dibuja, los dedos son la palma.
-    lapiz: 0
+    // Los dedos apoyados sobre el escenario, por `pointerId`. No son un gesto:
+    // el primero se anota aunque esté dibujando, porque si baja el segundo el
+    // pellizco sale de dónde están los dos.
+    dedos: new Map()
 };
 
 const lienzo = () => $('#lienzo');
@@ -115,7 +112,7 @@ function aplicar() {
     if (!sesion.pendiente) {
         sesion.pendiente = requestAnimationFrame(() => {
             sesion.pendiente = 0;
-            al.cambio();
+            dibujo.reajustar();
         });
     }
 }
@@ -143,7 +140,7 @@ function pintarCursor() {
     const e = escenario();
     const conMano = sesion.mano || sesion.espacio;
     e.classList.toggle('con-mano', conMano);
-    e.classList.toggle('arrastrando', Boolean(sesion.arrastre));
+    e.classList.toggle('arrastrando', sesion.gesto?.tipo === 'mano');
     $('#btn-mano').classList.toggle('is-activo', sesion.mano);
 }
 
@@ -171,28 +168,60 @@ function medirPinza() {
  * dos. Todo el gesto se calcula contra este comienzo y no paso a paso, porque
  * sumar sesenta cambios chicos por segundo acumula error y la imagen termina
  * resbalando debajo de los dedos.
+ *
+ * Le gana a la mano que estuviera llevando el primero: es el mismo gesto de
+ * Fotos, uno arrastra y el segundo que baja agrega la escala. Y la pizarra
+ * suelta el trazo que había empezado el primero, que era el comienzo del
+ * pellizco y no algo que el editor quiso marcar.
  */
 function empezarPinza() {
     const m = medirPinza();
     const caja = lienzo().getBoundingClientRect();
-    sesion.arrastre = null;
-    sesion.pinza = {
+    dibujo.soltarTrazo();
+    sesion.gesto = {
+        tipo: 'pinza',
         d: m.d,
         escala: sesion.escala,
         ux: (m.x - caja.left - sesion.x) / sesion.escala,
         uy: (m.y - caja.top - sesion.y) / sesion.escala
     };
+    pintarCursor();
 }
 
 /** El punto que quedó entre los dedos los sigue, a la escala que marcan. */
 function seguirPinza() {
-    const p = sesion.pinza;
+    const p = sesion.gesto;
     const m = medirPinza();
     const caja = lienzo().getBoundingClientRect();
     sesion.escala = Math.max(1, Math.min(MAXIMO, p.escala * m.d / p.d));
     sesion.x = m.x - caja.left - p.ux * sesion.escala;
     sesion.y = m.y - caja.top - p.uy * sesion.escala;
     aplicar();
+}
+
+/** Con la mano, el que la agarró la lleva. */
+function empezarMano(ev) {
+    sesion.gesto = { tipo: 'mano', puntero: ev.pointerId, x: ev.clientX, y: ev.clientY, ox: sesion.x, oy: sesion.y };
+    pintarCursor();
+}
+
+function seguirMano(ev) {
+    const g = sesion.gesto;
+    sesion.x = g.ox + ev.clientX - g.x;
+    sesion.y = g.oy + ev.clientY - g.y;
+    aplicar();
+}
+
+/**
+ * Todo gesto termina por acá. El clic que el navegador manda al soltar no es
+ * un play, y se marca hasta la vuelta siguiente porque ese clic llega en la
+ * misma tanda que el `pointerup`.
+ */
+function terminarGesto() {
+    sesion.gesto = null;
+    sesion.recienMovido = true;
+    setTimeout(() => { sesion.recienMovido = false; }, 0);
+    pintarCursor();
 }
 
 /** ⌘F: la imagen entera, encajada en el lugar que hay. */
@@ -260,95 +289,75 @@ export function wire() {
         aplicar();
     }, { passive: false });
 
-    // Los dedos. Se anotan en la fase de captura, antes que la pizarra: el
-    // primero sigue de largo y dibuja como siempre; el segundo no llega a la
-    // pizarra —no es otro trazo— y le pide que suelte el que empezó el
-    // primero. Mover y soltar se escuchan en la ventana porque el segundo
-    // dedo no tiene captura y puede levantarse afuera del escenario.
+    // Apretar se escucha en la fase de captura y en el escenario, ANTES de que
+    // llegue a la pizarra o al video. Un dedo solo sigue de largo y dibuja
+    // como siempre; el segundo no llega a la pizarra —no es otro trazo— y
+    // empieza el pellizco. Con la mano, apretar sobre la imagen es agarrarla,
+    // y ni la pizarra tiene que empezar un trazo ni el video que darse por
+    // tocado.
     //
-    // Con un lápiz apoyado los dedos no cuentan: es la palma, y acercar la
-    // imagen a mitad de un trazo lo correría de lugar.
+    // Con un lápiz apoyado los dedos no cuentan: es la palma (ver
+    // `trazo.rechazoDePalma`). Y el lápiz que se apoya corta el pellizco que
+    // hubiera, porque los dedos que lo hacían pasan a ser esa palma.
     e.addEventListener('pointerdown', ev => {
         if (ev.pointerType === 'pen') {
-            sesion.lapiz++;
             sesion.dedos.clear();
-            sesion.pinza = null;
-            return;
+            if (sesion.gesto?.tipo === 'pinza') terminarGesto();
+        } else if (ev.pointerType === 'touch' && !dibujo.lapizApoyado()) {
+            sesion.dedos.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+            if (sesion.dedos.size >= 2) {
+                ev.preventDefault();
+                ev.stopPropagation();
+                if (sesion.dedos.size === 2) empezarPinza();
+                return;
+            }
         }
-        if (ev.pointerType !== 'touch' || sesion.lapiz) return;
-        sesion.dedos.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
-        if (sesion.dedos.size < 2) return;
+        const conMano = ev.button === 1 || (ev.button === 0 && (sesion.mano || sesion.espacio));
+        if (!conMano) return;
         ev.preventDefault();
         ev.stopPropagation();
-        if (sesion.dedos.size === 2) {
-            al.pellizco();
-            empezarPinza();
-        }
+        // Un segundo puntero con un gesto en curso se frena igual, pero no
+        // le quita la imagen al primero: es la palma que se apoya mientras
+        // el lápiz arrastra con la mano.
+        if (sesion.gesto) return;
+        if (sesion.espacio) sesion.espacioUsado = true;
+        try { e.setPointerCapture(ev.pointerId); } catch (err) { /* se arrastra sin captura */ }
+        empezarMano(ev);
     }, true);
+
+    // Mover y soltar, en la ventana: el segundo dedo no tiene captura y puede
+    // levantarse afuera del escenario.
     window.addEventListener('pointermove', ev => {
         const dedo = sesion.dedos.get(ev.pointerId);
-        if (!dedo) return;
-        dedo.x = ev.clientX;
-        dedo.y = ev.clientY;
-        if (sesion.pinza && sesion.dedos.size === 2) seguirPinza();
-    }, true);
-    const levantar = ev => {
-        if (ev.pointerType === 'pen') {
-            sesion.lapiz = Math.max(0, sesion.lapiz - 1);
-            return;
+        if (dedo) {
+            dedo.x = ev.clientX;
+            dedo.y = ev.clientY;
         }
-        if (!sesion.dedos.delete(ev.pointerId)) return;
-        // Con un dedo que queda no se sigue moviendo: el pellizco termina
-        // cuando se levanta cualquiera de los dos, y volver a apoyar el
-        // segundo empieza otro desde donde quedó la imagen.
-        if (sesion.pinza) {
-            sesion.pinza = null;
-            sesion.recienMovido = true;
-            setTimeout(() => { sesion.recienMovido = false; }, 0);
+        const g = sesion.gesto;
+        if (g?.tipo === 'pinza' && dedo && sesion.dedos.size === 2) seguirPinza();
+        else if (g?.tipo === 'mano' && g.puntero === ev.pointerId) seguirMano(ev);
+    }, true);
+    // El pellizco termina cuando se levanta cualquiera de los dedos: con uno
+    // que queda no se sigue moviendo, y volver a apoyar el segundo empieza
+    // otro desde donde quedó la imagen.
+    const soltar = ev => {
+        const eraDedo = sesion.dedos.delete(ev.pointerId);
+        const g = sesion.gesto;
+        if (g?.tipo === 'pinza' && eraDedo) {
+            terminarGesto();
+        } else if (g?.tipo === 'mano' && g.puntero === ev.pointerId) {
+            try { e.releasePointerCapture(ev.pointerId); } catch (err) { /* ya se soltó */ }
+            terminarGesto();
         }
     };
-    window.addEventListener('pointerup', levantar, true);
-    window.addEventListener('pointercancel', levantar, true);
+    window.addEventListener('pointerup', soltar, true);
+    window.addEventListener('pointercancel', soltar, true);
     // Safari tiene además sus gestos propios, y con ellos acerca la página
     // aunque el CSS diga `touch-action: none`. En la Mac este evento no existe.
     e.addEventListener('gesturestart', ev => ev.preventDefault());
 
-    // En la fase de captura y en el escenario, ANTES de que llegue a la
-    // pizarra o al video: con la mano, apretar sobre la imagen es agarrarla, y
-    // ni la pizarra tiene que empezar un trazo ni el video que darse por tocado.
-    e.addEventListener('pointerdown', ev => {
-        const conMano = ev.button === 1 || (ev.button === 0 && (sesion.mano || sesion.espacio));
-        if (!conMano || sesion.pinza) return;
-        ev.preventDefault();
-        ev.stopPropagation();
-        if (sesion.espacio) sesion.espacioUsado = true;
-        sesion.arrastre = { x: ev.clientX, y: ev.clientY, ox: sesion.x, oy: sesion.y, movio: false };
-        try { e.setPointerCapture(ev.pointerId); } catch (err) { /* se arrastra sin captura */ }
-        pintarCursor();
-    }, true);
-    e.addEventListener('pointermove', ev => {
-        const a = sesion.arrastre;
-        if (!a) return;
-        const dx = ev.clientX - a.x;
-        const dy = ev.clientY - a.y;
-        if (Math.abs(dx) + Math.abs(dy) > 2) a.movio = true;
-        sesion.x = a.ox + dx;
-        sesion.y = a.oy + dy;
-        aplicar();
-    });
-    const soltar = ev => {
-        const a = sesion.arrastre;
-        if (!a) return;
-        sesion.arrastre = null;
-        try { e.releasePointerCapture(ev.pointerId); } catch (err) { /* ya se soltó */ }
-        sesion.recienMovido = true;
-        setTimeout(() => { sesion.recienMovido = false; }, 0);
-        pintarCursor();
-    };
-    e.addEventListener('pointerup', soltar);
-    e.addEventListener('pointercancel', soltar);
-    // El clic que el navegador manda al soltar un arrastre de mano no es un
-    // play: el video lo tomaría como tal y arrancaría a sonar.
+    // El clic que el navegador manda al soltar un gesto no es un play: el
+    // video lo tomaría como tal y arrancaría a sonar.
     e.addEventListener('click', ev => {
         if (!sesion.recienMovido && !sesion.mano) return;
         ev.preventDefault();

@@ -19,7 +19,7 @@
  * procesos y escribir archivos.
  */
 
-const { BrowserWindow, Notification, dialog, ipcMain, powerSaveBlocker } = require('electron');
+const { BrowserWindow, Notification, dialog, powerSaveBlocker } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { spawn, execFileSync } = require('child_process');
@@ -641,18 +641,18 @@ function cerrar() {
 function registrar(dependencias) {
     puente = { ...puente, ...dependencias };
 
-    ipcMain.handle('taller-estado', () => {
+    puente.handle('taller-estado', () => {
         avisarEstado();
         return actual ? tallerLib.estadoDe(actual.taller) : null;
     });
-    ipcMain.handle('taller-arrancar', (e, opciones) => arrancar(opciones || {}));
-    ipcMain.handle('taller-parar', () => parar());
-    ipcMain.handle('taller-log', () => (actual ? tallerLib.colaDe(path.join(actual.taller, tallerLib.LOG), 256 * 1024) : []));
+    puente.handle('taller-arrancar', (e, opciones) => arrancar(opciones || {}));
+    puente.handle('taller-parar', () => parar());
+    puente.handle('taller-log', () => (actual ? tallerLib.colaDe(path.join(actual.taller, tallerLib.LOG), 256 * 1024) : []));
     // El taller si lo hay, y si no la carpeta del curso que se está esperando:
     // es la que «Abrir carpeta» tiene que mostrar, y es justo donde alguien va
     // a querer mirar para entender por qué todavía no hay taller.
-    ipcMain.handle('taller-carpeta', () => (actual ? actual.taller : (esperando ? esperando.raiz : null)));
-    ipcMain.handle('taller-elegir', () => elegir());
+    puente.handle('taller-carpeta', () => (actual ? actual.taller : (esperando ? esperando.raiz : null)));
+    puente.handle('taller-elegir', () => elegir());
 }
 
 module.exports = { registrar, abrir, restaurar, cerrar, arrancar, parar };

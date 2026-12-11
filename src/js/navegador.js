@@ -2,11 +2,12 @@
 /**
  * navegador.js — Lo que, abierta por la red, resuelve el navegador y no la Mac.
  *
- * Hay tres canales que en la Mac son del sistema y que por la red tienen un
- * equivalente mejor del lado de acá: el portapapeles —el que importa es el del
- * iPad, que es donde se va a pegar—, el diálogo de elegir archivos —que en el
- * teléfono es la cámara o el carrete— y las preferencias de la pantalla —que
- * son del dispositivo y no de la Mac—. Los tres están marcados `soloMac` en
+ * Hay cuatro canales que en la Mac son del sistema, que el flujo de revisar
+ * usa, y que por la red tienen un equivalente del lado de acá: el portapapeles
+ * —el que importa es el del iPad, que es donde se va a pegar—, el diálogo de
+ * elegir archivos —que en el teléfono es la cámara o el carrete—, la ruta de
+ * lo que se suelta en la ventana y las preferencias de la pantalla —que son
+ * del dispositivo y no de la Mac—. Los cuatro son `SOLO_MAC` en
  * `engine/canales.js`, así que el servidor no los atiende nunca; `puente.js`
  * pone estos en su lugar, con la misma forma, y ningún otro módulo se entera.
  *
@@ -52,6 +53,19 @@ export function copiarTexto(texto, doc = document, nav = navigator, ventana = wi
     campo.remove();
     if (antes && typeof antes.focus === 'function') antes.focus();
     return Promise.resolve(Boolean(pudo));
+}
+
+// ─── Lo que se suelta en la ventana ───────────────────────────────────
+
+/**
+ * La ruta en la Mac de un archivo soltado en la ventana: ninguna.
+ *
+ * Lo que se suelta en el iPad es del iPad, y no hay ruta de la Mac que lo
+ * nombre. `null` es lo que los que lo llaman ya saben atender: mandan los
+ * bytes en vez de la ruta (ver `adjuntos.delArrastre`).
+ */
+export function rutaDe() {
+    return null;
 }
 
 // ─── Elegir fotos ─────────────────────────────────────────────────────

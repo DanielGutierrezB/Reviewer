@@ -55,25 +55,56 @@ export function puntoEn(caja, evento) {
 }
 
 /**
- * El portero de una pizarra: si este puntero dibuja o es la palma apoyada.
+ * El rechazo de palma de una pantalla: qué hace un dedo donde hay un lápiz.
  *
- * Es una fábrica y no una función sola porque el «ya vi un lápiz» es de cada
+ * Con una tableta o un iPad, la mano que apoya el borde de la palma genera
+ * eventos `touch` mientras el lápiz dibuja. Son dos reglas de distinta fuerza,
+ * y están juntas porque son la misma pregunta hecha por dos módulos:
+ *
+ * - `dibuja` es pegajosa. Una vez que un lápiz dibujó en esta pizarra, el dedo
+ *   deja de dibujar para siempre: en una pantalla donde hay lápiz, el dedo
+ *   sirve para otra cosa —pellizcar, moverse— y cada roce sería un trazo.
+ * - `lapizApoyado` dura lo que dura el apoyo. Mientras el lápiz toca la
+ *   pantalla los dedos no sirven ni para eso: son la palma, y dos puntos de
+ *   palma acercarían la imagen a mitad del trazo y lo correrían de lugar.
+ *
+ * Es una fábrica y no un estado del módulo porque las dos son de cada
  * pantalla. La Mac puede tener un mouse mientras el iPad tiene un Pencil, y un
  * `huboLapiz` compartido entre las dos dejaría al mouse de la Mac sin poder
  * dibujar en cuanto alguien tocara el iPad una vez.
  */
 export function rechazoDePalma() {
     let huboLapiz = false;
-    return evento => {
-        if (evento.pointerType === 'pen') {
-            huboLapiz = true;
-            return true;
+    const apoyados = new Set();
+    const apoya = evento => {
+        if (evento.pointerType === 'pen') apoyados.add(evento.pointerId);
+    };
+    const levanta = evento => {
+        if (evento.pointerType === 'pen') apoyados.delete(evento.pointerId);
+    };
+    return {
+        /** Si este puntero dibuja o es la palma apoyada. */
+        dibuja(evento) {
+            if (evento.pointerType === 'pen') {
+                huboLapiz = true;
+                return true;
+            }
+            return !(huboLapiz && evento.pointerType === 'touch');
+        },
+        lapizApoyado() {
+            return apoyados.size > 0;
+        },
+        /**
+         * Empieza a seguir los apoyos del lápiz sobre `ventana`, en la fase
+         * de captura: así nadie que frene el evento más abajo lo esconde, y el
+         * lápiz cuenta aunque se apoye afuera de la pizarra o con ella
+         * apagada, que es justo cuando el pellizco tiene que saberlo.
+         */
+        escuchar(ventana) {
+            ventana.addEventListener('pointerdown', apoya, true);
+            ventana.addEventListener('pointerup', levanta, true);
+            ventana.addEventListener('pointercancel', levanta, true);
         }
-        // Con una tableta o un iPad en Sidecar, la mano que apoya el borde de
-        // la palma genera eventos `touch` mientras el lápiz dibuja, y cada uno
-        // sería un trazo. Una vez visto un `pen`, el dedo deja de dibujar: en
-        // una pantalla donde hay lápiz, el dedo sirve para otra cosa.
-        return !(huboLapiz && evento.pointerType === 'touch');
     };
 }
 

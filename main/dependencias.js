@@ -24,7 +24,6 @@ const https = require('https');
 const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
-const { ipcMain } = require('electron');
 
 const dependenciasLib = require('../engine/dependencias');
 
@@ -181,16 +180,16 @@ async function instalar(clave, alProgreso) {
 function registrar(dependencias) {
     puente = { ...puente, ...dependencias };
 
-    ipcMain.handle('dependencias-estado', () => dependenciasLib.estado());
+    puente.handle('dependencias-estado', () => dependenciasLib.estado());
 
-    ipcMain.handle('dependencias-instalar', async (e, clave) => {
+    puente.handle('dependencias-instalar', async (e, clave) => {
         const empezo = Date.now();
         const r = await instalar(clave, avance => puente.mandar('dependencias-progreso', { clave, ...avance }));
         puente.anotar('dependencias.instalar', { clave, ok: r.ok, sigue: Boolean(r.sigue), ms: Date.now() - empezo, error: r.error || null });
         return r;
     });
 
-    ipcMain.handle('dependencias-cancelar', (e, clave) => {
+    puente.handle('dependencias-cancelar', (e, clave) => {
         const c = enCurso.get(clave);
         if (c) c.abort();
         return Boolean(c);

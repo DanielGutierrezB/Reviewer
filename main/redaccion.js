@@ -18,8 +18,6 @@
  * que se apriete, sin recargar.
  */
 
-const { ipcMain } = require('electron');
-
 const ajustesLib = require('../engine/ajustes');
 const comentariosLib = require('../engine/comentarios');
 const prompts = require('../engine/prompts');
@@ -30,13 +28,13 @@ let puente = {
     contextoDe: rutaVideo => ({ rutaVideo }),
     // El de `main/comentarios.js` después de un cambio: contesta el estado y
     // les avisa a las otras ventanas.
-    estadoDe: (rutaVideo, datos) => datos
+    estadoDe: (rutaVideo, datos, e) => datos
 };
 
 function registrar(dependencias) {
     puente = { ...puente, ...dependencias };
 
-    ipcMain.handle('refinar', async (e, entrada) => {
+    puente.handle('refinar', async (e, entrada) => {
         const config = ajustesLib.llmActivo();
         if (!config.modelo) {
             return { ok: false, texto: entrada.texto || '', motivo: 'Elegí un modelo en Ajustes.' };
@@ -48,9 +46,9 @@ function registrar(dependencias) {
 
     // El encargo de cada clase lo arma el export (`exportar.encargosAlDia`). Acá
     // queda solo quitarlo, que es la ✕ del panel.
-    ipcMain.handle('instruccion-borrar', (e, ruta) => {
+    puente.handle('instruccion-borrar', (e, ruta) => {
         const ctx = puente.contextoDe(ruta);
-        return puente.estadoDe(ruta, comentariosLib.guardarInstruccion(ruta, '', null, null, ctx));
+        return puente.estadoDe(ruta, comentariosLib.guardarInstruccion(ruta, '', null, null, ctx), e);
     });
 }
 

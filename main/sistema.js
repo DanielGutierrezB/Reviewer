@@ -18,7 +18,7 @@
  * día el dictado tuviera lógica de este lado, se va a su propio archivo.
  */
 
-const { clipboard, dialog, ipcMain, shell } = require('electron');
+const { clipboard, dialog, shell } = require('electron');
 const fs = require('fs');
 
 const ajustesLib = require('../engine/ajustes');
@@ -38,7 +38,7 @@ function registrar(dependencias) {
 
     // ─── Qué hay en esta máquina ──────────────────────────────────────
 
-    ipcMain.handle('app-info', () => ({
+    puente.handle('app-info', () => ({
         version: puente.version(),
         arch: process.arch,
         electron: process.versions.electron,
@@ -59,7 +59,7 @@ function registrar(dependencias) {
      * tiene que fiar de la respuesta para pintar nada; para eso está
      * `ventana-llena-cambia`, que llega cuando la ventana ya se movió.
      */
-    ipcMain.handle('ventana-llena', (e, quiero) => {
+    puente.handle('ventana-llena', (e, quiero) => {
         const v = puente.ventanaPrincipal();
         if (!v || v.isDestroyed()) return { lleno: false };
         v.setFullScreen(typeof quiero === 'boolean' ? quiero : !v.isFullScreen());
@@ -69,7 +69,7 @@ function registrar(dependencias) {
     // Qué tiene esta Mac, para el arranque y para Ajustes. La lista es la de
     // `engine/dependencias.js`, la misma que instala; acá solo se le suma lo
     // que se deduce de ella y el peso de la caché.
-    ipcMain.handle('doctor', () => {
+    puente.handle('doctor', () => {
         const filas = dependenciasLib.estado();
         const esta = clave => filas.some(f => f.clave === clave && f.esta);
         return {
@@ -80,38 +80,38 @@ function registrar(dependencias) {
         };
     });
 
-    ipcMain.handle('registro-anotar', (evento, { evento: nombre, datos } = {}) => {
+    puente.handle('registro-anotar', (evento, { evento: nombre, datos } = {}) => {
         registro.anotar('ventana', nombre, datos);
         return true;
     });
 
-    ipcMain.handle('registro-texto', () => registro.texto());
+    puente.handle('registro-texto', () => registro.texto());
 
     // ─── Dictado ──────────────────────────────────────────────────────
 
-    ipcMain.handle('dictado-estado', () => ({ ...dictado.disponible(), listo: dictado.listo() }));
-    ipcMain.handle('dictado-empezar', () => dictado.empezar(ajustesLib.leer().dictado.idioma));
-    ipcMain.handle('dictado-trozo', (e, bytes) => dictado.trozo(Buffer.from(bytes)));
-    ipcMain.handle('dictado-leer', (e, opciones) => dictado.transcribir(opciones));
-    ipcMain.handle('dictado-cerrar', () => dictado.cerrar());
+    puente.handle('dictado-estado', () => ({ ...dictado.disponible(), listo: dictado.listo() }));
+    puente.handle('dictado-empezar', () => dictado.empezar(ajustesLib.leer().dictado.idioma));
+    puente.handle('dictado-trozo', (e, bytes) => dictado.trozo(Buffer.from(bytes)));
+    puente.handle('dictado-leer', (e, opciones) => dictado.transcribir(opciones));
+    puente.handle('dictado-cerrar', () => dictado.cerrar());
 
     // ─── Salidas al sistema ───────────────────────────────────────────
 
-    ipcMain.handle('abrir-en-finder', (e, ruta) => {
+    puente.handle('abrir-en-finder', (e, ruta) => {
         if (!ruta) return false;
         if (fs.existsSync(ruta) && fs.statSync(ruta).isDirectory()) shell.openPath(ruta);
         else shell.showItemInFolder(ruta);
         return true;
     });
 
-    ipcMain.handle('abrir-archivo', (e, ruta) => shell.openPath(ruta));
+    puente.handle('abrir-archivo', (e, ruta) => shell.openPath(ruta));
 
-    ipcMain.handle('copiar', (e, texto) => {
+    puente.handle('copiar', (e, texto) => {
         clipboard.writeText(String(texto || ''));
         return true;
     });
 
-    ipcMain.handle('confirmar', async (e, { titulo, detalle, aceptar } = {}) => {
+    puente.handle('confirmar', async (e, { titulo, detalle, aceptar } = {}) => {
         const r = await dialog.showMessageBox(puente.ventanaPrincipal(), {
             type: 'warning',
             buttons: [aceptar || 'Borrar', 'Cancelar'],

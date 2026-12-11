@@ -82,11 +82,11 @@ module.exports = async function (t) {
     });
 
     t.test('el dedo dibuja hasta que aparece un lápiz, y después no', () => {
-        const puedeDibujar = trazo.rechazoDePalma();
-        t.eq(puedeDibujar({ pointerType: 'touch' }), true, 'sin lápiz, el dedo dibuja');
-        t.eq(puedeDibujar({ pointerType: 'pen' }), true);
-        t.eq(puedeDibujar({ pointerType: 'touch' }), false, 'ahora el dedo es la palma');
-        t.eq(puedeDibujar({ pointerType: 'mouse' }), true, 'el mouse nunca es una palma');
+        const palma = trazo.rechazoDePalma();
+        t.eq(palma.dibuja({ pointerType: 'touch' }), true, 'sin lápiz, el dedo dibuja');
+        t.eq(palma.dibuja({ pointerType: 'pen' }), true);
+        t.eq(palma.dibuja({ pointerType: 'touch' }), false, 'ahora el dedo es la palma');
+        t.eq(palma.dibuja({ pointerType: 'mouse' }), true, 'el mouse nunca es una palma');
     });
 
     t.test('cada pizarra tiene su propio portero', () => {
@@ -94,8 +94,65 @@ module.exports = async function (t) {
         // al mouse de la Mac sin poder dibujar.
         const deLaMac = trazo.rechazoDePalma();
         const delIPad = trazo.rechazoDePalma();
-        delIPad({ pointerType: 'pen' });
-        t.eq(deLaMac({ pointerType: 'touch' }), true);
-        t.eq(delIPad({ pointerType: 'touch' }), false);
+        delIPad.dibuja({ pointerType: 'pen' });
+        t.eq(deLaMac.dibuja({ pointerType: 'touch' }), true);
+        t.eq(delIPad.dibuja({ pointerType: 'touch' }), false);
+    });
+
+    /** Un evento de puntero que viaja por un `EventTarget`, como en la ventana. */
+    function evento(tipo, pointerType, pointerId) {
+        return Object.assign(new Event(tipo), { pointerType, pointerId });
+    }
+
+    t.test('el lápiz está apoyado desde que baja hasta que sube', () => {
+        const ventana = new EventTarget();
+        const palma = trazo.rechazoDePalma();
+        palma.escuchar(ventana);
+        t.eq(palma.lapizApoyado(), false, 'al empezar no hay nada');
+        ventana.dispatchEvent(evento('pointerdown', 'pen', 2));
+        t.eq(palma.lapizApoyado(), true);
+        ventana.dispatchEvent(evento('pointerup', 'pen', 2));
+        t.eq(palma.lapizApoyado(), false);
+        ventana.dispatchEvent(evento('pointerdown', 'pen', 2));
+        ventana.dispatchEvent(evento('pointercancel', 'pen', 2));
+        t.eq(palma.lapizApoyado(), false, 'un cancel también lo levanta');
+    });
+
+    t.test('los dedos y el mouse no apoyan ningún lápiz', () => {
+        // Es la palma apoyándose y levantándose al lado del Pencil: si
+        // contara, levantarla dejaría a los dedos pellizcar a mitad del trazo.
+        const ventana = new EventTarget();
+        const palma = trazo.rechazoDePalma();
+        palma.escuchar(ventana);
+        ventana.dispatchEvent(evento('pointerdown', 'touch', 5));
+        ventana.dispatchEvent(evento('pointerdown', 'mouse', 1));
+        t.eq(palma.lapizApoyado(), false);
+        ventana.dispatchEvent(evento('pointerdown', 'pen', 2));
+        ventana.dispatchEvent(evento('pointerup', 'touch', 5));
+        t.eq(palma.lapizApoyado(), true, 'levantar la palma no levanta el lápiz');
+    });
+
+    t.test('levantar un lápiz que nunca bajó no deja la cuenta debajo de cero', () => {
+        // El `pointerup` puede llegar solo: el lápiz se apoyó en otra ventana
+        // o antes de que esta escuchara. Si restara, el próximo apoyo no
+        // contaría y la palma pellizcaría a mitad de ese trazo.
+        const ventana = new EventTarget();
+        const palma = trazo.rechazoDePalma();
+        palma.escuchar(ventana);
+        ventana.dispatchEvent(evento('pointerup', 'pen', 9));
+        ventana.dispatchEvent(evento('pointerdown', 'pen', 2));
+        t.eq(palma.lapizApoyado(), true);
+    });
+
+    t.test('apoyar el lápiz no es haber dibujado con él', () => {
+        // El lápiz que toca la pantalla con la pizarra apagada —tocar el
+        // video, apretar un botón— no le quita el dibujo al dedo: eso lo
+        // decide solo un trazo de lápiz de verdad.
+        const ventana = new EventTarget();
+        const palma = trazo.rechazoDePalma();
+        palma.escuchar(ventana);
+        ventana.dispatchEvent(evento('pointerdown', 'pen', 2));
+        ventana.dispatchEvent(evento('pointerup', 'pen', 2));
+        t.eq(palma.dibuja({ pointerType: 'touch' }), true);
     });
 };

@@ -19,8 +19,6 @@
  * `engine/ajustes.js`.
  */
 
-const { ipcMain } = require('electron');
-
 const ajustesLib = require('../engine/ajustes');
 const claude = require('../engine/claude');
 const llm = require('../engine/llm');
@@ -34,7 +32,7 @@ function registrar(dependencias) {
 
     // Qué sale por la red lo dice `POR_LA_RED`, en el motor, y no este handler:
     // acá solo se elige cuál de las dos vistas contestar.
-    ipcMain.handle('ajustes-leer', e => (e && e.remoto ? ajustesLib.paraLaRed(ajustesLib.leer()) : ajustesLib.leer()));
+    puente.handle('ajustes-leer', e => (e && e.remoto ? ajustesLib.paraLaRed(ajustesLib.leer()) : ajustesLib.leer()));
 
     /**
      * Cambia unas pocas claves y devuelve el documento entero ya saneado.
@@ -60,16 +58,16 @@ function registrar(dependencias) {
      * llamadores vuelve a ver el documento completo y no hay nada que
      * coordinar entre ellos.
      */
-    ipcMain.handle('ajustes-parchear', (e, parcial) => ajustesLib.parchear(parcial));
+    puente.handle('ajustes-parchear', (e, parcial) => ajustesLib.parchear(parcial));
 
-    ipcMain.handle('llm-modelos', async (e, config) => {
+    puente.handle('llm-modelos', async (e, config) => {
         try {
             return { ok: true, modelos: await llm.modelos(config) };
         } catch (err) {
             return { ok: false, error: err.message, modelos: [] };
         }
     });
-    ipcMain.handle('llm-probar', (e, config) => llm.probar(config));
+    puente.handle('llm-probar', (e, config) => llm.probar(config));
 
     /**
      * La sesión de Claude, para el cartel de Ajustes.
@@ -82,7 +80,7 @@ function registrar(dependencias) {
      * editor y el diario se manda por chat para pedir ayuda: la pantalla lo muestra
      * porque se pidió ver quién está conectado, el archivo no lo necesita.
      */
-    ipcMain.handle('claude-sesion', async () => {
+    puente.handle('claude-sesion', async () => {
         const s = await claude.sesion();
         puente.anotar('claude.sesion', { estado: s.estado });
         // La lista de modelos viaja acá y no en su propia llamada: la pantalla
@@ -93,13 +91,13 @@ function registrar(dependencias) {
         return { ...s, modelos: claude.MODELOS };
     });
 
-    ipcMain.handle('claude-salir', async () => {
+    puente.handle('claude-salir', async () => {
         const r = await claude.salir();
         puente.anotar('claude.salir', { ok: r.ok });
         return r;
     });
 
-    ipcMain.handle('cache-vaciar', () => ({ ...proxy.vaciar(), peso: proxy.peso() }));
+    puente.handle('cache-vaciar', () => ({ ...proxy.vaciar(), peso: proxy.peso() }));
 }
 
 module.exports = { registrar };

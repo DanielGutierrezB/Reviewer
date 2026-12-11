@@ -17,7 +17,7 @@
  * árbol de archivos que se edita también con el Finder.
  */
 
-const { dialog, ipcMain } = require('electron');
+const { dialog } = require('electron');
 const fs = require('fs');
 const path = require('path');
 
@@ -37,8 +37,13 @@ let puente = {
     contextoDe: rutaVideo => ({ rutaVideo })
 };
 
-/** Lo que la ventana recibe después de cada cambio: el estado entero del disco. */
-function estadoDe(rutaVideo, datos) {
+/**
+ * Lo que la ventana recibe después de cada cambio: el estado entero del disco.
+ *
+ * Con el `e` del pedido, porque las urls de las miniaturas son de quien
+ * pregunta: la Mac las pide por `reviewer://` y el iPad por HTTP.
+ */
+function estadoDe(rutaVideo, datos, e) {
     const carpeta = workspace.carpetaDeVersion(rutaVideo);
     const archivos = workspace.archivosDeVersion(rutaVideo);
     // Las miniaturas se piden por el mismo protocolo que el video, así que hay
@@ -46,8 +51,8 @@ function estadoDe(rutaVideo, datos) {
     // estaba en la lista cuando se abrió la carpeta.
     const conUrls = datos.comentarios.map(c => ({
         ...c,
-        frameUrl: c.frame ? puente.permitir(path.join(carpeta, c.frame)) : null,
-        dibujoUrl: c.dibujo ? puente.permitir(path.join(carpeta, c.dibujo)) : null,
+        frameUrl: c.frame ? puente.permitir(path.join(carpeta, c.frame), e) : null,
+        dibujoUrl: c.dibujo ? puente.permitir(path.join(carpeta, c.dibujo), e) : null,
         // El adjunto viaja con su ruta absoluta además de la relativa: la
         // relativa es la que se guarda —la carpeta se muda—, pero la ventana
         // la necesita entera para el «Mostrar en el Finder» y para el title.
@@ -59,7 +64,7 @@ function estadoDe(rutaVideo, datos) {
                 // Miniatura solo si es una imagen. Un PDF servido por el
                 // protocolo le daría un `<img>` roto a la tarjeta, que es peor
                 // que un icono: parece que el archivo se perdió.
-                url: a.tipo === 'imagen' ? puente.permitir(absoluta) : null
+                url: a.tipo === 'imagen' ? puente.permitir(absoluta, e) : null
             };
         }),
         // La tira numerada: el cuadro, el dibujo y los adjuntos con su número
@@ -69,7 +74,7 @@ function estadoDe(rutaVideo, datos) {
         // salir de la misma función o un día dicen cosas distintas.
         tira: adjuntosLib.tira(c, carpeta).map(i => ({
             ...i,
-            url: !i.falta && i.tipo === 'imagen' ? puente.permitir(i.ruta) : null
+            url: !i.falta && i.tipo === 'imagen' ? puente.permitir(i.ruta, e) : null
         }))
     }));
     const general = puente.contextoDe(rutaVideo).general;
@@ -100,13 +105,13 @@ function estadoDe(rutaVideo, datos) {
  * las mismas en la Mac que en el iPad— y a la que no, le alcanza para el
  * número del renglón.
  */
-function cambiado(rutaVideo, datos) {
-    const estado = estadoDe(rutaVideo, datos);
+function cambiado(rutaVideo, datos, e) {
+    const estado = estadoDe(rutaVideo, datos, e);
     puente.mandar('comentarios-cambian', {
         ruta: rutaVideo,
         comentarios: estado.comentarios.length,
         tieneComentarios: estado.existeFeedback
-    });
+    }, e);
     return estado;
 }
 
@@ -131,12 +136,12 @@ function cambiado(rutaVideo, datos) {
  * Solo para imágenes: de un PDF no hay miniatura que mostrar y habilitarlo
  * sería ampliar la lista blanca sin que nadie lo vaya a mirar.
  */
-function ojear(ruta) {
+function ojear(ruta, e) {
     try {
         if (referenciasLib.claseDe(ruta) !== 'imagen') return { url: null };
         if (!fs.existsSync(ruta) || fs.statSync(ruta).isDirectory()) return { url: null };
-        return { url: puente.permitir(ruta) };
-    } catch (e) {
+        return { url: puente.permitir(ruta, e) };
+    } catch (err) {
         return { url: null };
     }
 }
@@ -146,27 +151,27 @@ function registrar(dependencias) {
 
     // ─── Comentarios ──────────────────────────────────────────────────
 
-    ipcMain.handle('comentarios-leer', (e, ruta) => {
+    puente.handle('comentarios-leer', (e, ruta) => {
         const ctx = puente.contextoDe(ruta);
-        return estadoDe(ruta, comentariosLib.leer(ruta, ctx.media));
+        return estadoDe(ruta, comentariosLib.leer(ruta, ctx.media), e);
     });
 
-    ipcMain.handle('comentario-agregar', (e, { ruta, comentario } = {}) => {
+    puente.handle('comentario-agregar', (e, { ruta, comentario } = {}) => {
         const ctx = puente.contextoDe(ruta);
         const { datos, id } = comentariosLib.agregar(ruta, comentario, ctx);
         puente.anotar('comentario.nuevo', { con: comentario.tHasta ? 'rango' : 'instante', total: datos.comentarios.length });
-        return { ...cambiado(ruta, datos), nuevo: id };
+        return { ...cambiado(ruta, datos, e), nuevo: id };
     });
 
-    ipcMain.handle('comentario-editar', (e, { ruta, id, cambios } = {}) => {
+    puente.handle('comentario-editar', (e, { ruta, id, cambios } = {}) => {
         const ctx = puente.contextoDe(ruta);
-        return cambiado(ruta, comentariosLib.editar(ruta, id, cambios, ctx));
+        return cambiado(ruta, comentariosLib.editar(ruta, id, cambios, ctx), e);
     });
 
-    ipcMain.handle('comentario-borrar', (e, { ruta, id } = {}) => {
+    puente.handle('comentario-borrar', (e, { ruta, id } = {}) => {
         const ctx = puente.contextoDe(ruta);
         puente.anotar('comentario.borra', {});
-        return cambiado(ruta, comentariosLib.borrar(ruta, id, ctx));
+        return cambiado(ruta, comentariosLib.borrar(ruta, id, ctx), e);
     });
 
     /**
@@ -178,27 +183,27 @@ function registrar(dependencias) {
      * lista de operaciones inversas, una por acción, es una lista que se olvida de
      * la última que alguien agregó.
      */
-    ipcMain.handle('comentarios-aplicar', (e, { ruta, datos } = {}) => {
+    puente.handle('comentarios-aplicar', (e, { ruta, datos } = {}) => {
         const ctx = puente.contextoDe(ruta);
-        return cambiado(ruta, comentariosLib.aplicar(ruta, datos, ctx));
+        return cambiado(ruta, comentariosLib.aplicar(ruta, datos, ctx), e);
     });
 
     // ─── Los adjuntos de un comentario ────────────────────────────────
 
     /** Los dos usos, tal como los escribió el motor. El selector se arma con esto. */
-    ipcMain.handle('adjuntos-usos', () => adjuntosLib.USOS);
+    puente.handle('adjuntos-usos', () => adjuntosLib.USOS);
 
-    ipcMain.handle('elegir-adjuntos', async () => {
+    puente.handle('elegir-adjuntos', async e => {
         const r = await dialog.showOpenDialog(puente.ventanaPrincipal(), {
             properties: ['openFile', 'multiSelections'],
             buttonLabel: 'Adjuntar',
             message: 'Archivos para que Claude los mire, o para que los use tal cual'
         });
         if (r.canceled) return [];
-        return r.filePaths.map(ruta => ({ ruta, nombre: path.basename(ruta), ...ojear(ruta) }));
+        return r.filePaths.map(ruta => ({ ruta, nombre: path.basename(ruta), ...ojear(ruta, e) }));
     });
 
-    ipcMain.handle('adjunto-ojear', (e, ruta) => (ruta ? ojear(ruta) : { url: null }));
+    puente.handle('adjunto-ojear', (e, ruta) => (ruta ? ojear(ruta, e) : { url: null }));
 
     /**
      * Copia los archivos a la carpeta de la versión y se los cuelga al comentario.
@@ -207,7 +212,7 @@ function registrar(dependencias) {
      * arrastrados de los cuales uno estaba en un disco desmontado son cuatro
      * adjuntos que ya son trabajo hecho.
      */
-    ipcMain.handle('comentario-adjuntar', (e, { ruta, id, entradas } = {}) => {
+    puente.handle('comentario-adjuntar', (e, { ruta, id, entradas } = {}) => {
         const ctx = puente.contextoDe(ruta);
         const limpias = (entradas || []).map(x => ({
             nombre: x.nombre,
@@ -217,22 +222,22 @@ function registrar(dependencias) {
         }));
         const r = comentariosLib.adjuntar(ruta, id, limpias, ctx);
         puente.anotar('adjunto.suma', { cuantos: r.puestos.length, fallados: r.fallados.length });
-        return { ...r, estado: cambiado(ruta, r.datos) };
+        return { ...r, estado: cambiado(ruta, r.datos, e) };
     });
 
-    ipcMain.handle('comentario-adjunto-quitar', (e, { ruta, id, archivo } = {}) => {
+    puente.handle('comentario-adjunto-quitar', (e, { ruta, id, archivo } = {}) => {
         const ctx = puente.contextoDe(ruta);
         puente.anotar('adjunto.quita', {});
-        return cambiado(ruta, comentariosLib.quitarAdjunto(ruta, id, archivo, ctx));
+        return cambiado(ruta, comentariosLib.quitarAdjunto(ruta, id, archivo, ctx), e);
     });
 
-    ipcMain.handle('comentario-adjunto-uso', (e, { ruta, id, archivo, uso } = {}) => {
+    puente.handle('comentario-adjunto-uso', (e, { ruta, id, archivo, uso } = {}) => {
         const ctx = puente.contextoDe(ruta);
-        return cambiado(ruta, comentariosLib.usarAdjunto(ruta, id, archivo, uso, ctx));
+        return cambiado(ruta, comentariosLib.usarAdjunto(ruta, id, archivo, uso, ctx), e);
     });
 
     /** Tira la papelera de una versión: se llama al soltar su historial. */
-    ipcMain.handle('papelera-vaciar', (e, ruta) => {
+    puente.handle('papelera-vaciar', (e, ruta) => {
         if (ruta) workspace.vaciarPapelera(ruta);
         return { ok: true };
     });
@@ -247,7 +252,7 @@ function registrar(dependencias) {
      * `cuadro` viene solo con una edición: no hay archivo del que ffmpeg pueda
      * sacarlo, y la ventana manda el PNG que compuso.
      */
-    ipcMain.handle('comentario-imagenes', async (e, { ruta, id, t, dibujo, cuadro: compuesto } = {}) => {
+    puente.handle('comentario-imagenes', async (e, { ruta, id, t, dibujo, cuadro: compuesto } = {}) => {
         const ctx = puente.contextoDe(ruta);
         const fps = (ctx.media && ctx.media.fps) || 25;
         const cambios = {};
@@ -257,7 +262,7 @@ function registrar(dependencias) {
             : await frames.sacar(ruta, { id, t, fps });
         if (!cuadro.ok) {
             puente.anotar('cuadro.falla', { error: cuadro.error });
-            return { ok: false, error: cuadro.error, estado: estadoDe(ruta, comentariosLib.leer(ruta, ctx.media)) };
+            return { ok: false, error: cuadro.error, estado: estadoDe(ruta, comentariosLib.leer(ruta, ctx.media), e) };
         }
         cambios.frame = cuadro.relativa;
 
@@ -272,7 +277,7 @@ function registrar(dependencias) {
             }
         }
 
-        return { ok: true, estado: cambiado(ruta, comentariosLib.editar(ruta, id, cambios, ctx)) };
+        return { ok: true, estado: cambiado(ruta, comentariosLib.editar(ruta, id, cambios, ctx), e) };
     });
 }
 

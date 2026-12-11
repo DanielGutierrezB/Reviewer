@@ -5,9 +5,12 @@
  * Es la mitad de la ventana que habla con el disco entero: qué clases hay,
  * qué llegó mientras tanto, qué se tira a la papelera. Qué clase y qué
  * versión se miran adentro de la carpeta es de `visor.js`.
+ *
+ * Qué carpeta se revisa lo elige la Mac. Abierta por la red, la ventana no
+ * elige: se suma a la que la Mac tiene abierta, y la sigue cuando cambia.
  */
 
-import { $, avisar, escapar, nombreDe } from './chrome.js';
+import { $, avisar, enLaRed, escapar, nombreDe } from './chrome.js';
 import { estado, claseActual, rutaActual, ultimaDe } from './estado.js';
 import { nombreCorto } from './formato.js';
 import * as iconos from './iconos.js';
@@ -21,34 +24,64 @@ import * as menuClases from './menu-clases.js';
 import * as lista from './lista-clases.js';
 import * as visor from './visor.js';
 
-export async function pintarRecientes() {
+/** El renglón de una carpeta en la pantalla de inicio. */
+function renglon(ruta, { ida = false, quitar = null } = {}) {
+    const li = document.createElement('li');
+    li.className = ida ? 'is-ida' : '';
+    // La ruta entera y no solo el nombre: cada proyecto tiene su carpeta
+    // «render», y cinco «render» iguales en la lista no dicen cuál es cuál.
+    // El home se abrevia a ~ porque es igual en todas y es justo lo que
+    // empuja fuera de la vista la parte que las distingue.
+    const nombre = nombreDe(ruta);
+    const padre = ruta.slice(0, ruta.length - nombre.length).replace(/^\/Users\/[^/]+\//, '~/');
+    li.innerHTML = `
+        <button type="button" class="reciente" title="${escapar(ruta)}"><span class="reciente-ruta"><bdi><span class="reciente-padre">${escapar(padre)}</span>${escapar(nombre)}</bdi></span></button>
+        ${quitar ? '<button type="button" class="icono icono-chico quitar" title="Sacarla de la lista">✕</button>' : ''}`;
+    if (quitar) li.querySelector('.quitar').addEventListener('click', quitar);
+    return li;
+}
+
+async function pintarRecientes() {
     const lugar = $('#recientes-lista');
     const recientes = await window.rv.carpetasRecientes();
     lugar.textContent = '';
     $('#recientes').hidden = recientes.length === 0;
 
     for (const { ruta, existe } of recientes) {
-        const li = document.createElement('li');
-        li.className = existe ? '' : 'is-ida';
-        // La ruta entera y no solo el nombre: cada proyecto tiene su carpeta
-        // «render», y cinco «render» iguales en la lista no dicen cuál es cuál.
-        // El home se abrevia a ~ porque es igual en todas y es justo lo que
-        // empuja fuera de la vista la parte que las distingue.
-        const nombre = nombreDe(ruta);
-        const padre = ruta.slice(0, ruta.length - nombre.length).replace(/^\/Users\/[^/]+\//, '~/');
-        li.innerHTML = `
-            <button type="button" class="reciente" title="${escapar(ruta)}"><span class="reciente-ruta"><bdi><span class="reciente-padre">${escapar(padre)}</span>${escapar(nombre)}</bdi></span></button>
-            <button type="button" class="icono icono-chico quitar" title="Sacarla de la lista">✕</button>`;
+        const li = renglon(ruta, {
+            ida: !existe,
+            quitar: async () => {
+                await window.rv.olvidarCarpeta(ruta);
+                pintarRecientes();
+            }
+        });
         li.querySelector('.reciente').addEventListener('click', () => {
             if (existe) abrirCarpeta(ruta);
             else avisar('Esa carpeta ya no está en el disco.', 'mal');
         });
-        li.querySelector('.quitar').addEventListener('click', async () => {
-            await window.rv.olvidarCarpeta(ruta);
-            pintarRecientes();
-        });
         lugar.appendChild(li);
     }
+}
+
+/** Por la red: en vez de las recientes, la que la Mac tiene abierta, sola. */
+async function pintarLaDeLaMac() {
+    const lugar = $('#recientes-lista');
+    const error = $('#inicio-error');
+    const raiz = await window.rv.carpetaAbierta();
+    lugar.textContent = '';
+    $('#recientes-titulo').textContent = 'Abierta en la Mac';
+    $('#recientes').hidden = !raiz;
+    error.textContent = 'La Mac no tiene ninguna carpeta abierta. Cuando abra una, aparece acá.';
+    error.hidden = Boolean(raiz);
+    if (!raiz) return;
+    const li = renglon(raiz);
+    li.querySelector('.reciente').addEventListener('click', sumarse);
+    lugar.appendChild(li);
+}
+
+/** La lista de la pantalla de inicio: las recientes en la Mac, la de la Mac por la red. */
+export function pintarInicio() {
+    return enLaRed() ? pintarLaDeLaMac() : pintarRecientes();
 }
 
 /** Pone en pantalla lo que se acaba de leer del disco. */
@@ -58,11 +91,21 @@ function adoptarCarpeta(r) {
     general.pintar();
 }
 
-async function abrirCarpeta(raiz) {
+function abrirCarpeta(raiz) {
+    return entrar(window.rv.abrirCarpeta(raiz));
+}
+
+/** Por la red: entrar a la carpeta que tiene abierta la Mac. */
+function sumarse() {
+    return entrar(window.rv.releerCarpeta());
+}
+
+/** Entra a revisar la carpeta que contesta `pedido`, desde la pantalla de inicio. */
+async function entrar(pedido) {
     const error = $('#inicio-error');
     error.hidden = true;
 
-    const r = await window.rv.abrirCarpeta(raiz);
+    const r = await pedido;
     if (!r.ok) {
         error.textContent = r.error;
         error.hidden = false;
@@ -122,7 +165,7 @@ export async function recargar() {
     boton.classList.add('is-girando');
 
     try {
-        const r = await window.rv.abrirCarpeta(estado.raiz);
+        const r = await window.rv.releerCarpeta();
         if (!r.ok) {
             avisar(r.error, 'mal');
             return;
@@ -215,7 +258,24 @@ function volverAlInicio() {
     vistas.ver('revision');
     $('#btn-cambiar').hidden = true;
     $('#chip-carpeta').hidden = true;
-    pintarRecientes();
+    pintarInicio();
+}
+
+/**
+ * Por la red: la Mac abrió otra carpeta.
+ *
+ * Lo que había en pantalla ya cae afuera del cerco —el servidor rechaza sus
+ * rutas—, así que no hay nada que seguir mirando ahí: se suelta todo y se
+ * entra a la nueva. Desde la pantalla de inicio alcanza con mostrarla.
+ */
+async function cambioLaDeLaMac({ raiz }) {
+    if (!estado.raiz) {
+        pintarInicio();
+        return;
+    }
+    volverAlInicio();
+    avisar(`La Mac abrió otra carpeta: ${nombreDe(raiz)}.`);
+    await sumarse();
 }
 
 /**
@@ -233,7 +293,7 @@ export async function revisarEntrega(ruta) {
     if (estado.raiz === carpeta) {
         vistas.ver('revision');
         if (!buscar()) {
-            const r = await window.rv.abrirCarpeta(estado.raiz);
+            const r = await window.rv.releerCarpeta();
             if (r.ok && r.clases.length) adoptarCarpeta(r);
         }
     } else {
@@ -296,17 +356,27 @@ export async function borrarClases(ids, alcance) {
     if (rutaAbierta && estado.version && estado.version.ruta === rutaAbierta) await visor.elegirVersion(estado.version);
 }
 
-/** Los botones de la carpeta, la pantalla de inicio y el aviso del vigía. */
+/**
+ * Los botones de la carpeta, la pantalla de inicio y el aviso del vigía.
+ *
+ * Elegir, soltar y mostrar en el Finder son de la Mac: por la red no hay
+ * carpeta que elegir, sino la de la Mac a la que sumarse.
+ */
 export function wire() {
+    $('#btn-cambiar').addEventListener('click', volverAlInicio);
+    $('#btn-recargar').querySelector('.recargar-icono').innerHTML = iconos.recargar;
+    $('#btn-recargar').addEventListener('click', recargar);
+    window.rv.alLlegarRenders(llegaronRenders);
+    if (enLaRed()) {
+        window.rv.alCambiarCarpeta(cambioLaDeLaMac);
+        return;
+    }
+
     $('#btn-elegir').addEventListener('click', async () => {
         const ruta = await window.rv.elegirCarpeta();
         if (ruta) abrirCarpeta(ruta);
     });
-    $('#btn-cambiar').addEventListener('click', volverAlInicio);
     $('#chip-carpeta').addEventListener('click', () => window.rv.abrirEnFinder(estado.raiz));
-    $('#btn-recargar').querySelector('.recargar-icono').innerHTML = iconos.recargar;
-    $('#btn-recargar').addEventListener('click', recargar);
-    window.rv.alLlegarRenders(llegaronRenders);
 
     // Soltar una carpeta en la pantalla de arranque.
     const zona = $('#zona-soltar');

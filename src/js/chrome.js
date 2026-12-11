@@ -64,10 +64,11 @@ export function enCampoDeTexto(evento) {
 /**
  * Si esta ventana es la que se abrió por la red, en el iPad o el celular.
  *
- * Casi nada lo pregunta, y está bien que sea así: lo que no aplica afuera de la
- * Mac lo esconde `css/remoto.css` y lo contesta `engine/canales.js`. Esto es
- * para lo poco que cambia de forma y no solo de visibilidad. Lo marca
- * `puente.js`, que es el que arma la ventana por la red.
+ * Es la única señal, y la escribe `main/servidor.js` en la etiqueta raíz de la
+ * página que sirve: la leen `css/remoto.css`, `puente.js` para saber si arma
+ * el `window.rv` remoto, y `app.js` para no cablear lo que es de la Mac. Fuera
+ * de esos, casi nada lo pregunta: es para lo poco que cambia de forma y no
+ * solo de visibilidad.
  */
 export function enLaRed() {
     return typeof document !== 'undefined' && document.documentElement.hasAttribute('data-remoto');

@@ -23,7 +23,7 @@
  * con eso las ventanas, el token y la página de Adobe no salen de acá.
  */
 
-const { BrowserWindow, ipcMain } = require('electron');
+const { BrowserWindow } = require('electron');
 
 const adobe = require('../engine/adobe');
 const phonos = require('../engine/audiopro/enhance/phonos');
@@ -268,10 +268,10 @@ function registrar(dependencias) {
     const token = adobe.leerToken();
     if (token) sesion = { conectado: true, como: 'guardado', email: phonos.tokenInfo(token).email, verificando: false };
 
-    ipcMain.handle('adobe-estado', () => estadoDeSesion());
-    ipcMain.handle('adobe-verificar', () => verificar());
+    puente.handle('adobe-estado', () => estadoDeSesion());
+    puente.handle('adobe-verificar', () => verificar());
 
-    ipcMain.handle('adobe-entrar', async () => {
+    puente.handle('adobe-entrar', async () => {
         // Primero la sesión que ya está: si el navegador tiene cookies vivas,
         // esto saca un token sin mostrarle una ventana a nadie.
         const callado = await renovarEnSilencio();
@@ -284,13 +284,13 @@ function registrar(dependencias) {
         return estadoDeSesion();
     });
 
-    ipcMain.handle('adobe-salir', () => {
+    puente.handle('adobe-salir', () => {
         olvidar();
         return estadoDeSesion();
     });
 
     /** El respaldo para cuando la ventana de login no abre: pegar el token. */
-    ipcMain.handle('adobe-usar-token', async (e, texto) => {
+    puente.handle('adobe-usar-token', async (e, texto) => {
         const t = String(texto || '').trim();
         if (!adobe.pareceToken(t)) return { ok: false, error: 'Eso no parece un token de Adobe (empiezan con «eyJ»).' };
         const ok = await phonos.checkToken(t);

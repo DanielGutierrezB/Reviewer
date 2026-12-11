@@ -11,8 +11,9 @@
  * se dispara sin que nadie haya pedido nada. `main.js` no tiene nada que decir
  * sobre eso.
  *
- * Del resto del proceso principal necesita tres cosas y nada más —la ventana
- * de trabajo para devolverle el foco, `mandar()` y `anotar()`—, y por eso
+ * Del resto del proceso principal necesita pocas cosas y nada más —la ventana
+ * de trabajo para devolverle el foco, `mandar()`, `anotar()` y con qué
+ * preferencias se crea una ventana con el preload—, y por eso
  * llegan por `registrar()` en vez de importarse: un `require('../main')` desde
  * acá sería un ciclo, y además dejaría de ser evidente qué parte del proceso
  * principal toca este archivo.
@@ -27,13 +28,7 @@
  * de la pantalla hace lo mismo y deja el resto del sistema en paz.
  */
 
-const { BrowserWindow, ipcMain, screen } = require('electron');
-const path = require('path');
-
-const canales = require('../engine/canales');
-
-/** El mismo preload que la ventana principal, un nivel más arriba que este archivo. */
-const PRELOAD = path.join(__dirname, '..', 'preload.js');
+const { BrowserWindow, screen } = require('electron');
 
 let segunda = null;
 
@@ -52,7 +47,10 @@ let segundaEnId = null;
 let puente = {
     ventanaPrincipal: () => null,
     mandar: () => {},
-    anotar: () => {}
+    anotar: () => {},
+    // Las mismas que la ventana de trabajo, con el mismo preload: las dos
+    // arman su `window.rv` igual, y escritas dos veces se despegan.
+    webPreferences: {}
 };
 
 /** El display donde está la ventana de trabajo. Ahí no se manda el render. */
@@ -121,18 +119,18 @@ function revisarPantallas() {
  * Cablea los canales y empieza a mirar los displays.
  *
  * Se llama una sola vez, desde `app.whenReady()`: antes de eso `screen` no
- * existe todavía y `ipcMain.handle` del mismo canal dos veces tira.
+ * existe todavía y registrar el mismo canal dos veces tira.
  */
 function registrar(dependencias) {
     puente = { ...puente, ...dependencias };
 
-    ipcMain.handle('pantallas', () => ({
+    puente.handle('pantallas', () => ({
         pantallas: pantallasDisponibles(),
         abierta: Boolean(segunda && !segunda.isDestroyed()),
         enId: segunda && !segunda.isDestroyed() ? segundaEnId : null
     }));
 
-    ipcMain.handle('pantalla-abrir', (e, id) => {
+    puente.handle('pantalla-abrir', (e, id) => {
         const mia = laDeLaApp();
         const todas = screen.getAllDisplays().filter(d => d.id !== mia.id);
         const destino = todas.find(d => d.id === id) || todas[0];
@@ -167,15 +165,7 @@ function registrar(dependencias) {
             frame: false,
             backgroundColor: '#000000',
             show: false,
-            webPreferences: {
-                preload: PRELOAD,
-                // El preload arma `window.rv` con esta lista: sin ella tira al
-                // arrancar (ver `preload.js`).
-                additionalArguments: [canales.argumento()],
-                contextIsolation: true,
-                nodeIntegration: false,
-                sandbox: true
-            }
+            webPreferences: { ...puente.webPreferences }
         });
         segunda.setAlwaysOnTop(true, 'floating');
         segunda.once('ready-to-show', () => {
@@ -197,19 +187,19 @@ function registrar(dependencias) {
         return { ok: true, id: destino.id };
     });
 
-    ipcMain.handle('pantalla-cerrar', () => {
+    puente.handle('pantalla-cerrar', () => {
         if (segunda && !segunda.isDestroyed()) segunda.close();
         return { ok: true };
     });
 
     /** Lo que la ventana principal le cuenta a la segunda: qué video y dónde va. */
-    ipcMain.handle('pantalla-decir', (e, carga) => {
+    puente.handle('pantalla-decir', (e, carga) => {
         if (segunda && !segunda.isDestroyed()) segunda.webContents.send('pantalla-dice', carga);
         return { ok: true };
     });
 
     /** Y lo que vuelve: un trazo hecho con el Pencil sobre el iPad. */
-    ipcMain.handle('pantalla-trazo', (e, trazo) => {
+    puente.handle('pantalla-trazo', (e, trazo) => {
         puente.mandar('pantalla-trazo-llega', trazo);
         return { ok: true };
     });
@@ -224,7 +214,7 @@ function registrar(dependencias) {
      * canal por clase de mensaje es lo que hace que ninguno de los dos lados tenga
      * que adivinar qué le llegó.
      */
-    ipcMain.handle('pantalla-mando', (e, mando) => {
+    puente.handle('pantalla-mando', (e, mando) => {
         puente.mandar('pantalla-mando-llega', mando);
         return { ok: true };
     });
@@ -242,7 +232,7 @@ function registrar(dependencias) {
      * esperar— también arregla recargar la segunda ventana: vuelve a saludar y
      * vuelve a recibir todo.
      */
-    ipcMain.handle('pantalla-lista', () => {
+    puente.handle('pantalla-lista', () => {
         puente.mandar('pantalla-pide', {});
         return { ok: true };
     });

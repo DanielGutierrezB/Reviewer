@@ -25,8 +25,9 @@
  * dos `process.on` que atrapan lo que nadie atrapó.
  *
  * **Ningún módulo de `main/` importa a este archivo ni a otro de `main/`.**
- * Todo lo que necesitan del resto —la ventana principal, `mandar`, `anotar`,
- * `permitir`— llega por el `registrar`. No es prolijidad: `permitir()` es
+ * Todo lo que necesitan del resto —`handle` para atender sus canales, la
+ * ventana principal, `mandar`, `anotar`, `permitir`— llega por el
+ * `registrar`. No es prolijidad: `permitir()` es
  * quien amplía la lista blanca del protocolo, y mientras se pase a mano se
  * puede leer de un vistazo quién puede ampliarla. Con un `require('../main')`
  * desde cada módulo eso dejaría de verse, y además sería un ciclo.
@@ -37,6 +38,7 @@ const { app, BrowserWindow, ipcMain, protocol } = require('electron');
 const fs = require('fs');
 const path = require('path');
 
+const adobeLib = require('./engine/adobe');
 const ajustesLib = require('./engine/ajustes');
 const canales = require('./engine/canales');
 const dictado = require('./engine/dictado');
@@ -58,21 +60,33 @@ const skill = require('./main/skill');
 const taller = require('./main/taller');
 
 /**
- * Cada handler que se registra, también para la ventana que llega por la red.
+ * Cada handler, para las dos ventanas.
  *
  * `ipcMain` no deja llamar a un handler desde adentro del proceso, y el
  * servidor de `main/servidor.js` tiene que llamar al MISMO que atiende a la
  * ventana de la Mac: una segunda lista de funciones para el iPad sería una
- * segunda implementación que se despega de la primera. Así que se anotan al
- * registrarse, y esto tiene que estar antes del primer `registrar`.
+ * segunda implementación que se despega de la primera. Por eso los módulos no
+ * le hablan a `ipcMain`: registran acá, con el `handle` que les llega por el
+ * `registrar`, y esto anota el handler para el servidor y lo engancha al IPC.
+ *
+ * Lo que recibe el handler es igual por los dos caminos: `e`, que dice quién
+ * pregunta, y la carga que `canales.carga` arma con los argumentos sueltos.
+ * El `e` de la Mac es este y no el evento de Electron: el que lea `e.sender`
+ * en un handler no lo va a encontrar tampoco cuando pregunta el iPad, y se
+ * entera en la Mac antes que en la red.
  */
+const DE_LA_MAC = Object.freeze({ remoto: false });
 const manejadores = new Map();
-const registrarEnIpc = ipcMain.handle.bind(ipcMain);
-ipcMain.handle = (canal, fn) => {
-    manejadores.set(canal, fn);
-    return registrarEnIpc(canal, fn);
-};
 
+function handle(canal, fn) {
+    const entrada = canales.pedido(canal);
+    if (!entrada) throw new Error(`«${canal}» no está en engine/canales.js.`);
+    if (manejadores.has(canal)) throw new Error(`«${canal}» ya tiene quien lo atienda.`);
+    manejadores.set(canal, fn);
+    ipcMain.handle(canal, (evento, ...valores) => fn(DE_LA_MAC, canales.carga(entrada, valores)));
+}
+
+/** La puerta del servidor a los mismos handlers. La carga ya viene armada: la necesitó para acotarla. */
 function atender(canal, evento, carga) {
     const fn = manejadores.get(canal);
     if (!fn) throw new Error(`Nadie atiende «${canal}».`);
@@ -103,11 +117,11 @@ function appVersion() {
 
 /**
  * Un aviso a las ventanas. Cuáles —la de la Mac, las que entraron por la red o
- * solo la que hizo el pedido— lo decide `servidor.repartir`, que es el que sabe
- * quién preguntó.
+ * solo la que hizo el pedido— lo decide `servidor.repartir` con el `e` del
+ * pedido que se está contestando. Sin `e`, a todas.
  */
-function mandar(canal, carga) {
-    const tambienLaMac = servidor.repartir(canal, carga);
+function mandar(canal, carga, e) {
+    const tambienLaMac = servidor.repartir(canal, carga, e);
     if (tambienLaMac && ventana && !ventana.isDestroyed()) ventana.webContents.send(canal, carga);
 }
 
@@ -150,12 +164,12 @@ const permitidas = new Set();
  *
  * La lista es una sola para todas las ventanas; la url no. La de la Mac pide
  * por `reviewer://` y la que llegó por la red por HTTP, y cuál devolver lo
- * sabe el servidor por quién está preguntando (ver `servidor.urlDeMedio`).
+ * dice el `e` del pedido que se está contestando (ver `servidor.urlDeMedio`).
  */
-function permitir(ruta) {
+function permitir(ruta, e) {
     const real = path.resolve(ruta);
     permitidas.add(real);
-    return servidor.urlDeMedio(real);
+    return servidor.urlDeMedio(real, e);
 }
 
 /**
@@ -170,6 +184,20 @@ function olvidarPermitidas() {
 
 // ─── La ventana de trabajo ────────────────────────────────────────────
 
+/**
+ * Las de toda ventana que carga el preload: la de trabajo y la segunda
+ * pantalla, que la recibe por su `registrar`. El preload arma `window.rv` con
+ * la lista de canales que viaja como argumento, y sin ella tira al arrancar
+ * (ver `preload.js`).
+ */
+const CON_PRELOAD = Object.freeze({
+    preload: path.join(__dirname, 'preload.js'),
+    additionalArguments: [canales.argumento()],
+    contextIsolation: true,
+    nodeIntegration: false,
+    sandbox: true
+});
+
 function crearVentana() {
     ventana = new BrowserWindow({
         width: 1440,
@@ -179,15 +207,7 @@ function crearVentana() {
         backgroundColor: '#101217',
         titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
         show: false,
-        webPreferences: {
-            preload: path.join(__dirname, 'preload.js'),
-            // El preload arma `window.rv` con esta lista: sin ella tira al
-            // arrancar (ver `preload.js`).
-            additionalArguments: [canales.argumento()],
-            contextIsolation: true,
-            nodeIntegration: false,
-            sandbox: true
-        }
+        webPreferences: { ...CON_PRELOAD }
     });
 
     // La ventana avisa cuando se llena y cuando vuelve, y es ella la que avisa
@@ -235,7 +255,7 @@ app.whenReady().then(() => {
 
     // Todos los canales, de una. Acá y no al cargar el archivo porque
     // `main/pantalla.js` le pregunta a `screen`, que antes de `whenReady` no
-    // existe, y porque tener los siete `registrar` en una sola pantalla es lo
+    // existe, y porque tener todos los `registrar` en una sola pantalla es lo
     // que permite leer de un vistazo quién recibe `permitir` —o sea, quién
     // puede ampliar la lista blanca del protocolo— sin abrir ningún módulo.
     //
@@ -245,19 +265,20 @@ app.whenReady().then(() => {
     // es la primera vuelta del ciclo que esta partición vino a evitar. El orden
     // de estas llamadas no importa: lo que se pasa son referencias que existen
     // desde que el módulo se cargó.
-    sistema.registrar({ ventanaPrincipal, version: appVersion });
-    skill.registrar({ ventanaPrincipal, version: appVersion, anotar });
-    dependencias.registrar({ mandar, anotar });
-    ajustes.registrar({ anotar });
-    actualizaciones.registrar({ anotar, mandar, version: appVersion });
-    pantalla.registrar({ ventanaPrincipal, mandar, anotar });
-    taller.registrar({ ventanaPrincipal, mandar, anotar });
+    sistema.registrar({ handle, ventanaPrincipal, version: appVersion });
+    skill.registrar({ handle, ventanaPrincipal, version: appVersion, anotar });
+    dependencias.registrar({ handle, mandar, anotar });
+    ajustes.registrar({ handle, anotar });
+    actualizaciones.registrar({ handle, anotar, mandar, version: appVersion });
+    pantalla.registrar({ handle, ventanaPrincipal, mandar, anotar, webPreferences: CON_PRELOAD });
+    taller.registrar({ handle, ventanaPrincipal, mandar, anotar });
     // `taller.abrir` llega por el puente y no por un `require` cruzado, que es
     // la regla de esta partición: `main/carpeta.js` avisa que se abrió una
     // carpeta sin tener que saber que existe un worker de render. Lo mismo
     // `audio.ocupada`: el borrado tiene que saber qué renders está tocando
     // Audio Pro, y el dueño del lote es el otro módulo.
     carpeta.registrar({
+        handle,
         ventanaPrincipal,
         mandar,
         anotar,
@@ -267,6 +288,7 @@ app.whenReady().then(() => {
         audioOcupado: audio.ocupada
     });
     comentarios.registrar({
+        handle,
         ventanaPrincipal,
         anotar,
         mandar,
@@ -275,7 +297,7 @@ app.whenReady().then(() => {
     });
     // Quitar el encargo es un cambio en los comentarios como cualquier otro, y
     // las otras ventanas se enteran por el mismo camino.
-    redaccion.registrar({ anotar, contextoDe: carpeta.contextoDe, estadoDe: comentarios.cambiado });
+    redaccion.registrar({ handle, anotar, contextoDe: carpeta.contextoDe, estadoDe: comentarios.cambiado });
     // El audio trabaja sobre los renders de la carpeta abierta, y se la
     // pregunta a `carpeta` por el puente: ningún `main/` importa a otro. Por
     // el mismo puente le avisa cuando reemplaza un render, para que lo vuelva
@@ -283,8 +305,9 @@ app.whenReady().then(() => {
     // vive en la caché y no en la carpeta: sin eso el protocolo no lo
     // serviría. Y la sesión de Adobe, que es de `main/adobe.js`, le llega
     // como las tres cosas que necesita hacer con ella.
-    adobe.registrar({ mandar, anotar });
+    adobe.registrar({ handle, mandar, anotar });
     audio.registrar({
+        handle,
         mandar,
         anotar,
         permitir,
@@ -295,16 +318,21 @@ app.whenReady().then(() => {
     // La ventana por la red. Recibe la lista blanca misma —no `permitir`: no
     // amplía nada, solo sirve lo que otros habilitaron— y `atender`, que es
     // la puerta a los mismos handlers que usa la ventana de la Mac. Y lo que
-    // necesita para acotar lo que pide un remoto: la carpeta abierta, las
-    // recientes, y las credenciales que no pueden salir.
+    // necesita para acotar lo que pide un remoto —la carpeta abierta— y las
+    // credenciales que no pueden salir, con los archivos donde viven para que
+    // sepa cuándo volver a leerlas.
     servidor.registrar({
+        handle,
         permitidas,
         atender,
         mandar,
         anotar,
         carpetaAbierta: carpeta.carpetaAbierta,
-        recientes: () => ajustesLib.leer().carpetasRecientes,
-        secretos: () => ajustesLib.secretos(ajustesLib.leer())
+        secretos: () => {
+            const token = adobeLib.leerToken();
+            return [...ajustesLib.secretos(ajustesLib.leer()), ...(token ? [token] : [])];
+        },
+        fuentesDeSecretos: () => [ajustesLib.archivo(), adobeLib.archivoToken()]
     });
 
     // El render arranca con la app, sobre el último curso, sin esperar a que

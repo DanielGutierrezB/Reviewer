@@ -20,7 +20,7 @@
  * en cada clic tiraría el nodo que se acaba de tocar.
  */
 
-import { $, $$, avisar, escapar } from './chrome.js';
+import { $, $$, avisar, enLaRed, escapar } from './chrome.js';
 import { estado, comentarios, comentarioPorId, fps, rutaActual } from './estado.js';
 import * as fmt from './formato.js';
 import * as iconos from './iconos.js';
@@ -454,7 +454,7 @@ async function exportar(clase) {
     // ya no lo cuenta como parte del toque: copiar puede no poder. Lo que se
     // dice abajo es lo que pasó, no lo que se intentó.
     const copiada = await window.rv.copiar(r.documento);
-    window.rv.abrirEnFinder(r.documento);
+    if (!enLaRed()) window.rv.abrirEnFinder(r.documento);
 
     const cuantas = `${r.comentarios} ${r.comentarios === 1 ? 'ajuste' : 'ajustes'}`
         + ` en ${r.clases} ${r.clases === 1 ? 'clase' : 'clases'}`;

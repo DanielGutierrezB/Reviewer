@@ -37,9 +37,7 @@
        página sigue andando afuera del video. */
     html { touch-action: manipulation; -webkit-text-size-adjust: 100%; }
 
-    /* Los 96 px de la izquierda son para los semáforos de la ventana de
-       macOS, y en el navegador no hay ventana. */
-    .topbar { height: 52px; flex-basis: 52px; padding-left: 16px; }
+    .topbar { height: 52px; flex-basis: 52px; }
     .topbar .btn { min-height: 44px; }
 
     /* El escenario es de la pizarra y del zoom propio (`encuadre.js`): sin
@@ -199,10 +197,9 @@
         padding: env(safe-area-inset-top) max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
         gap: 8px;
     }
-    /* La carpeta, las pestañas de Render, el micrófono y la segunda pantalla
-       son de la Mac o no entran: en 390 px la barra es la marca, «Otra
-       carpeta» y Ajustes. */
-    .topbar :is(.brand-version, .chip-carpeta, .vistas, .micro-barra, .pantalla-barra) { display: none; }
+    /* La versión y la carpeta no entran: en 390 px la barra es la marca. Lo
+       que además es de la Mac lo esconde `remoto.css`. */
+    .topbar :is(.brand-version, .chip-carpeta) { display: none; }
 
     .vista-inicio { padding: 16px; }
     .inicio-caja { padding: 28px 18px; }

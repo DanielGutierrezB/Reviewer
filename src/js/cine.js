@@ -83,7 +83,7 @@
  * pantalla completa no puede ser una manera de perder la configuración.
  */
 
-import { $ } from './chrome.js';
+import { $, enLaRed } from './chrome.js';
 import { estado } from './estado.js';
 import * as paneles from './paneles.js';
 
@@ -179,6 +179,8 @@ export function despertar() {
 }
 
 export async function alternar() {
+    // Por la red no hay ventana de la Mac que llenar, y la tecla no hace nada.
+    if (enLaRed()) return;
     await window.rv.ventanaLlena();
 }
 

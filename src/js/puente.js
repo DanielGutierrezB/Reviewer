@@ -3,19 +3,21 @@
  * puente.js — El mismo `window.rv`, por la red.
  *
  * Adentro de Electron `window.rv` ya existe —lo pone el preload— y esto no
- * hace nada. Abierta desde Safari en el iPad no hay preload: acá se arma un
- * objeto con la misma forma, miembro por miembro, a partir de
+ * hace nada. Abierta desde Safari en el iPad no hay preload, y la página llega
+ * con `data-remoto` en la etiqueta raíz (lo escribe `main/servidor.js`): acá
+ * se arma un objeto con la misma forma, miembro por miembro, a partir de
  * `engine/canales.js`, y cada pedido viaja por un WebSocket al proceso
- * principal de la Mac. Ningún otro módulo de la ventana se entera: siguen
- * escribiendo `window.rv.loQueSea(...)`. Corre antes que `app.js` porque el
- * HTML lo carga primero, y los módulos se evalúan en ese orden.
+ * principal de la Mac. Los módulos de la ventana siguen escribiendo
+ * `window.rv.loQueSea(...)`. Corre antes que `app.js` porque el HTML lo carga
+ * primero, y los módulos se evalúan en ese orden.
  *
- * Lo bloqueado por la red no viaja: contesta su valor de reposo sin salir del
- * navegador. Lo decide igual el servidor —este archivo es del cliente y un
- * cliente puede ser cualquiera—, pero así un `pantallas()` del arranque no
- * espera una vuelta por la red para enterarse de que no hay pantallas. Tres de
- * esos no contestan un reposo sino que los hace el navegador —copiar, elegir
- * fotos y las preferencias de la pantalla—: ver `navegador.js`.
+ * Lo bloqueado por la red no viaja: rechaza sin salir del navegador, con un
+ * error que nombra el canal. Lo decide igual el servidor —este archivo es del
+ * cliente y un cliente puede ser cualquiera—; esto es para que el que lo
+ * llame por error se entere en el acto y no después de una vuelta por la red.
+ * Lo poco que el flujo de revisar sí usa —copiar, elegir fotos, la ruta de lo
+ * que se suelta, las preferencias de la pantalla— lo hace el navegador: ver
+ * `navegador.js`.
  *
  * **Si la conexión se cae, vuelve sola y lo dice mientras tanto.** El iPad se
  * duerme, cambia de wifi, la Mac reinicia la app: lo peor que puede pasar es
@@ -25,8 +27,8 @@
  * comentario.
  */
 
-import { avisar } from './chrome.js';
-import { ajustesDelDispositivo, copiarTexto, elegirFotos } from './navegador.js';
+import { avisar, enLaRed } from './chrome.js';
+import { ajustesDelDispositivo, copiarTexto, elegirFotos, rutaDe } from './navegador.js';
 
 /** La primera espera antes de reintentar; se duplica hasta el tope. */
 const PRIMERA_ESPERA_MS = 500;
@@ -38,10 +40,6 @@ const LATIDO_MS = 10_000;
  * el caso común en Safari, que lo deja «abierto» hasta que intenta escribir.
  */
 const SORDO_MS = 25_000;
-
-function copia(valor) {
-    return valor === undefined ? undefined : structuredClone(valor);
-}
 
 // ─── Bytes por JSON (la vuelta de `main/servidor.js`) ────────────────
 
@@ -82,22 +80,27 @@ function desempacar(valor) {
 export function armar(superficie, transporte) {
     const rv = {};
     for (const e of superficie) {
-        if (e.tipo === 'escuchar') {
-            rv[e.nombre] = e.remoto ? fn => transporte.escuchar(e.nombre, fn) : () => {};
-        } else if (!e.remoto) {
-            rv[e.nombre] = e.tipo === 'local' ? () => copia(e.reposo) : () => Promise.resolve(copia(e.reposo));
-        } else {
-            rv[e.nombre] = (...args) => transporte.pedir(e.nombre, args);
-        }
+        // Suscribirse a un aviso de la Mac no es pedirle nada: el aviso no
+        // llega nunca y el que escucha se queda esperando algo que no pasa.
+        if (e.tipo === 'escuchar') rv[e.nombre] = e.remoto ? fn => transporte.escuchar(e.nombre, fn) : () => {};
+        else if (e.remoto) rv[e.nombre] = (...args) => transporte.pedir(e.nombre, args);
+        else rv[e.nombre] = deLaMac(e);
     }
     return rv;
+}
+
+/** Lo que por la red no se pide: falla en el acto y dice qué se llamó. */
+function deLaMac({ nombre, tipo }) {
+    const error = () => new Error(`«${nombre}» es de la Mac: la ventana remota no tendría que llamarlo.`);
+    if (tipo === 'local') return () => { throw error(); };
+    return () => Promise.reject(error());
 }
 
 /**
  * Lo que el navegador hace por su cuenta, encima de lo que armó `armar`.
  *
- * Son canales `soloMac`: el servidor no los atiende, y si este archivo no los
- * pusiera contestarían su reposo. `ajustesLeer` sí viaja, y lo que vuelve se
+ * Son canales `SOLO_MAC` que el flujo de revisar usa: el servidor no los
+ * atiende, y sin esto rechazarían. `ajustesLeer` sí viaja, y lo que vuelve se
  * junta con lo que este dispositivo eligió para sí.
  *
  * @param {object} rv el de `armar`
@@ -107,8 +110,15 @@ export function delNavegador(rv, almacen) {
     return {
         ...ajustesDelDispositivo(() => rv.ajustesLeer(), almacen),
         copiar: texto => copiarTexto(texto),
-        elegirAdjuntos: () => elegirFotos({ avisar })
+        elegirAdjuntos: () => elegirFotos({ avisar }),
+        rutaDe
     };
+}
+
+/** El `window.rv` entero de la ventana remota: lo que viaja, y encima lo del navegador. */
+export function armarRemoto(superficie, transporte, almacen) {
+    const rv = armar(superficie, transporte);
+    return { ...rv, ...delNavegador(rv, almacen) };
 }
 
 // ─── El cartel ────────────────────────────────────────────────────────
@@ -304,18 +314,12 @@ class Conexion {
     }
 }
 
-if (typeof window !== 'undefined' && !window.rv) {
+if (enLaRed()) {
     const lista = globalThis.rvCanales;
     if (!lista) throw new Error('Falta js/canales.js: la página remota tiene que cargarlo antes que este módulo.');
-    const conexion = new Conexion(`ws://${location.host}/rv`);
-    const rv = armar(lista.SUPERFICIE, conexion);
     let almacen = null;
     try {
         almacen = window.localStorage;
     } catch (e) { /* sin almacenamiento: las preferencias duran la sesión */ }
-    window.rv = { ...rv, ...delNavegador(rv, almacen) };
-    // Para los pocos que cambian de forma por la red —el menú de la lista, el
-    // mensaje después de exportar— y que no tienen cómo preguntárselo a un
-    // canal. Ver `enLaRed` en `chrome.js`.
-    document.documentElement.dataset.remoto = '';
+    window.rv = armarRemoto(lista.SUPERFICIE, new Conexion(`ws://${location.host}/rv`), almacen);
 }

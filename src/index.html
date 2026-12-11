@@ -18,6 +18,9 @@
     <link rel="stylesheet" href="css/comentarios.css">
     <link rel="stylesheet" href="css/render.css">
     <link rel="stylesheet" href="css/cine.css">
+    <!-- Antes que `tactil.css`: el celular por la red tiene que poder
+         pisarle el margen de la barra con el de los bordes de la pantalla. -->
+    <link rel="stylesheet" href="css/remoto.css">
     <link rel="stylesheet" href="css/tactil.css">
 </head>
 <body>
@@ -123,7 +126,7 @@
             <button class="btn btn-primario" id="btn-elegir">Elegir carpeta</button>
             <p class="inicio-error" id="inicio-error" hidden></p>
             <div class="recientes" id="recientes" hidden>
-                <h2>Últimas</h2>
+                <h2 id="recientes-titulo">Últimas</h2>
                 <ul id="recientes-lista"></ul>
             </div>
         </div>

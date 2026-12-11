@@ -9,7 +9,7 @@
  * `guardar.js` y las teclas en `teclado.js`.
  */
 
-import { $, anotar, avisar } from './chrome.js';
+import { $, anotar, avisar, enLaRed } from './chrome.js';
 import { estado, comentarioPorId } from './estado.js';
 import * as reproductor from './reproductor.js';
 import * as dibujo from './dibujo.js';
@@ -120,21 +120,47 @@ async function ponerLoDeAfuera({ ruta, comentarios: cuantos, tieneComentarios })
 
 // ─── Arranque ─────────────────────────────────────────────────
 
+/**
+ * Si esta ventana es la de la Mac, decidido una vez para todo el arranque.
+ *
+ * Abierta por la red no se cablea lo que es de la Mac como máquina —el render,
+ * las pestañas, la segunda pantalla, el interruptor de la red, el micrófono,
+ * Ajustes, lo que falta instalar—: sus canales no viajan, y cablearlos para
+ * esconderlos después dejaba a cada uno pidiendo cosas que por la red no
+ * existen.
+ */
+const enMac = !enLaRed();
+
+/**
+ * Una pregunta del arranque que no es imprescindible para revisar.
+ *
+ * Si falla se anota y la ventana sigue: que no se puedan contar los
+ * micrófonos no puede dejar la ventana a medio pintar, con el resto del
+ * arranque sin correr.
+ */
+async function sondear(nombre, fn) {
+    try {
+        await fn();
+    } catch (err) {
+        anotar('ventana.sonda-falla', { sonda: nombre, error: err && err.message });
+    }
+}
+
 function wire() {
     lista.wire({ abrir: visor.elegirClase, borrar: carpeta.borrarClases });
     carpeta.wire();
 
     render.al.revisar = carpeta.revisarEntrega;
-    render.montar();
-    vistas.wire();
+    if (enMac) {
+        render.montar();
+        vistas.wire();
+    }
     window.rv.alHacerClaude(hizoClaude);
     window.rv.alCambiarComentarios(cambiaronAfuera);
 
     reproductor.wire();
     onda.wire();
     $('#btn-mano').innerHTML = iconos.mano;
-    encuadre.al.cambio = dibujo.reajustar;
-    encuadre.al.pellizco = dibujo.soltarTrazo;
     encuadre.wire();
     fondo.al.cambio = onda.refrescarColores;
     fondo.wire();
@@ -163,7 +189,7 @@ function wire() {
     redactor.wire();
     general.wire();
     dictado.wire();
-    micro.wire();
+    if (enMac) micro.wire();
 
     // Soltar archivos en cualquier parte del bloque de este video, no solo
     // sobre el redactor o sobre una tarjeta.
@@ -194,9 +220,11 @@ function wire() {
         if (!redactor.abierto()) redactor.abrir();
         redactor.recibir(entradas);
     });
-    pantalla.wire();
-    remoto.wire();
-    ajustes.wire();
+    if (enMac) {
+        pantalla.wire();
+        remoto.wire();
+        ajustes.wire();
+    }
     paneles.wire();
 
     reproductor.al.comentar = () => redactor.abrir();
@@ -281,22 +309,27 @@ async function arrancar() {
     // escribe el motor, y el primer selector que se pinte ya los necesita.
     await adjuntos.cargarUsos();
 
+    // El doctor dice lo que puede ESTA Mac. Por la red el modelo de voz queda
+    // de un lado y el micrófono del otro, así que lo que la Mac pueda no
+    // alcanza.
     const d = await window.rv.doctor();
-    estado.puedeDictar = d.puedeDictar;
-    estado.dictadoMotivo = d.puedeDictar ? null : (d.filas.find(f => !f.esta && !f.requerida) || {}).para;
+    estado.puedeDictar = enMac && d.puedeDictar;
+    estado.dictadoMotivo = estado.puedeDictar ? null : (d.filas.find(f => !f.esta && !f.requerida) || {}).para;
 
     wire();
     dictado.pintarBotones();
     guardar.pintarHistorial();
-    await micro.buscar();
-    await pantalla.revisar();
-    await remoto.revisar();
-    await carpeta.pintarRecientes();
+    if (enMac) {
+        await sondear('micro', micro.buscar);
+        await sondear('pantalla', pantalla.revisar);
+        await sondear('remoto', remoto.revisar);
+    }
+    await carpeta.pintarInicio();
 
     // Si falta algo, se dice ahora y con botón para instalarlo, antes de que
     // nadie intente abrir una carpeta y se encuentre con que no se puede.
-    await dependencias.avisoAlAbrir();
-    anotar('ventana.lista', { version: info.version, puedeDictar: d.puedeDictar, alcanza: d.ok });
+    if (enMac) await sondear('dependencias', dependencias.avisoAlAbrir);
+    anotar('ventana.lista', { version: info.version, puedeDictar: estado.puedeDictar, alcanza: d.ok });
 }
 
 arrancar();

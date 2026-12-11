@@ -33,7 +33,7 @@ function cargarPreload(argv) {
     const falso = {
         contextBridge: { exposeInMainWorld: (nombre, obj) => { expuesto = obj; } },
         ipcRenderer: {
-            invoke: (canal, carga) => { pedidos.push({ tipo: 'invoke', canal, carga }); },
+            invoke: (canal, ...valores) => { pedidos.push({ tipo: 'invoke', canal, valores }); },
             removeAllListeners: canal => pedidos.push({ tipo: 'quitar', canal }),
             on: (canal, fn) => { pedidos.push({ tipo: 'on', canal }); fn({}, 'carga'); }
         },
@@ -68,7 +68,9 @@ function conTiempo(promesa, que) {
 module.exports = async function (t) {
     t.grupo('Por la red: el preload sale de canales.js');
 
-    t.test('el preload expone exactamente la superficie y manda lo mismo que canales.carga', () => {
+    t.test('el preload expone exactamente la superficie y manda los argumentos tal cual', () => {
+        // La carga la arma el registro de `main.js` para los dos transportes:
+        // si el preload la armara también, serían dos copias de la misma cuenta.
         const { rv, pedidos } = cargarPreload([...process.argv, canales.argumento()]);
         t.deep(Object.keys(rv).sort(), canales.SUPERFICIE.map(e => e.nombre).sort(), 'los mismos miembros');
         const valores = ['A', 'B', 'C', 'D', 'E'];
@@ -78,7 +80,7 @@ module.exports = async function (t) {
                 rv[e.nombre](...valores);
                 t.eq(pedidos.length, 1, `«${e.nombre}» pide una vez`);
                 t.eq(pedidos[0].canal, e.canal, `«${e.nombre}» va por su canal`);
-                t.deep(pedidos[0].carga, canales.carga(e, valores), `«${e.nombre}» lleva su carga`);
+                t.deep(pedidos[0].valores, valores, `«${e.nombre}» lleva los argumentos sueltos`);
             } else if (e.tipo === 'escuchar') {
                 let llego;
                 rv[e.nombre](c => { llego = c; });
@@ -127,9 +129,14 @@ module.exports = async function (t) {
         t.deep(viajes, [{ nombre: 'comentarioAgregar', args: ['/a.mp4', { texto: 'x' }] }]);
 
         viajes.length = 0;
-        t.deep(await remoto.pantallas(), { pantallas: [], abierta: false, enId: null }, 'pantallas contesta su reposo');
-        t.deep(await remoto.borrarEjecutar([1], 'clase', 'firma'), canales.porNombre('borrarEjecutar').reposo);
-        t.eq(remoto.rutaDe({}), null, 'un archivo soltado en el iPad no tiene ruta en la Mac');
+        for (const nombre of ['pantallas', 'borrarEjecutar', 'abrirCarpeta']) {
+            let error = null;
+            try { await remoto[nombre]([1], 'clase', 'firma'); } catch (e) { error = e; }
+            t.ok(error && error.message.includes(`«${nombre}»`), `«${nombre}» rechaza y dice cuál fue`);
+        }
+        let deLaRuta = null;
+        try { remoto.rutaDe({}); } catch (e) { deLaRuta = e; }
+        t.ok(deLaRuta, 'lo local de la Mac tampoco contesta nada');
         t.deep(viajes, [], 'nada de eso salió a la red');
 
         remoto.alAvanzarProxy(() => {});
@@ -137,11 +144,11 @@ module.exports = async function (t) {
         t.deep(escuchas.map(e => e.nombre), ['alAvanzarProxy'], 'solo se escucha lo que llega por la red');
     });
 
-    t.test('el reposo que se devuelve es una copia', async () => {
-        const remoto = armar(canales.SUPERFICIE, { pedir: () => Promise.resolve(), escuchar: () => {} });
-        const primera = await remoto.pantallas();
-        primera.pantallas.push('ensuciada');
-        t.deep((await remoto.pantallas()).pantallas, [], 'el que lo modifica no se lo modifica al siguiente');
+    t.test('lo de la Mac que el flujo de revisar usa lo hace el navegador', async () => {
+        const { armarRemoto } = await import('../src/js/puente.js');
+        const remoto = armarRemoto(canales.SUPERFICIE, { pedir: () => Promise.resolve({}), escuchar: () => {} }, null);
+        t.eq(remoto.rutaDe({}), null, 'un archivo soltado en el iPad no tiene ruta en la Mac');
+        t.deep(await remoto.ajustesParchear({ visor: { fondo: 'rojo' } }), { visor: { fondo: 'rojo' } }, 'las preferencias quedan en el iPad');
     });
 
     t.grupo('Por la red: dónde escucha');
@@ -267,7 +274,7 @@ module.exports = async function (t) {
         permitidas,
         atender: async (canal, evento, carga) => {
             pedidosAlMain.push({ canal, evento, carga });
-            return respuesta(canal, carga);
+            return respuesta(canal, carga, evento);
         },
         mandar: (canal, carga) => avisosDelServidor.push({ canal, carga }),
         anotar: () => {},
@@ -427,7 +434,7 @@ module.exports = async function (t) {
 
     t.test('un canal no permitido por la red se rechaza aunque el cliente lo pida', async () => {
         pedidosAlMain.length = 0;
-        for (const metodo of ['borrarEjecutar', 'abrirEnFinder', 'remotoApagar', 'dictadoEmpezar', 'noExiste', 'alAvanzarProxy']) {
+        for (const metodo of ['borrarEjecutar', 'abrirEnFinder', 'remotoApagar', 'dictadoEmpezar', 'abrirCarpeta', 'olvidarCarpeta', 'carpetasRecientes', 'noExiste', 'alAvanzarProxy']) {
             const r = await clienteA.pedir(metodo, [[1], 'clase', 'x']);
             t.eq(r.ok, false, `«${metodo}» rechazado`);
         }
@@ -442,6 +449,7 @@ module.exports = async function (t) {
         t.eq(pedidosAlMain[0].canal, 'comentario-agregar');
         t.deep(pedidosAlMain[0].carga, { ruta: enLaCarpeta('a.mp4'), comentario: { texto: 'hola' } });
         t.eq(pedidosAlMain[0].evento.remoto, true, 'el handler puede saber que vino de la red');
+        t.eq(typeof pedidosAlMain[0].evento.sesion, 'number', 'y de qué sesión, por número y no la conexión');
     });
 
     t.test('los bytes y los undefined cruzan como por IPC', async () => {
@@ -457,24 +465,29 @@ module.exports = async function (t) {
 
     t.test('la url de un video depende de quién pregunta', async () => {
         const clase = enLaCarpeta('Clase 01.mp4');
-        respuesta = () => ({ ok: true, url: servidor.urlDeMedio(clase) });
+        respuesta = (canal, carga, e) => ({ ok: true, url: servidor.urlDeMedio(clase, e) });
         const r = await clienteA.pedir('prepararVideo', [clase]);
         t.eq(r.valor.url, `/media/${encodeURIComponent(clase)}`, 'el iPad, por HTTP');
-        t.eq(servidor.urlDeMedio(clase), `reviewer://media/${encodeURIComponent(clase)}`, 'la Mac, por el protocolo');
+        t.eq(servidor.urlDeMedio(clase, { remoto: false }), `reviewer://media/${encodeURIComponent(clase)}`, 'la Mac, por el protocolo');
+        t.eq(servidor.urlDeMedio(clase), `reviewer://media/${encodeURIComponent(clase)}`, 'y sin pedido de nadie, también');
     });
+
+    const avancesDe = cliente => cliente.llegados.filter(m => m.nombre === 'alAvanzarProxy');
+    let sesionDeB = null;
 
     t.test('cada sesión recibe sus avisos y los de todos', async () => {
         clienteB = await conectar();
-        await clienteB.esperar(m => m.tipo === 'hola', 'hola de B');
+        sesionDeB = (await clienteB.esperar(m => m.tipo === 'hola', 'hola de B')).sesion;
         t.eq(servidor.estado().dispositivos, 2, 'dos dispositivos');
 
         // El avance de un proxy que pidió A: le llega a A y a nadie más, ni a la Mac.
         let paraLaMac = null;
-        respuesta = () => {
-            paraLaMac = servidor.repartir('proxy-avance', { ruta: '/a.mp4', pct: 0.5 });
+        respuesta = (canal, carga, e) => {
+            paraLaMac = servidor.repartir('proxy-avance', { ruta: '/a.mp4', pct: 0.5 }, e);
             return { ok: true };
         };
         await clienteA.pedir('prepararVideo', [enLaCarpeta('a.mp4')]);
+        respuesta = () => ({ ok: true });
         const deA = await clienteA.esperar(m => m.tipo === 'aviso' && m.nombre === 'alAvanzarProxy', 'el avance en A');
         t.deep(deA.carga, { ruta: '/a.mp4', pct: 0.5 });
         t.eq(paraLaMac, false, 'la Mac no lo pidió');
@@ -483,23 +496,40 @@ module.exports = async function (t) {
         t.eq(servidor.repartir('carpeta-novedades', { clases: [], movidas: 1, faltantes: 0 }), true);
         await clienteA.esperar(m => m.nombre === 'alLlegarRenders', 'novedades en A');
         await clienteB.esperar(m => m.nombre === 'alLlegarRenders', 'novedades en B');
-        t.ok(!clienteB.llegados.some(m => m.nombre === 'alAvanzarProxy'), 'B no vio el avance de A');
+        t.eq(avancesDe(clienteB).length, 0, 'B no vio el avance de A');
 
         // Lo que no sale de la Mac no sale aunque sea para todos.
         t.eq(servidor.repartir('adobe-cambia', { conectado: true }), true);
-        // Un aviso propio de la Mac afuera de cualquier pedido: el proxy que
-        // pidió la ventana local no viaja a ningún remoto.
-        t.eq(servidor.repartir('proxy-avance', { pct: 1 }), true);
+        // El proxy que pidió la ventana de la Mac no viaja a ningún remoto.
+        t.eq(servidor.repartir('proxy-avance', { pct: 1 }, { remoto: false }), true);
         await clienteA.pedir('appInfo', []);
         t.ok(![...clienteA.llegados, ...clienteB.llegados].some(m => m.nombre === 'alCambiarAdobe'), 'Adobe no viaja');
-        t.eq(clienteB.llegados.filter(m => m.nombre === 'alAvanzarProxy').length, 0);
+        t.eq(avancesDe(clienteB).length, 0);
+        t.eq(avancesDe(clienteA).length, 1);
     });
 
-    t.test('el que se va deja de contarse', async () => {
+    t.test('lo que no contesta a ningún pedido le llega a todos', async () => {
+        // Un vigía o un reloj no tienen `e`: avisan desde afuera de cualquier
+        // pedido, aunque se hayan armado adentro de uno, y no tienen a nombre
+        // de quién hablar.
+        const deA = avancesDe(clienteA).length;
+        t.eq(servidor.repartir('proxy-avance', { pct: 0.7 }), true, 'a la Mac');
+        await clienteA.esperar(() => avancesDe(clienteA).length > deA, 'en A');
+        await clienteB.esperar(() => avancesDe(clienteB).length > 0, 'en B');
+        t.eq(servidor.repartir('comentarios-cambian', { ruta: '/a.mp4', comentarios: 1 }), true, '«a los demás» sin nadie que lo hizo es a todos, la Mac también');
+        await clienteB.esperar(m => m.nombre === 'alCambiarComentarios', 'en B');
+    });
+
+    t.test('el que se va deja de contarse, y lo que había pedido no le llega a nadie', async () => {
         clienteB.conexion.cerrar();
         const inicio = Date.now();
         while (servidor.estado().dispositivos !== 1 && Date.now() - inicio < ESPERA_MS) await new Promise(r => setTimeout(r, 20));
         t.eq(servidor.estado().dispositivos, 1);
+
+        const deA = clienteA.llegados.length;
+        t.eq(servidor.repartir('proxy-avance', { pct: 0.9 }, { remoto: true, sesion: sesionDeB }), false, 'la Mac no lo pidió');
+        await clienteA.pedir('appInfo', []);
+        t.ok(!clienteA.llegados.slice(deA).some(m => m.nombre === 'alAvanzarProxy'), 'A tampoco');
     });
 
     t.test('apagar corta a todos y deja de escuchar', async () => {

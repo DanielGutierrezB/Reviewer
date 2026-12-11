@@ -6,8 +6,8 @@
  * Es la misma ventana y el mismo proceso principal: el HTML, el CSS y los
  * módulos de `src/` salen tal cual, los videos por la misma lista blanca que
  * usa `reviewer://`, y cada pedido de la ventana remota termina en el MISMO
- * `ipcMain.handle` que atiende a la de la Mac. No hay una segunda
- * implementación de nada: lo único que existe acá es el transporte.
+ * handler que atiende a la de la Mac. No hay una segunda implementación de
+ * nada: lo único que existe acá es el transporte.
  *
  *   - `/` → `src/index.html`, con su política de contenido para la red.
  *   - `/js/canales.js` → `engine/canales.js`, que el cliente lee como script.
@@ -19,9 +19,9 @@
  * Tailscale no arranca y lo dice; no hay un «mientras tanto en 0.0.0.0».
  *
  * **Lo que deja pasar lo decide `engine/canales.js`, acá y no en el cliente.**
- * El cliente remoto no manda los canales bloqueados —contesta su reposo sin
- * salir del navegador—, pero un cliente es cualquier cosa que abra un
- * WebSocket: lo que no está marcado `remoto` se rechaza aunque lo pidan.
+ * El cliente remoto no manda los canales bloqueados —los rechaza sin salir del
+ * navegador—, pero un cliente es cualquier cosa que abra un WebSocket: lo que
+ * no está marcado `remoto` se rechaza aunque lo pidan.
  *
  * **Y lo que pasa, pasa acotado a la carpeta abierta.** Los handlers de `main/`
  * le creen a la ventana las rutas que manda, porque la ventana de la Mac es la
@@ -33,23 +33,26 @@
  * pasan por acá y siguen como siempre.
  *
  * **Ningún mensaje que traiga una credencial de la Mac sale**, venga del canal
- * que venga: cada uno se compara contra los `SECRETO` de `engine/ajustes.js`
- * antes de escribirse en el socket.
+ * que venga: cada uno se compara contra las credenciales que `main.js` le
+ * pasa —las `SECRETO` de `engine/ajustes.js` y el token de Adobe— antes de
+ * escribirse en el socket.
  *
  * **Cada conexión es una sesión**, y el iPad y el celular abiertos a la vez son
- * dos ventanas que navegan cada una por su lado. Quién hizo cada pedido se sabe
- * con un `AsyncLocalStorage` que acompaña al handler hasta que termina —con
- * sus `await` y los procesos hijos que lance—, y de eso salen dos cosas: a
+ * dos ventanas que navegan cada una por su lado. Quién hizo cada pedido viaja
+ * explícito en el `e` que recibe el handler —`{ remoto: true, sesion }`—, y el
+ * handler se lo devuelve a `permitir` y a `mandar`. De eso salen dos cosas: a
  * quién le llega un aviso de avance (`repartir`) y con qué url se contesta un
- * video (`urlDeMedio`). Ninguno de los módulos de `main/` se enteró de que hay
- * más de una ventana.
+ * video (`urlDeMedio`).
+ *
+ * Explícito y no deducido del contexto asíncrono: un vigía que se arma adentro
+ * de un pedido sigue corriendo cuando el pedido terminó, y lo que avisara
+ * después quedaría a nombre de quien lo creó —aunque ya se haya ido—, no de
+ * nadie. Lo que no recibe `e` no contesta a nadie y le llega a todos.
  *
  * No requiere a `main.js` ni a ningún otro de `main/`: la lista blanca, los
  * handlers y `mandar` llegan por `registrar`, como en todos.
  */
 
-const { ipcMain } = require('electron');
-const { AsyncLocalStorage } = require('async_hooks');
 const fs = require('fs');
 const http = require('http');
 const path = require('path');
@@ -101,8 +104,6 @@ const TIPOS = {
     '.html': 'text/html; charset=utf-8'
 };
 
-const quien = new AsyncLocalStorage();
-
 /**
  * Cuándo arrancó este proceso. Del proceso y no del servidor: apagar y prender
  * el interruptor deja la carpeta abierta y la lista blanca como estaban, y el
@@ -120,14 +121,14 @@ let puente = {
     anotar: () => {},
     buscarDireccion: () => red.direccionTailnet(),
     puertos: () => Array.from({ length: red.INTENTOS }, (_, i) => red.PUERTO + i),
-    // El cerco de los pedidos remotos. La carpeta la tiene `main/carpeta.js`
-    // y las recientes `engine/ajustes.js`; llegan como funciones porque las
-    // dos cambian mientras el servidor está prendido.
+    // El cerco de los pedidos remotos. La carpeta la tiene `main/carpeta.js`,
+    // y llega como función porque cambia mientras el servidor está prendido.
     carpetaAbierta: () => null,
-    recientes: () => [],
     carpetaSubidas: () => subidas.carpeta(),
-    // Las credenciales de la Mac, para no dejarlas salir (ver `escribir`).
-    secretos: () => []
+    // Las credenciales de la Mac, para no dejarlas salir (ver `escribir`), y
+    // los archivos donde viven, que dicen cuándo hay que volver a leerlas.
+    secretos: () => [],
+    fuentesDeSecretos: () => []
 };
 
 /** El servidor prendido, o `null`. */
@@ -181,10 +182,13 @@ function desempacar(valor) {
  *
  * Darle la url a la red es lo que la deja pedir ese archivo, y por eso se anota
  * acá (ver `servirMedio`).
+ *
+ * @param {string} ruta
+ * @param {object} [e] el del pedido que se está contestando; sin él, la Mac
  */
-function urlDeMedio(ruta) {
+function urlDeMedio(ruta, e) {
     const codificada = encodeURIComponent(ruta);
-    if (!quien.getStore()) return `reviewer://media/${codificada}`;
+    if (!(e && e.remoto)) return `reviewer://media/${codificada}`;
     entregadas.add(ruta);
     return `/media/${codificada}`;
 }
@@ -214,43 +218,83 @@ function avisar(sesion, entrada, carga) {
  * se entera; si lo pidió la Mac, ningún remoto. Un cambio que alguien hizo
  * le llega a todos menos a él. Lo que no está marcado `remoto` no sale de la
  * Mac nunca.
+ *
+ * Quién pidió es el `e` del handler. Sin `e` no pidió nadie —un vigía, un
+ * reloj— y le llega a todas. El que pidió y ya se fue no recibe nada, y su
+ * sesión no queda retenida por el aviso: se la busca por número.
+ *
+ * @param {string} canal
+ * @param {any} carga
+ * @param {object} [e] el del pedido que se está contestando
  */
-function repartir(canal, carga) {
+function repartir(canal, carga, e) {
     const entrada = canales.aviso(canal);
-    const pidio = quien.getStore();
-    if (entrada && entrada.alcance === canales.QUIEN_PIDIO && pidio) {
-        if (entrada.remoto) avisar(pidio, entrada, carga);
-        return false;
-    }
-    if (entrada && entrada.alcance === canales.LOS_DEMAS) {
-        if (entrada.remoto) {
-            for (const s of sesiones) if (s !== pidio) avisar(s, entrada, carga);
-        }
-        return Boolean(pidio);
-    }
-    if (entrada && entrada.remoto && entrada.alcance === canales.TODOS) {
+    if (!entrada || !entrada.remoto) return true;
+    if (!e || entrada.alcance === canales.TODOS) {
         for (const s of sesiones) avisar(s, entrada, carga);
+        return true;
     }
-    return true;
+    const pidio = e.remoto ? [...sesiones].find(s => s.id === e.sesion) || null : null;
+    if (entrada.alcance === canales.QUIEN_PIDIO) {
+        if (pidio) avisar(pidio, entrada, carga);
+        return !e.remoto;
+    }
+    for (const s of sesiones) if (s !== pidio) avisar(s, entrada, carga);
+    return Boolean(e.remoto);
 }
 
 // ─── Las sesiones ─────────────────────────────────────────────────────
 
+/** Lo que dice si un archivo cambió, sin abrirlo. */
+function firmaDe(archivo) {
+    try {
+        const s = fs.statSync(archivo);
+        return `${s.ino}:${s.size}:${s.mtimeMs}`;
+    } catch (e) {
+        return 'no está';
+    }
+}
+
+/** Las credenciales ya buscadas, y la firma de los archivos de donde salieron. */
+let vistas = null;
+
 /**
- * La credencial de la Mac que viaja escrita en este texto, o `null`.
+ * Las credenciales de la Mac, escritas como quedan adentro de un JSON.
  *
- * Se busca como queda adentro de un JSON —con sus comillas y barras
- * escapadas—, que es como viaja. Lo que va en bytes (`$bytes`, en base64) no
- * se mira: ahí viajan imágenes, no ajustes.
+ * Se leen una vez y se vuelven a leer cuando cambia alguno de los archivos de
+ * donde salen, que se mira con un `stat`: leer y parsear los ajustes en cada
+ * mensaje eran dos lecturas de disco por segundo mientras se armaba un proxy.
+ * El token de Adobe lo escribe también el panel, desde afuera de la app, y por
+ * eso se mira el archivo y no se espera a que avise quien lo escribió.
+ *
+ * Si no se pueden leer no hay cómo buscarlas, y lo que queda es no buscar
+ * nada: la reja de verdad es `POR_LA_RED`, esto es la última.
  */
-function credencialEn(texto) {
+function credenciales() {
+    let firma = null;
+    try {
+        firma = puente.fuentesDeSecretos().map(firmaDe).join('|');
+    } catch (e) { /* sin firma no hay con qué comparar: se vuelven a leer */ }
+    if (vistas && firma !== null && vistas.firma === firma) return vistas.escritas;
     let lista;
     try {
         lista = puente.secretos() || [];
     } catch (e) {
         lista = [];
     }
-    return lista.find(s => texto.includes(JSON.stringify(s).slice(1, -1))) || null;
+    vistas = { firma, escritas: lista.map(s => JSON.stringify(s).slice(1, -1)) };
+    return vistas.escritas;
+}
+
+/**
+ * Si este texto lleva escrita alguna credencial de la Mac.
+ *
+ * Se busca como queda adentro de un JSON —con sus comillas y barras
+ * escapadas—, que es como viaja. Lo que va en bytes (`$bytes`, en base64) no
+ * se mira: ahí viajan imágenes, no ajustes.
+ */
+function credencialEn(texto) {
+    return credenciales().some(s => texto.includes(s));
 }
 
 /**
@@ -283,8 +327,7 @@ function fueraDelCerco(entrada, carga) {
     const abierta = puente.carpetaAbierta();
     return confinar.revisar(canales.rutasDe(entrada, carga), {
         raiz: abierta ? abierta.raiz : null,
-        tambien: [puente.carpetaSubidas()],
-        recientes: () => puente.recientes() || []
+        tambien: [puente.carpetaSubidas()]
     });
 }
 
@@ -306,12 +349,11 @@ async function atenderPedido(sesion, { id, metodo, args }) {
         escribir(sesion, { id, ok: false, error: afuera });
         return;
     }
-    // Lo que el handler recibe como `e`. Ninguno lo lee hoy; si alguno empieza
-    // a usar `e.sender`, por acá no va a encontrar una ventana y tiene que
-    // saberlo antes de que un iPad lo descubra.
-    const evento = { remoto: true, sesion: sesion.id, sender: null };
+    // La sesión va por número y no el objeto: un handler que se guarde su `e`
+    // no tiene por qué retener una conexión que ya se cerró.
+    const evento = Object.freeze({ remoto: true, sesion: sesion.id });
     try {
-        const valor = await quien.run(sesion, () => puente.atender(entrada.canal, evento, carga));
+        const valor = await puente.atender(entrada.canal, evento, carga);
         escribir(sesion, { id, ok: true, valor: empacar(valor) });
     } catch (err) {
         escribir(sesion, { id, ok: false, error: err && err.message ? err.message : String(err) });
@@ -366,14 +408,20 @@ function hostValido(host) {
 }
 
 /**
- * La página, con la política para la red y lo que solo hace falta afuera de
- * Electron: la lista de canales como script, y la hoja que esconde lo que
- * desde un iPad no tiene a dónde ir.
+ * La página, con la política para la red, la marca de que es la ventana
+ * remota y lo que solo hace falta afuera de Electron: la lista de canales
+ * como script.
+ *
+ * La marca va en la etiqueta raíz, escrita en el HTML y no puesta por un
+ * módulo, porque es lo que leen `css/remoto.css` y todo el JavaScript para
+ * saber dónde están: escrita acá vale desde el primer cuadro, sin un instante
+ * con los botones de la Mac a la vista, y ningún módulo depende de que otro
+ * haya corrido antes.
  */
 function htmlRemoto(html, host) {
     const cambios = [
+        ['<html lang="es">', '<html lang="es" data-remoto>'],
         [`content="${POLITICA_LOCAL}"`, `content="${politicaRemota(host)}"`],
-        ['<link rel="stylesheet" href="css/cine.css">', '<link rel="stylesheet" href="css/cine.css">\n    <link rel="stylesheet" href="css/remoto.css">'],
         ['<script type="module" src="js/puente.js"></script>', '<script src="js/canales.js"></script>\n<script type="module" src="js/puente.js"></script>']
     ];
     let salida = html;
@@ -717,16 +765,17 @@ function avisarCambio() {
 /** Engancha el servidor al resto del proceso principal, sin canales. Las pruebas entran por acá. */
 function conectar(dependencias) {
     puente = { ...puente, ...dependencias };
+    vistas = null;
 }
 
 function registrar(dependencias) {
     conectar(dependencias);
-    ipcMain.handle('remoto-estado', () => estado());
-    ipcMain.handle('remoto-encender', async () => {
+    puente.handle('remoto-estado', () => estado());
+    puente.handle('remoto-encender', async () => {
         await encender();
         return estado();
     });
-    ipcMain.handle('remoto-apagar', () => {
+    puente.handle('remoto-apagar', () => {
         apagar();
         return estado();
     });

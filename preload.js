@@ -43,12 +43,12 @@ const escuchar = canal => fn => {
     ipcRenderer.on(canal, (e, carga) => fn(carga));
 };
 
-/** La misma cuenta que `canales.carga`, que desde acá no se puede importar. */
-function invocar({ canal, args }) {
-    if (args === undefined) return () => ipcRenderer.invoke(canal);
-    if (args === 'directo') return valor => ipcRenderer.invoke(canal, valor);
-    return (...valores) => ipcRenderer.invoke(canal, Object.fromEntries(args.map((n, i) => [n, valores[i]])));
-}
+/**
+ * Los argumentos van sueltos, como se escribieron: qué recibe el handler lo
+ * arma el registro de `main.js` con `canales.carga`, el mismo para la ventana
+ * de la Mac y para la que llega por la red.
+ */
+const invocar = ({ canal }) => (...valores) => ipcRenderer.invoke(canal, ...valores);
 
 /** Lo que se resuelve acá mismo, sin canal. */
 const LOCALES = {

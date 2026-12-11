@@ -113,11 +113,17 @@ module.exports = async function (t) {
         return archivos;
     }
 
-    /** Todos los `ipcMain.handle` que hay, con en qué archivo está cada uno. */
+    /**
+     * Todos los handlers que hay, con en qué archivo está cada uno.
+     *
+     * Cada módulo registra con el `handle` que le llega por el `registrar`, y
+     * lo llama siempre desde su `puente` —el de `main/skill.js` también se
+     * llama así—: es lo que deja encontrarlos sin cargar Electron.
+     */
     function handlers() {
         const encontrados = [];
         for (const { nombre, texto } of delProcesoPrincipal()) {
-            for (const m of texto.matchAll(/ipcMain\.handle\('([^']+)'/g)) {
+            for (const m of texto.matchAll(/puente\.handle\('([^']+)'/g)) {
                 encontrados.push({ canal: m[1], donde: nombre });
             }
         }
@@ -129,7 +135,19 @@ module.exports = async function (t) {
         return canales.SUPERFICIE.filter(e => e.tipo === 'invoke').map(e => e.canal);
     }
 
-    t.test('cada canal de canales.js tiene su ipcMain.handle', () => {
+    t.test('ningún módulo le habla a ipcMain: registran por el handle de main.js', () => {
+        // Un `ipcMain.handle` suelto atendería a la Mac y no al servidor —que
+        // llama a los handlers por la libreta de `main.js`—, y su `e` sería el
+        // evento de Electron y no el que dice quién pregunta. El iPad
+        // recibiría «nadie atiende» de un canal que en la Mac anda.
+        for (const { nombre, texto } of delProcesoPrincipal()) {
+            const veces = (texto.match(/ipcMain\.handle\(/g) || []).length;
+            if (nombre === 'main.js') t.eq(veces, 1, 'main.js engancha al IPC en un solo lugar, el registro');
+            else t.ok(!/\bipcMain\b/.test(texto), `${nombre} no usa ipcMain`);
+        }
+    });
+
+    t.test('cada canal de canales.js tiene quien lo atienda', () => {
         const atendidos = new Set(handlers().map(h => h.canal));
         t.ok(pedidos().length > 20, `son ${pedidos().length} canales`);
         for (const canal of pedidos()) {
@@ -191,13 +209,13 @@ module.exports = async function (t) {
     t.test('lo que viaja por la red es exactamente esta lista', () => {
         // El alcance de la ventana remota es revisar. La lista está escrita
         // acá a mano a propósito: sacar algo de ella deja al iPad con un botón
-        // que contesta un reposo en vez de hacer su trabajo, y agregar algo
-        // abre una puerta nueva a la Mac desde la red. Las dos cosas pueden ser
-        // la decisión correcta, pero tienen que ser una decisión: cambiar esta
+        // que rechaza en vez de hacer su trabajo, y agregar algo abre una
+        // puerta nueva a la Mac desde la red. Las dos cosas pueden ser la
+        // decisión correcta, pero tienen que ser una decisión: cambiar esta
         // lista es firmarla.
         const PERMITIDOS = [
-            'appInfo', 'doctor', 'ajustesLeer', 'carpetasRecientes', 'olvidarCarpeta',
-            'abrirCarpeta', 'prepararVideo', 'formaDeOnda', 'abrirEdicion', 'exportarFeedback',
+            'appInfo', 'doctor', 'ajustesLeer', 'carpetaAbierta', 'releerCarpeta', 'alCambiarCarpeta',
+            'prepararVideo', 'formaDeOnda', 'abrirEdicion', 'exportarFeedback',
             'comentariosLeer', 'comentarioAgregar', 'comentarioEditar', 'comentarioBorrar',
             'comentarioImagenes', 'comentariosAplicar', 'adjuntosUsos', 'adjuntoOjear', 'comentarioAdjuntar',
             'comentarioAdjuntoQuitar', 'comentarioAdjuntoUso', 'papeleraVaciar', 'generalLeer',
@@ -218,7 +236,7 @@ module.exports = async function (t) {
     t.test('cada canal que viaja por la red dice qué rutas trae', () => {
         // El servidor rechaza al que no lo dice, así que olvidarlo no abre nada:
         // deja un botón del iPad contestando un error. Esto lo dice antes.
-        const comos = new Set([canales.ADENTRO, canales.RECIENTE]);
+        const comos = new Set([canales.ADENTRO]);
         for (const e of canales.SUPERFICIE) {
             if (!e.remoto || e.tipo !== 'invoke') continue;
             t.ok(e.rutas && typeof e.rutas === 'object' && !Array.isArray(e.rutas), `«${e.nombre}» declara sus rutas`);
@@ -228,19 +246,6 @@ module.exports = async function (t) {
                 if (e.args === 'directo') continue;
                 if (Array.isArray(e.args)) t.ok(donde !== '.' && e.args.includes(donde.split('.')[0]), `«${e.nombre}» tiene «${donde.split('.')[0]}»`);
             }
-        }
-    });
-
-    t.test('todo lo bloqueado por la red tiene su valor de reposo', () => {
-        // El arranque de la ventana llama a varios de estos sin preguntar si
-        // puede, y un rechazo o un `undefined` donde se esperaba una lista deja
-        // la ventana remota a medio pintar. Los avisos no necesitan: nunca
-        // llegan, y el que se suscribe no espera nada.
-        for (const e of canales.SUPERFICIE) {
-            if (e.remoto || e.tipo === 'escuchar') continue;
-            t.ok(Object.prototype.hasOwnProperty.call(e, 'reposo'), `«${e.nombre}» tiene reposo`);
-            t.ok(e.reposo !== undefined, `el reposo de «${e.nombre}» no es undefined`);
-            t.deep(structuredClone(e.reposo), e.reposo, `el reposo de «${e.nombre}» se puede copiar`);
         }
     });
 
@@ -288,12 +293,28 @@ module.exports = async function (t) {
         }
     });
 
-    t.test('el HTML carga los tres CSS y el módulo de arranque', () => {
+    t.test('el HTML carga sus CSS y el módulo de arranque', () => {
         const html = fs.readFileSync(path.join(RAIZ, 'src', 'index.html'), 'utf8');
-        for (const hoja of ['css/style.css', 'css/reproductor.css', 'css/comentarios.css']) {
-            t.tiene(html, hoja);
+        const hojas = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)">/g)].map(m => m[1]);
+        for (const hoja of ['css/style.css', 'css/reproductor.css', 'css/comentarios.css', 'css/remoto.css', 'css/tactil.css']) {
+            t.ok(hojas.includes(hoja), `carga ${hoja}`);
         }
+        // El margen de la barra en el celular por la red sale de que
+        // `tactil.css` pise al de `remoto.css`, con la misma especificidad.
+        t.ok(hojas.indexOf('css/remoto.css') < hojas.indexOf('css/tactil.css'), 'remoto.css antes que tactil.css');
         t.tiene(html, 'js/app.js');
+    });
+
+    t.test('lo que la ventana remota cambia en el CSS cuelga de una sola señal', () => {
+        // Antes la decidían cinco cosas: el puente, un atributo puesto por un
+        // módulo, una hoja inyectada al servir, anchos de pantalla y el orden
+        // de carga entre dos hojas que se peleaban un botón.
+        const remoto = codigoDe(fs.readFileSync(path.join(RAIZ, 'src', 'css', 'remoto.css'), 'utf8'));
+        const reglas = [...remoto.matchAll(/([^{}]+)\{[^}]*\}/g)].map(m => m[1].trim());
+        t.ok(reglas.length > 3, `son ${reglas.length} reglas`);
+        for (const selector of reglas) t.tiene(selector, '[data-remoto]', `«${selector}» depende de data-remoto`);
+        const otras = ['comentarios.css', 'tactil.css', 'style.css'].map(n => fs.readFileSync(path.join(RAIZ, 'src', 'css', n), 'utf8'));
+        for (const texto of otras) t.noTiene(codigoDe(texto), '#redactor-adjuntar', 'el clip se decide solo en remoto.css');
     });
 
     t.test('la política de las dos ventanas deja pasar el protocolo y nada más', () => {
@@ -329,9 +350,11 @@ module.exports = async function (t) {
         t.noTiene(politica, 'unsafe-inline', 'sin nada en línea');
         t.noTiene(politica, 'ws:;', 'sin WebSocket a cualquier host');
         t.noTiene(politica, '*', 'sin comodines');
-        // Lo que la ventana de la Mac no carga y la remota necesita.
+        // Lo que la ventana de la Mac no carga y la remota necesita, y la marca
+        // en la raíz, que vale desde antes de que corra ningún módulo.
         t.tiene(remota, '<script src="js/canales.js"></script>');
-        t.tiene(remota, 'css/remoto.css');
+        t.tiene(remota, '<html lang="es" data-remoto>');
+        t.noTiene(local, 'data-remoto>', 'la de la Mac no la lleva');
         t.ok(remota.indexOf('js/canales.js') < remota.indexOf('js/puente.js'), 'la lista antes que el puente');
         t.ok(remota.indexOf('js/puente.js') < remota.indexOf('js/app.js'), 'el puente antes que la app');
     });

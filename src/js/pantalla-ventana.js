@@ -93,8 +93,8 @@ const PALETAS = [
 
 let trazos = [];
 let enCurso = null;
-/** El portero de esta pizarra: el rechazo de palma vive en `trazo.js`. */
-const puedeDibujar = rechazoDePalma();
+/** El rechazo de palma de esta pantalla, que vive en `trazo.js`. */
+const palma = rechazoDePalma();
 
 /**
  * Con qué se dibuja acá. Las tres cosas vienen en el mensaje `trazos`, que la
@@ -482,7 +482,7 @@ const caja = () => pizarra.getBoundingClientRect();
 
 function cablearPizarra() {
     pizarra.addEventListener('pointerdown', e => {
-        if (!video.src || !puedeDibujar(e)) return;
+        if (!video.src || !palma.dibuja(e)) return;
         e.preventDefault();
         // La captura puede fallar —el puntero ya se soltó, o el sistema se lo
         // llevó— y eso no tiene por qué cancelar el trazo: sin captura el

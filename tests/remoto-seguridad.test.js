@@ -29,6 +29,7 @@ const temporal = require('./lib/temporal');
 
 const ESPERA_MS = 3000;
 const CLAVE = 'sk-de-prueba-que-no-sale-0123456789';
+const TOKEN_ADOBE = 'eyJ-token-de-adobe-de-prueba-que-tampoco-sale';
 
 function conTiempo(promesa, que) {
     let reloj;
@@ -38,15 +39,15 @@ function conTiempo(promesa, que) {
     ]).finally(() => clearTimeout(reloj));
 }
 
-/** Carga un módulo de `main/` con un Electron de mentira y devuelve sus handlers. */
+/**
+ * Carga un módulo de `main/` con un Electron de mentira. Vuelve con sus
+ * handlers y con el `handle` que hay que pasarle a su `registrar`, que es
+ * por donde los anota.
+ */
 function cargarHandlers(relativa) {
     const handlers = new Map();
-    const falso = {
-        ipcMain: { handle: (canal, fn) => handlers.set(canal, fn) },
-        dialog: {},
-        shell: {},
-        clipboard: {}
-    };
+    const handle = (canal, fn) => handlers.set(canal, fn);
+    const falso = { dialog: {}, shell: {}, clipboard: {} };
     const archivo = require.resolve(relativa);
     const cargar = Module._load;
     Module._load = function (pedido, ...resto) {
@@ -60,7 +61,7 @@ function cargarHandlers(relativa) {
         Module._load = cargar;
     }
     delete require.cache[archivo];
-    return { modulo, handlers };
+    return { modulo, handlers, handle };
 }
 
 /** Todas las rutas de un objeto, hasta las hojas. */
@@ -147,13 +148,20 @@ module.exports = async function (t) {
         t.tiene(confinar.revisar(canales.rutasDe(leer, videoAdentro), { raiz: null }), 'carpeta abierta');
     });
 
-    t.test('abrir una carpeta desde la red es abrir una reciente', () => {
-        const abrir = canales.porNombre('abrirCarpeta');
-        const recientes = () => [raiz, path.join(base, 'Otro curso')];
-        t.eq(confinar.revisar(canales.rutasDe(abrir, path.join(base, 'Otro curso')), { raiz: null, recientes }), null);
-        t.eq(confinar.revisar(canales.rutasDe(abrir, raiz), { raiz, recientes: () => [] }), null, 'la abierta, para recargarla');
-        t.ok(confinar.revisar(canales.rutasDe(abrir, base), { raiz, recientes }), 'una carpeta de arriba no');
-        t.ok(confinar.revisar(canales.rutasDe(abrir, '/'), { raiz, recientes }), 'la raíz del disco tampoco');
+    t.test('por la red no se nombra ninguna carpeta: se suma a la de la Mac', () => {
+        // Abrir otra desde el iPad le vaciaba a la Mac la lista blanca a mitad
+        // del video. Lo que viaja no lleva argumentos, así que no hay ruta que
+        // acotar ni lista de recientes contra la cual compararla.
+        for (const nombre of ['abrirCarpeta', 'olvidarCarpeta', 'carpetasRecientes', 'elegirCarpeta']) {
+            t.eq(canales.porNombre(nombre).remoto, false, `«${nombre}» es de la Mac`);
+        }
+        for (const nombre of ['carpetaAbierta', 'releerCarpeta']) {
+            const e = canales.porNombre(nombre);
+            t.ok(e.remoto, `«${nombre}» viaja`);
+            t.eq(e.args, undefined, `«${nombre}» no lleva argumentos`);
+            t.deep(e.rutas, {}, `«${nombre}» no trae rutas`);
+        }
+        t.eq(canales.porNombre('alCambiarCarpeta').alcance, canales.LOS_DEMAS, 'el cambio de carpeta les llega a los que no lo hicieron');
     });
 
     // ─── Los ajustes, sin red ─────────────────────────────────────────
@@ -243,14 +251,17 @@ module.exports = async function (t) {
     let leerOriginal = null;
     let parchearOriginal = null;
     let parcheados = 0;
+    let lecturasDeSecretos = 0;
+    const fuenteDeSecretos = temporal.archivo(base, 'ajustes.json', '{}');
+    const captura = temporal.archivo(raiz, 'captura.png', 'png de adentro');
 
-    function mandar(canal, carga) {
-        if (servidor.repartir(canal, carga)) avisosALaMac.push({ canal, carga });
+    function mandar(canal, carga, e) {
+        if (servidor.repartir(canal, carga, e)) avisosALaMac.push({ canal, carga });
     }
-    function permitir(ruta) {
+    function permitir(ruta, e) {
         const real = path.resolve(ruta);
         permitidas.add(real);
-        return servidor.urlDeMedio(real);
+        return servidor.urlDeMedio(real, e);
     }
 
     let puerto = null;
@@ -341,9 +352,9 @@ module.exports = async function (t) {
         ajustesLib.parchear = () => { parcheados++; return structuredClone(docDeLaMac); };
 
         const deAjustes = cargarHandlers('../main/ajustes');
-        deAjustes.modulo.registrar({ anotar: () => {} });
+        deAjustes.modulo.registrar({ handle: deAjustes.handle, anotar: () => {} });
         const deComentarios = cargarHandlers('../main/comentarios');
-        deComentarios.modulo.registrar({ anotar: () => {}, mandar, permitir, contextoDe: rutaVideo => ({ rutaVideo }) });
+        deComentarios.modulo.registrar({ handle: deComentarios.handle, anotar: () => {}, mandar, permitir, contextoDe: rutaVideo => ({ rutaVideo }) });
         handlers = new Map([...deAjustes.handlers, ...deComentarios.handlers]);
 
         servidor.conectar({
@@ -360,9 +371,12 @@ module.exports = async function (t) {
             buscarDireccion: () => ({ ok: true, direccion: '127.0.0.1', interfaz: 'lo0' }),
             puertos: () => [0],
             carpetaAbierta: () => ({ raiz }),
-            recientes: () => ajustesLib.leer().carpetasRecientes,
             carpetaSubidas: () => enSubidas,
-            secretos: () => ajustesLib.secretos(ajustesLib.leer())
+            secretos: () => {
+                lecturasDeSecretos++;
+                return [...ajustesLib.secretos(ajustesLib.leer()), TOKEN_ADOBE];
+            },
+            fuentesDeSecretos: () => [fuenteDeSecretos]
         });
         const r = await servidor.encender();
         t.eq(r.ok, true, r.error);
@@ -396,11 +410,22 @@ module.exports = async function (t) {
         t.ok(!fs.existsSync(path.join(raiz, 'Clase 01 v1', 'adjuntos')), 'no se copió nada');
     });
 
-    t.test('abrir una carpeta que no es reciente se rechaza antes del handler', async () => {
+    t.test('abrir una carpeta desde la red se rechaza antes del handler, aunque sea la abierta', async () => {
         pedidosFalsos.length = 0;
         t.eq((await a.pedir('abrirCarpeta', [base])).ok, false);
-        t.eq((await a.pedir('abrirCarpeta', [raiz])).ok, true, 'la reciente sí');
-        t.deep(pedidosFalsos.map(p => p.carga), [raiz]);
+        t.eq((await a.pedir('abrirCarpeta', [raiz])).ok, false, 'ni la que ya está abierta');
+        t.eq((await a.pedir('olvidarCarpeta', [raiz])).ok, false, 'ni sacar una de las recientes de la Mac');
+        t.deep(pedidosFalsos, [], 'ninguno llegó');
+        t.eq((await a.pedir('releerCarpeta', [base])).ok, true, 'releer la de la Mac sí');
+        t.deep(pedidosFalsos.map(p => [p.canal, p.carga]), [['releer-carpeta', undefined]], 'y no lleva la ruta que mandó el cliente');
+    });
+
+    t.test('lo que se contesta a un remoto lleva urls de la red, y a la Mac las del protocolo', async () => {
+        const r = await a.pedir('adjuntoOjear', [captura]);
+        t.eq(r.ok, true, r.error);
+        t.eq(r.valor.url, `/media/${encodeURIComponent(captura)}`, 'el iPad, por HTTP');
+        const local = await handlers.get('adjunto-ojear')({ remoto: false }, captura);
+        t.eq(local.url, `reviewer://media/${encodeURIComponent(captura)}`, 'la Mac, por reviewer://');
     });
 
     t.test('lo que sale por la red de los ajustes no trae la clave', async () => {
@@ -427,6 +452,27 @@ module.exports = async function (t) {
         t.ok(anotados.some(x => x.evento === 'remoto.credencial-atajada'), 'y queda en el diario');
     });
 
+    t.test('el token de Adobe tampoco sale', async () => {
+        otros.set('general-leer', () => ({ texto: `pegado: ${TOKEN_ADOBE}` }));
+        const r = await a.pedir('generalLeer', []);
+        otros.delete('general-leer');
+        t.eq(r.ok, false);
+        t.ok(!a.crudos.some(x => x.includes(TOKEN_ADOBE)), 'no llegó en ningún mensaje');
+    });
+
+    t.test('las credenciales se leen una vez, y otra vez cuando cambia su archivo', async () => {
+        // Leerlas en cada mensaje eran dos lecturas de disco por segundo
+        // mientras se armaba un proxy.
+        const antes = lecturasDeSecretos;
+        for (let i = 0; i < 5; i++) await a.pedir('appInfo', []);
+        t.eq(lecturasDeSecretos, antes, 'cinco mensajes sin volver a leerlas');
+        fs.writeFileSync(fuenteDeSecretos, '{"cambio": true}');
+        await a.pedir('appInfo', []);
+        t.eq(lecturasDeSecretos, antes + 1, 'cambió el archivo: se leen de nuevo');
+        await a.pedir('appInfo', []);
+        t.eq(lecturasDeSecretos, antes + 1, 'y una sola vez');
+    });
+
     t.test('un aviso que trae la clave tampoco sale', async () => {
         const antes = b.crudos.length;
         servidor.repartir('carpeta-novedades', { clases: [{ nombre: CLAVE }], movidas: 0, faltantes: 0 });
@@ -436,7 +482,7 @@ module.exports = async function (t) {
     });
 
     t.test('la ventana de la Mac sigue sin restricciones', async () => {
-        const local = {};
+        const local = { remoto: false };
         const ojeada = await handlers.get('adjunto-ojear')(local, fotoAfuera);
         t.tiene(ojeada.url, 'reviewer://media/', 'mira una foto del Escritorio');
         t.ok(permitidas.has(fotoAfuera));
@@ -482,7 +528,7 @@ module.exports = async function (t) {
         avisosALaMac.length = 0;
         const deA = avisosDe(a).length;
         const deB = avisosDe(b).length;
-        await handlers.get('comentario-agregar')({}, { ruta: videoAdentro, comentario: { t: 3, texto: 'desde la Mac' } });
+        await handlers.get('comentario-agregar')({ remoto: false }, { ruta: videoAdentro, comentario: { t: 3, texto: 'desde la Mac' } });
         await esperarAviso(a, deA, 'en A');
         await esperarAviso(b, deB, 'en B');
         t.deep(avisosALaMac, [], 'la Mac no se lo avisa a sí misma');

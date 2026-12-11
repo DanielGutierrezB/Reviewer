@@ -13,7 +13,7 @@
  */
 
 const fs = require('fs');
-const { app, ipcMain, shell } = require('electron');
+const { app, shell } = require('electron');
 
 const actualizaciones = require('../engine/actualizaciones');
 
@@ -30,7 +30,7 @@ let puente = { anotar: () => {}, mandar: () => {}, version: () => '0.0.0' };
 function registrar(dependencias) {
     puente = { ...puente, ...dependencias };
 
-    ipcMain.handle('actualizacion-buscar', async () => {
+    puente.handle('actualizacion-buscar', async () => {
         const versionActual = puente.version();
         const r = await actualizaciones.buscar({ versionActual });
         releaseEncontrado = r.hay ? r : null;
@@ -48,7 +48,7 @@ function registrar(dependencias) {
      * A Descargas y no a una carpeta temporal: si algo sale mal a mitad de la
      * instalación, el editor todavía tiene el `.pkg` a mano para abrirlo él.
      */
-    ipcMain.handle('actualizacion-descargar', async () => {
+    puente.handle('actualizacion-descargar', async () => {
         if (!releaseEncontrado) return { ok: false, error: 'Buscá primero si hay una versión nueva.' };
         if (!releaseEncontrado.url) return { ok: false, error: 'El release está publicado pero todavía no tiene el .pkg subido.' };
         if (descargaEnCurso) return { ok: false, error: 'Ya se está bajando.' };
@@ -74,7 +74,7 @@ function registrar(dependencias) {
         }
     });
 
-    ipcMain.handle('actualizacion-cancelar', () => {
+    puente.handle('actualizacion-cancelar', () => {
         if (descargaEnCurso) descargaEnCurso.abort();
         return { ok: true };
     });
@@ -88,7 +88,7 @@ function registrar(dependencias) {
      * reemplaza este mismo `.app`: seguir abiertos sería correr una app cuyos
      * archivos en disco ya no son los suyos.
      */
-    ipcMain.handle('actualizacion-instalar', async () => {
+    puente.handle('actualizacion-instalar', async () => {
         if (!instaladorListo || !fs.existsSync(instaladorListo.ruta)) {
             instaladorListo = null;
             return { ok: false, error: 'El instalador ya no está donde se bajó. Bajalo de nuevo.' };

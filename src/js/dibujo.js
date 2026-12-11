@@ -54,8 +54,11 @@ const estado = {
     activo: false
 };
 
-/** El portero de esta pizarra: el rechazo de palma vive en `trazo.js`. */
-const puedeDibujar = rechazoDePalma();
+/**
+ * El rechazo de palma de esta ventana, que vive en `trazo.js`. Es uno solo para
+ * la pizarra y para el encuadre (ver `lapizApoyado`).
+ */
+const palma = rechazoDePalma();
 
 /** Quien escucha. Lo pone `app.js`. */
 export const al = { primerTrazo: () => {}, cambio: () => {}, eleccion: () => {} };
@@ -64,6 +67,11 @@ const lienzo = () => $('#pizarra');
 
 export function hayTrazos() {
     return estado.trazos.length > 0;
+}
+
+/** Si hay un lápiz tocando la pantalla: mientras tanto, los dedos son la palma. */
+export function lapizApoyado() {
+    return palma.lapizApoyado();
 }
 
 /**
@@ -409,8 +417,9 @@ const caja = () => lienzo().getBoundingClientRect();
 export function wire() {
     const c = lienzo();
 
+    palma.escuchar(window);
     c.addEventListener('pointerdown', e => {
-        if (!estado.activo || !puedeDibujar(e)) return;
+        if (!estado.activo || !palma.dibuja(e)) return;
         e.preventDefault();
         // Puede fallar y eso no cancela el trazo: sin captura se dibuja igual
         // mientras el puntero no se salga del canvas.

@@ -64,7 +64,10 @@ export function abrir(ruta) {
     pila.ruta = ruta;
     pila.atras = [];
     pila.adelante = [];
-    if (anterior) window.rv.papeleraVaciar(anterior);
+    // Por la red puede no poder: si la Mac ya abrió otra carpeta, esta quedó
+    // afuera del cerco. Lo tirado se queda en `.papelera`, igual que si la app
+    // se hubiera caído, hasta que alguien vuelva a dejar esta versión.
+    if (anterior) window.rv.papeleraVaciar(anterior).catch(() => {});
     al.cambio();
 }
 

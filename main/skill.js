@@ -18,7 +18,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { ipcMain, dialog, shell } = require('electron');
+const { dialog, shell } = require('electron');
 
 const skillLib = require('../engine/skill');
 const workspace = require('../engine/workspace');
@@ -38,7 +38,7 @@ function esCarpeta(ruta) {
  * @param {(evento: string, datos: object) => void} puente.anotar
  */
 function registrar(puente) {
-    ipcMain.handle('skill-exportar', async (e, { raiz } = {}) => {
+    puente.handle('skill-exportar', async (e, { raiz } = {}) => {
         let texto;
         try {
             texto = skillLib.armar({ version: puente.version() });
@@ -74,7 +74,7 @@ function registrar(puente) {
     });
 
     /** Qué se va a exportar, para que Ajustes lo diga antes de apretar. */
-    ipcMain.handle('skill-datos', () => {
+    puente.handle('skill-datos', () => {
         const cabecera = skillLib.encabezado() || {};
         return { version: puente.version(), nombre: cabecera.name || 'reviewer', archivo: skillLib.ARCHIVO };
     });
