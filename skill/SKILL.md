@@ -48,7 +48,7 @@ el mismo nombre del archivo, sin extensión:
 ```
 Clase 03 - Hooks v2.mp4
 Clase 03 - Hooks v2/
-├── feedback.md          ← lo que te dice el editor, para leer
+├── feedback.md          ← el feedback de esta versión; lo que te pasan es el de Feedback/
 ├── comentarios.json     ← lo que Reviewer vuelve a leer: NO lo toques
 ├── frames/              ← el cuadro de cada comentario, sacado del original
 ├── dibujos/             ← el cuadro con el dibujo del editor encima
@@ -163,9 +163,10 @@ más de su clase. Lo que Reviewer exige del `edit.json`, en este orden:
    preview; sin él no hay nada que mirar.
 4. `shots` que cubran `duration_frames` entero, **sin huecos**: cada cuadro
    tiene que caer en un shot.
-5. Los archivos esenciales tienen que existir: los medios en proxy
-   (`media.*.file`), las escenas (`scenes.*.file`) y los overlays. Las
-   máscaras, aros y subrayados (`geometry.*.mask|ring`,
+5. Los archivos esenciales tienen que existir: los medios en proxy `mix`,
+   `cam`, `screen` y `bg_loop` (`media.*.file`), las escenas
+   (`scenes.*.file`) y los overlays. El logo (`media.logo`), las máscaras, los
+   aros y los subrayados (`geometry.*.mask|ring`,
    `shots[].screen.highlights[].file`) son adornos: si falta uno se avisa,
    pero la edición abre.
 
@@ -259,7 +260,9 @@ Render/
 ├── Clase 03 - Gmail v4.mp4          el que entregaste, ahora con la voz terminada
 └── .audiopro/                       lo de Reviewer: el audio original de cada clase
     └── clase-03-gmail-v4-mp4/
-        └── estado.json
+        ├── voz-original.m4a         el audio con el que lo entregaste
+        ├── estado.json              las etapas y el trabajo de Adobe
+        └── …                        lo intermedio
 ```
 
 ### Una clase que va a pasar por Audio Pro: la voz cruda
@@ -292,7 +295,8 @@ curso de Gemini, mandando el mismo tramo a Adobe con y sin `voz_procesar`.
 Reviewer mide cada clase antes de subirla. Si la voz llega por encima de
 −30 LUFS en mono, la baja al nivel del micrófono y avisa que vino
 masterizada; si trae música de fondo en casi toda la clase, frena antes de
-gastar créditos. Son redes, no el camino: aun bajada, a la voz masterizada se
+gastar créditos, y sigue solo si el editor vuelve a apretar Procesar. Son
+redes, no el camino: aun bajada, a la voz masterizada se
 le nota tu cadena —1 a 3 dB menos de graves, 1 a 2 más de agudos que la del
 micrófono—, y la música de apertura y cierre no la detecta.
 
@@ -301,11 +305,21 @@ de renderizar. Una clase que no pasa sigue llevando tu masterizado de siempre.
 
 ### Un render que ya trae la voz terminada
 
-**El render que te pasan puede traer la voz ya terminada.** Para saberlo,
-mirá `.audiopro/<el nombre del render en minúsculas y con
-guiones>/estado.json`: si tiene un `hecho` y su `bytes` es el tamaño del
-render que hay hoy en la carpeta, la voz de ese render está terminada. Si no
-está, o el tamaño no coincide, no lo está. Ante la duda, preguntale al editor.
+**El render que te pasan puede traer la voz ya terminada.** La marca va
+adentro del archivo: Reviewer le pone `Reviewer Audio Pro` como nombre a la
+pista de audio (`handler_name`) del render procesado. Para saberlo,
+preguntáselo al archivo:
+
+```
+ffprobe -v error -select_streams a:0 -show_entries stream_tags=handler_name \
+  -of default=nw=1:nk=1 "Clase 03 - Gmail v4.mp4"
+```
+
+Si dice `Reviewer Audio Pro`, la voz de ese render está terminada; si dice
+otra cosa, no lo está. Es la misma pregunta que se hace Reviewer, y la marca
+viaja con el archivo: no depende de `.audiopro/` ni de la fecha. No la
+deduzcas de `estado.json`: lo que dice ahí es del trabajo de Reviewer, no del
+render que hay hoy. Ante la duda, preguntale al editor.
 
 Si la trae, cuatro reglas:
 
@@ -339,7 +353,8 @@ editor la procesa → vos le ponés la música sobre esa voz terminada.
 - `.audiopro/`: lo escribe Reviewer. Ahí está el audio original de cada clase
   procesada, que es lo único que le permite al editor escuchar el antes,
   volver atrás o procesarla de nuevo sin pasar por Adobe algo que ya pasó. No
-  lo borres ni lo muevas; lo único que se lee es el `estado.json` de arriba.
+  lo borres, no lo muevas y no escribas ahí; si querés saber si una voz está
+  terminada, preguntáselo al render con `ffprobe` (sección 7).
 - Las grabaciones originales del curso.
 
 ## 9. Antes de empezar, en una línea cada cosa

@@ -109,7 +109,8 @@ const ADJUNTOS_DIR = 'adjuntos';
  * nada, porque parecería que volvió entero.
  *
  * Empieza con punto para que el Finder no la muestre: no es trabajo del editor,
- * es la red del deshacer. Se vacía al cambiar de versión y al cerrar la app.
+ * es la red del deshacer. Se vacía al cambiar de versión, no al cerrar la app:
+ * si Reviewer se cae, lo borrado todavía se puede rescatar a mano.
  */
 const PAPELERA_DIR = '.papelera';
 
