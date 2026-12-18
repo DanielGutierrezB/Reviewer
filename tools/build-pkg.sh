@@ -3,7 +3,7 @@
 # tools/build-pkg.sh — Arma el instalador de una versión.
 #
 # Es uno solo y no trae el modelo del dictado, igual que en Note Taker: el
-# modelo pesa 488 MB, es el mismo en todas las versiones, y la app lo baja y
+# modelo pesa 751 MB, es el mismo en todas las versiones, y la app lo baja y
 # lo verifica la primera vez que arranca sin él (`engine/dependencias.js`).
 # Así actualizar son los ~135 MB de la app, y el modelo ya instalado se queda
 # donde está —en `/Library/Application Support/Reviewer` si vino de un
